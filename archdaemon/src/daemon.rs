@@ -39,7 +39,8 @@ use crate::profile::{
 use crate::proc::{get_pids_of, set_priority, setspid};
 use crate::shell::systemv;
 use crate::startup::{
-    init_daemon_context, load_initial_config_files, validateprop, wait_for_java_companion,
+    init_daemon_context, load_initial_config_files, restore_tools_on_boot, validateprop,
+    wait_for_java_companion,
 };
 use crate::util::{checkstate, notify, sighandler};
 use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
@@ -124,6 +125,7 @@ pub fn main_daemon() -> c_int {
     // then load initial config into ctx.config.
     validateprop();
     load_initial_config_files(&mut ctx);
+    restore_tools_on_boot();
 
     // Read AI state (fall back to ctx.config.auto_mode when the modes file is
     // missing or empty).
@@ -169,6 +171,7 @@ pub fn main_daemon() -> c_int {
     update_game_info(&ctx);
     update_module_description(std::process::id() as i32);
     fileops::remove_file_best_effort("/dev/.darkniusxSingleInstance");
+    crate::tools::start_tool_workers();
 
     /* Main Daemon Loop */
     loop {

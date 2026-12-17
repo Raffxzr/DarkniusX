@@ -82,6 +82,10 @@ pub fn handle_config_set(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
+pub fn handle_tool(args: &[String]) -> c_int {
+    crate::tools::dispatch_cli(args) as c_int
+}
+
 // ---------------------------------------------------------------------------
 // handle_prelaunch
 // ---------------------------------------------------------------------------
@@ -284,6 +288,9 @@ pub fn print_help() {
     println!();
     println!("     preload [OPTIONS] <PATHS> Run vmtouch-compatible page-cache preloader");
     println!("                               Use 'darkniusx-service preload --help' for options");
+    println!();
+    println!("     tool <SUBCMD> [ARGS...]   Run DarkniusX utility tools with JSON output");
+    println!("                               Subcommands: lod, flush, cleaner, fstrim, doze, apps");
     println!();
     println!("     -V,    --version          Show DarkniusX current version");
     println!();

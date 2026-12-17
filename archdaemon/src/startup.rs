@@ -372,6 +372,10 @@ pub fn load_initial_config_files(ctx: &mut DaemonContext) {
     );
 }
 
+pub fn restore_tools_on_boot() {
+    crate::tools::restore_on_boot();
+}
+
 fn is_stale_darkniusx_prop(name: &str) -> bool {
     name.starts_with(DARKNIUSX_PROPERTIES)
         && !VALID_DARKNIUSX_PROPS.iter().any(|&p| name == p)

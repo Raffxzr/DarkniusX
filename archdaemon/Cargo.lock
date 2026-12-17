@@ -37,6 +37,7 @@ dependencies = [
  "glob",
  "libc",
  "nix",
+ "serde",
  "serde_json",
 ]
 

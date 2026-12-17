@@ -70,6 +70,7 @@ static API_WATCH_FD: AtomicI32 = AtomicI32::new(-1);
 static WD_API_PROFILE: AtomicI32 = AtomicI32::new(-1);
 static WD_API_MODES: AtomicI32 = AtomicI32::new(-1);
 static WD_REC_CMD: AtomicI32 = AtomicI32::new(-1);
+static WD_TOOLS_DIR: AtomicI32 = AtomicI32::new(-1);
 
 /// A single atomic applist rewrite produces several inotify events (CREATE +
 /// MODIFY + CLOSE_WRITE + MOVED_TO). One full JSON parse is enough; the
@@ -83,6 +84,8 @@ const CONFIG_RELOAD_DEBOUNCE_MS: u64 = 100;
 /// absent, but a 500 ms backoff still feels immediate when it appears.
 static LAST_REC_CMD_RETRY_MS: AtomicU64 = AtomicU64::new(0);
 const REC_CMD_RETRY_MS: u64 = 500;
+static LAST_TOOLS_RETRY_MS: AtomicU64 = AtomicU64::new(0);
+const TOOLS_RETRY_MS: u64 = 1000;
 
 fn now_millis() -> u64 {
     SystemTime::now()
@@ -94,6 +97,8 @@ fn now_millis() -> u64 {
 const API_PROFILE_PATH: &str = "/data/adb/.config/DarkniusX/API/current_profile";
 const API_MODES_PATH: &str = "/data/adb/.config/DarkniusX/API/current_modes";
 const API_FILE_MASK: u32 = IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_IGNORED;
+const TOOLS_DIR_MASK: u32 =
+    IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_DELETE_SELF | IN_IGNORED;
 
 // ---------------------------------------------------------------------------
 // setup_inotify_watchers
@@ -135,9 +140,48 @@ pub fn setup_inotify_watchers() -> i32 {
     }
     let wd_rec_cmd = add_file_watch(fd, RECORD_CMD_PATH);
     WD_REC_CMD.store(wd_rec_cmd, Ordering::Relaxed);
+    let wd_tools = add_tools_dir_watch(fd);
+    WD_TOOLS_DIR.store(wd_tools, Ordering::Relaxed);
 
-    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} rec_cmd={}", fd, targets.len() + 3, wd_profile, wd_modes, wd_rec_cmd);
+    crate::log_info!(
+        "inotify",
+        "watchers setup fd={} watches={} api_file_watches profile={} modes={} rec_cmd={} tools={}",
+        fd,
+        targets.len() + 4,
+        wd_profile,
+        wd_modes,
+        wd_rec_cmd,
+        wd_tools
+    );
     fd
+}
+
+fn add_tools_dir_watch(fd: i32) -> i32 {
+    let path = crate::core::TOOLS_DIR;
+    if !std::path::Path::new(path).is_dir() {
+        let _ = std::fs::create_dir_all(path);
+    }
+    if !std::path::Path::new(path).is_dir() {
+        crate::log_debug!("inotify", "tools dir not yet available path={}", path);
+        return -1;
+    }
+    let Ok(c_path) = std::ffi::CString::new(path) else {
+        return -1;
+    };
+    let wd = unsafe { inotify_add_watch(fd, c_path.as_ptr(), TOOLS_DIR_MASK) };
+    if wd < 0 {
+        crate::log_warn!(
+            "inotify",
+            "tools watch FAILED path={} wd={} errno={} mask=0x{:x}",
+            path,
+            wd,
+            std::io::Error::last_os_error(),
+            TOOLS_DIR_MASK
+        );
+    } else {
+        crate::log_debug!("inotify", "tools watch ok path={} wd={} mask=0x{:x}", path, wd, TOOLS_DIR_MASK);
+    }
+    wd
 }
 
 fn add_file_watch(fd: i32, path: &str) -> i32 {
@@ -299,6 +343,17 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
             }
         }
     }
+    if WD_TOOLS_DIR.load(Ordering::Relaxed) < 0 {
+        let now = now_millis();
+        if now.saturating_sub(LAST_TOOLS_RETRY_MS.load(Ordering::Relaxed)) >= TOOLS_RETRY_MS {
+            LAST_TOOLS_RETRY_MS.store(now, Ordering::Relaxed);
+            let wd = add_tools_dir_watch(inotify_fd);
+            WD_TOOLS_DIR.store(wd, Ordering::Relaxed);
+            if wd >= 0 {
+                crate::tools::notify_config_reload();
+            }
+        }
+    }
 }
 
 /// Handle one API file-watch event (no name): read & apply the file's fresh
@@ -383,6 +438,13 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
     }
 }
 
+fn is_tool_config_event(name: &str, mask: u32) -> bool {
+    if name.is_empty() || name.starts_with('.') || name.ends_with(".tmp") || !name.ends_with(".json") {
+        return false;
+    }
+    (mask & (IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE)) != 0
+}
+
 fn process_event(
     ctx: &mut DaemonContext,
     wd: i32,
@@ -390,9 +452,33 @@ fn process_event(
     mask: u32,
     rec: &mut Recorder,
 ) {
-    // File-watch events (API/ files) have no name — route by wd.
+    let wd_tools = WD_TOOLS_DIR.load(Ordering::Relaxed);
+
+    // File-watch events (API/ files) and directory self-removal have no name.
     if name.is_empty() {
+        if wd >= 0 && wd == wd_tools {
+            if (mask & (IN_DELETE_SELF | IN_IGNORED)) != 0 {
+                WD_TOOLS_DIR.store(-1, Ordering::Relaxed);
+                let fd = API_WATCH_FD.load(Ordering::Relaxed);
+                if fd >= 0 {
+                    let nwd = add_tools_dir_watch(fd);
+                    WD_TOOLS_DIR.store(nwd, Ordering::Relaxed);
+                    if nwd >= 0 {
+                        crate::tools::notify_config_reload();
+                    }
+                }
+            }
+            return;
+        }
         process_api_file_event(ctx, wd, mask, rec);
+        return;
+    }
+
+    if wd_tools >= 0 && wd == wd_tools {
+        if is_tool_config_event(name, mask) {
+            crate::log_debug!("inotify", "tools config changed file={} mask=0x{:x}", name, mask);
+            crate::tools::notify_config_reload();
+        }
         return;
     }
 
@@ -650,5 +736,21 @@ mod tests {
                 (1, "app_status".to_string(), 0x80),
             ]
         );
+    }
+
+    #[test]
+    fn tool_config_event_ignores_temp_files_and_zero_byte_creates() {
+        use super::{is_tool_config_event, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_TO};
+        use crate::android_ffi::IN_ACCESS;
+
+        assert!(is_tool_config_event("cleaner.json", IN_CLOSE_WRITE));
+        assert!(is_tool_config_event("doze.json", IN_MOVED_TO));
+        assert!(is_tool_config_event("debloat.json", IN_DELETE));
+        assert!(!is_tool_config_event(".cleaner.json.1.0.tmp", IN_CLOSE_WRITE));
+        assert!(!is_tool_config_event("cleaner.json.tmp", IN_MOVED_TO));
+        assert!(!is_tool_config_event("cleaner.json", IN_CREATE));
+        assert!(!is_tool_config_event("cleaner.json", IN_ACCESS));
+        assert!(!is_tool_config_event("notes.txt", IN_CLOSE_WRITE));
+        assert!(!is_tool_config_event("", IN_CLOSE_WRITE));
     }
 }

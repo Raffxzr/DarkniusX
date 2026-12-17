@@ -40,6 +40,7 @@ mod recorder;
 mod shell;
 mod startup;
 mod sysprop;
+mod tools;
 mod util;
 mod version;
 
@@ -50,8 +51,8 @@ use crate::bypass::{
 use crate::cli::{
     clearlogs, expose_telemetry_access,
     grant_app_permissions, handle_config_get, handle_config_set, handle_log,
-    handle_prelaunch, handle_verboselog, handle_profile, hidenotifications, print_help,
-    printversion, require_daemon_running, restart_service, shownotifications,
+    handle_prelaunch, handle_tool, handle_verboselog, handle_profile, hidenotifications,
+    print_help, printversion, require_daemon_running, restart_service, shownotifications,
 };
 use crate::daemon::main_daemon;
 use crate::shell::systemv;
@@ -158,6 +159,9 @@ fn real_main() -> c_int {
             args.len() as i32,
             args.iter().map(|s| s.as_str()).collect::<Vec<&str>>().as_slice(),
         );
+    }
+    if cmd == "tool" {
+        return handle_tool(&args[2..]);
     }
 
     // Commands below require the daemon to be running
