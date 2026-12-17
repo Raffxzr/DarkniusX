@@ -15,6 +15,7 @@
 //! Native tools framework, safe JSON config I/O, CLI dispatcher, and worker reload hooks.
 
 pub mod cleaner;
+pub mod doze;
 pub mod flush;
 pub mod fstrim;
 pub mod lod;
@@ -252,7 +253,8 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         "flush" => flush::handle_cli(&args[1..]),
         "cleaner" => cleaner::handle_cli(&args[1..]),
         "fstrim" => fstrim::handle_cli(&args[1..]),
-        "doze" | "apps" => {
+        "doze" => doze::handle_cli(&args[1..]),
+        "apps" => {
             ToolResponse::err(format!("tool '{subcmd}' is not registered yet"))
         }
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
@@ -278,6 +280,7 @@ pub fn restore_on_boot() {
         );
     }
     lod::restore_on_boot();
+    doze::restore_on_boot();
     crate::log_info!("tools", "tool boot restore completed");
 }
 
@@ -295,6 +298,7 @@ pub fn start_tool_workers() {
         );
     }
     cleaner::spawn_scheduler_thread(subscribe_reload());
+    doze::spawn_deep_sleep_thread(subscribe_reload());
     crate::log_info!("tools", "tool workers initialized");
 }
 

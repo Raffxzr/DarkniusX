@@ -404,4 +404,11 @@ echo "- Cleaning temporary files..."
 
 set_perm_recursive "$MODPATH/system/bin" 0 0 0755 0755
 
+# Replay GMS Doze overlays into the staged module root before reboot on upgrades.
+# shellcheck disable=SC2154
+if [ -f "$MODULE_CONFIG/tools/doze.json" ] && grep -Eq '"gms_doze_enabled"[[:space:]]*:[[:space:]]*true' "$MODULE_CONFIG/tools/doze.json"; then
+    "$MODPATH/system/bin/darkniusx-service" tool doze replay-overlay --module-root "$MODPATH" >/dev/null 2>&1 \
+        || ui_print "[!] Failed to replay GMS Doze overlay"
+fi
+
 installation_complete
