@@ -1,3 +1,18 @@
+## DarkniusX 5.6.0
+### • Changelog
+- Initial DarkniusX release forked from Liliya2727/AZenith under Apache License 2.0
+- Rebranded module ID (`DarkniusX`), Manager APK (`zr.darkniusx`), daemons (`darkniusx-service`, `darkniusx-appmonitoring`, `darkniusx-profilesettings`, `darkniusx-thermalcore`), config root (`/data/adb/.config/DarkniusX/`), banner, and logo assets
+- Added native Rust Tools framework in `darkniusx-service` (`dx tool <subcmd>`) with atomic JSON config I/O and `inotify` live reload
+- Added native Pixel LOD Scaler (`Off`, `+1` to `+4`, global or selected packages, boot restore)
+- Added native RAM Flush (`safe`, `aggressive`, `extreme`) with `/proc` scanning, automatic protection for system UIDs, `zr.darkniusx`, foreground app, launcher, and IME, plus user whitelist
+- Added native Cache Cleaner with `dirfd`-anchored `O_NOFOLLOW` symlink-safe traversal and built-in Rust interval scheduler (no `crond`)
+- Added native Storage Fstrim (`FITRIM` ioctl with `fstrim` and `sm fstrim` fallback)
+- Added native GMS Doze sysconfig XML patcher, immediate `deviceidle`/`appops` control, upgrade replay in `customize.sh`, and screen-off Deep Sleep monitor
+- Added multi-user App Freezer (`pm suspend`) and root-aware Systemless Debloater (OverlayFS char `0:0` whiteout on KernelSU/APatch, `.replace` on Magisk, Play-updated system app detection, and upgrade replay)
+- Added native Kotlin Material 3 Expressive **Tools** tab and sub-screens inside `zr.darkniusx` Manager APK
+- Added upstream AZenith coexistence warning in `customize.sh`
+
+
 ## AZenith 5.3
 ### • Changelog
 - Fixed an issue where daemon use 100% of cpu usage
