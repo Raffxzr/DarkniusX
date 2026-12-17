@@ -447,12 +447,12 @@ private suspend fun loadAllToolSummaries(): ToolsHubState = coroutineScope {
     val apps = appsDef.await()
 
     val errors = listOfNotNull(
-        lod.exceptionOrNull()?.message?.let { "Pixel LOD Scaler: $it" },
-        flush.exceptionOrNull()?.message?.let { "RAM Flush: $it" },
-        cleaner.exceptionOrNull()?.message?.let { "Cache Cleaner: $it" },
-        fstrim.exceptionOrNull()?.message?.let { "Storage Fstrim: $it" },
-        doze.exceptionOrNull()?.message?.let { "GMS Doze & Deep Sleep: $it" },
-        apps.exceptionOrNull()?.message?.let { "App Control: $it" }
+        lod.exceptionOrNull()?.let { err -> "Pixel LOD Scaler: ${err.message ?: err.javaClass.simpleName}" },
+        flush.exceptionOrNull()?.let { err -> "RAM Flush: ${err.message ?: err.javaClass.simpleName}" },
+        cleaner.exceptionOrNull()?.let { err -> "Cache Cleaner: ${err.message ?: err.javaClass.simpleName}" },
+        fstrim.exceptionOrNull()?.let { err -> "Storage Fstrim: ${err.message ?: err.javaClass.simpleName}" },
+        doze.exceptionOrNull()?.let { err -> "GMS Doze & Deep Sleep: ${err.message ?: err.javaClass.simpleName}" },
+        apps.exceptionOrNull()?.let { err -> "App Control: ${err.message ?: err.javaClass.simpleName}" }
     )
 
     val allFailed = lod.isFailure && flush.isFailure && cleaner.isFailure &&
