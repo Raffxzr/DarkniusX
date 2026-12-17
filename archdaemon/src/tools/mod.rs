@@ -14,6 +14,7 @@
 
 //! Native tools framework, safe JSON config I/O, CLI dispatcher, and worker reload hooks.
 
+pub mod flush;
 pub mod lod;
 
 #[allow(unused_imports)]
@@ -246,7 +247,8 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
             "usage": "darkniusx-service tool <subcmd> [args...]"
         })),
         "lod" => lod::handle_cli(&args[1..]),
-        "flush" | "cleaner" | "fstrim" | "doze" | "apps" => {
+        "flush" => flush::handle_cli(&args[1..]),
+        "cleaner" | "fstrim" | "doze" | "apps" => {
             ToolResponse::err(format!("tool '{subcmd}' is not registered yet"))
         }
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
