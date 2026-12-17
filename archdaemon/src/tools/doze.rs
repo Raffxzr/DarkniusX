@@ -704,7 +704,6 @@ enum DeepSleepAction {
 struct DeepSleepState {
     screen_off_since: Option<Instant>,
     forced_idle: bool,
-    last_enabled: bool,
 }
 
 impl DeepSleepState {
@@ -715,7 +714,6 @@ impl DeepSleepState {
         now: Instant,
     ) -> (DeepSleepAction, Duration) {
         if !cfg.deep_sleep_enabled {
-            self.last_enabled = false;
             self.screen_off_since = None;
             let action = if self.forced_idle {
                 self.forced_idle = false;
@@ -726,7 +724,6 @@ impl DeepSleepState {
             return (action, Duration::from_secs(DEEP_SLEEP_DISABLED_POLL_SECS));
         }
 
-        self.last_enabled = true;
         let delay_secs = cfg
             .screen_off_delay_secs
             .clamp(MIN_SCREEN_OFF_DELAY_SECS, MAX_SCREEN_OFF_DELAY_SECS);
