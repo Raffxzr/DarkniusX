@@ -58,7 +58,7 @@ fn doorprize() -> ! {
 // check_module_version
 // ---------------------------------------------------------------------------
 // module.prop's `version=` carries the full build version
-// ("5.6.0 (123-abc-MoonShot-Beta)"), written by CI from `version` +
+// ("1.0.0 (123-abc-Void)"), written by CI from `version` +
 // git count/hash/type into `src/version.rs` (like the old C
 // `#define MODULE_VERSION`), so an exact match is possible instead of
 // comparing the bare semver.
