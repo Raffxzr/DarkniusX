@@ -448,7 +448,7 @@ trait FlushPlatform {
     fn scan_procs(&self) -> Vec<ProcEntry>;
     fn drop_vm_caches(&mut self) -> (bool, bool);
     fn kill_pid(&mut self, pid: i32) -> bool;
-    fn am_kill_all(&mut self);
+    fn am_kill(&mut self, pkg: &str) -> bool;
     fn am_force_stop(&mut self, pkg: &str) -> bool;
     fn post_notification(&mut self, summary: &str) -> bool;
     fn timestamp(&self) -> String;
@@ -486,8 +486,8 @@ impl FlushPlatform for LiveFlushPlatform {
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) == 0 }
     }
 
-    fn am_kill_all(&mut self) {
-        let _ = run_cmd_status("am", &["kill-all"]);
+    fn am_kill(&mut self, pkg: &str) -> bool {
+        run_cmd_status("am", &["kill", pkg])
     }
 
     fn am_force_stop(&mut self, pkg: &str) -> bool {
@@ -532,37 +532,55 @@ fn run_flush_with<P: FlushPlatform>(
 
     let mut killed_processes = 0usize;
     let mut skipped_protected = 0usize;
-    let mut force_stop_targets = Vec::new();
-    let mut seen_force_stop = HashSet::new();
+    let mut target_packages = Vec::new();
+    let mut seen_targets = HashSet::new();
+    // Track any package with a protected or below-threshold process so package-wide am commands skip it.
+    let mut blocked_packages = HashSet::new();
 
     if mode != FlushMode::Safe {
         let procs = platform.scan_procs();
         for proc_entry in procs {
+            let base = base_package_name(&proc_entry.proc_name);
             if is_protected_process(proc_entry.uid, &proc_entry.proc_name, proc_entry.oom_adj, &ctx) {
                 skipped_protected += 1;
+                if !base.is_empty() {
+                    blocked_packages.insert(base.to_string());
+                }
                 continue;
             }
             if !should_kill_in_mode(mode, proc_entry.oom_adj) {
+                if !base.is_empty() {
+                    blocked_packages.insert(base.to_string());
+                }
                 continue;
             }
             if platform.kill_pid(proc_entry.pid) {
                 killed_processes += 1;
             }
-            if mode == FlushMode::Extreme {
-                let base = base_package_name(&proc_entry.proc_name);
-                if is_valid_package_name(base) && seen_force_stop.insert(base.to_string()) {
-                    force_stop_targets.push(base.to_string());
-                }
+            if is_valid_package_name(base) && seen_targets.insert(base.to_string()) {
+                target_packages.push(base.to_string());
             }
         }
-        platform.am_kill_all();
     }
 
+    let eligible_packages: Vec<String> = target_packages
+        .into_iter()
+        .filter(|pkg| !blocked_packages.contains(pkg))
+        .collect();
+
     let mut force_stopped_packages = Vec::new();
-    if mode == FlushMode::Extreme {
-        for pkg in force_stop_targets {
-            if platform.am_force_stop(&pkg) {
-                force_stopped_packages.push(pkg);
+    match mode {
+        FlushMode::Safe => {}
+        FlushMode::Aggressive => {
+            for pkg in eligible_packages {
+                let _ = platform.am_kill(&pkg);
+            }
+        }
+        FlushMode::Extreme => {
+            for pkg in eligible_packages {
+                if platform.am_force_stop(&pkg) {
+                    force_stopped_packages.push(pkg);
+                }
             }
         }
     }
@@ -728,8 +746,8 @@ mod tests {
         ctx: ProtectionContext,
         procs: Vec<ProcEntry>,
         killed_pids: Vec<i32>,
+        am_killed_packages: Vec<String>,
         force_stopped: Vec<String>,
-        am_kill_all_called: bool,
         notifications: Vec<String>,
     }
 
@@ -741,8 +759,8 @@ mod tests {
                 ctx,
                 procs,
                 killed_pids: Vec::new(),
+                am_killed_packages: Vec::new(),
                 force_stopped: Vec::new(),
-                am_kill_all_called: false,
                 notifications: Vec::new(),
             }
         }
@@ -750,7 +768,10 @@ mod tests {
 
     impl FlushPlatform for MockFlushPlatform {
         fn read_meminfo(&self) -> MemInfo {
-            let idx = if self.killed_pids.is_empty() && !self.am_kill_all_called && self.mem_idx == 0 {
+            let idx = if self.killed_pids.is_empty()
+                && self.am_killed_packages.is_empty()
+                && self.mem_idx == 0
+            {
                 0
             } else {
                 self.mem_reads.len().saturating_sub(1)
@@ -778,8 +799,9 @@ mod tests {
             true
         }
 
-        fn am_kill_all(&mut self) {
-            self.am_kill_all_called = true;
+        fn am_kill(&mut self, pkg: &str) -> bool {
+            self.am_killed_packages.push(pkg.to_string());
+            true
         }
 
         fn am_force_stop(&mut self, pkg: &str) -> bool {
@@ -990,7 +1012,7 @@ Buffers:          100000 kB
         );
         assert!(safe_resp.ok);
         assert!(safe_mock.killed_pids.is_empty());
-        assert!(!safe_mock.am_kill_all_called);
+        assert!(safe_mock.am_killed_packages.is_empty());
         assert!(safe_mock.force_stopped.is_empty());
 
         let mut agg_mock = MockFlushPlatform::new(before, after, ctx.clone(), sample_procs.clone());
@@ -1002,7 +1024,7 @@ Buffers:          100000 kB
         );
         assert!(agg_resp.ok);
         assert_eq!(agg_mock.killed_pids, vec![106]);
-        assert!(agg_mock.am_kill_all_called);
+        assert_eq!(agg_mock.am_killed_packages, vec!["com.example.cached"]);
         assert!(agg_mock.force_stopped.is_empty());
 
         let mut ext_mock = MockFlushPlatform::new(before, after, ctx, sample_procs);
@@ -1014,6 +1036,7 @@ Buffers:          100000 kB
         );
         assert!(ext_resp.ok);
         assert_eq!(ext_mock.killed_pids, vec![106, 107]);
+        assert!(ext_mock.am_killed_packages.is_empty());
         assert_eq!(
             ext_mock.force_stopped,
             vec!["com.example.cached", "com.example.perceptible"]
@@ -1024,6 +1047,50 @@ Buffers:          100000 kB
         assert!(status.ok);
         assert_eq!(status.data["whitelist_count"], 1);
         assert_eq!(status.data["last_flush"]["mode"], "extreme");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skips_am_package_actions_when_any_subprocess_is_protected_or_below_threshold() {
+        let dir = temp_dir("mixed_subprocs");
+        let wl_path = dir.join("flush_whitelist.json");
+        let last_path = dir.join("flush_last.json");
+
+        let procs = vec![
+            ProcEntry { pid: 201, uid: 10210, proc_name: "com.example.hybrid".into(), oom_adj: 100 },
+            ProcEntry { pid: 202, uid: 10210, proc_name: "com.example.hybrid:cached".into(), oom_adj: 900 },
+            ProcEntry { pid: 203, uid: 10211, proc_name: "com.example.mixed:native".into(), oom_adj: -800 },
+            ProcEntry { pid: 204, uid: 10211, proc_name: "com.example.mixed:worker".into(), oom_adj: 900 },
+            ProcEntry { pid: 205, uid: 10212, proc_name: "com.example.pure".into(), oom_adj: 900 },
+            ProcEntry { pid: 206, uid: 10212, proc_name: "com.example.pure:bg".into(), oom_adj: 950 },
+        ];
+        let before = MemInfo { total_kb: 8_388_608, available_kb: 2_097_152 };
+        let after = MemInfo { total_kb: 8_388_608, available_kb: 2_621_440 };
+
+        let mut agg_mock = MockFlushPlatform::new(before, after, ProtectionContext::default(), procs.clone());
+        let agg_resp = handle_cli_with(
+            &["run".into(), "aggressive".into()],
+            &wl_path,
+            &last_path,
+            &mut agg_mock,
+        );
+        assert!(agg_resp.ok);
+        assert_eq!(agg_mock.killed_pids, vec![202, 204, 205, 206]);
+        assert_eq!(agg_mock.am_killed_packages, vec!["com.example.pure"]);
+        assert!(agg_mock.force_stopped.is_empty());
+
+        let mut ext_mock = MockFlushPlatform::new(before, after, ProtectionContext::default(), procs);
+        let ext_resp = handle_cli_with(
+            &["run".into(), "extreme".into()],
+            &wl_path,
+            &last_path,
+            &mut ext_mock,
+        );
+        assert!(ext_resp.ok);
+        assert_eq!(ext_mock.killed_pids, vec![202, 204, 205, 206]);
+        assert_eq!(ext_mock.force_stopped, vec!["com.example.pure"]);
+        assert_eq!(ext_resp.data["force_stopped_packages"], serde_json::json!(["com.example.pure"]));
 
         let _ = fs::remove_dir_all(&dir);
     }
