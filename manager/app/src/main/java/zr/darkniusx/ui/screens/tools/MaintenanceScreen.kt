@@ -183,9 +183,9 @@ fun MaintenanceScreen(
             dozeRes.onSuccess { dozeStatus = it }
 
             val taggedErrors = listOfNotNull(
-                cleanerRes.exceptionOrNull()?.message?.let { "Cache Cleaner: $it" },
-                fstrimRes.exceptionOrNull()?.message?.let { "Storage Fstrim: $it" },
-                dozeRes.exceptionOrNull()?.message?.let { "GMS Doze & Deep Sleep: $it" }
+                cleanerRes.exceptionOrNull()?.let { err -> "Cache Cleaner: ${err.message ?: err.javaClass.simpleName}" },
+                fstrimRes.exceptionOrNull()?.let { err -> "Storage Fstrim: ${err.message ?: err.javaClass.simpleName}" },
+                dozeRes.exceptionOrNull()?.let { err -> "GMS Doze & Deep Sleep: ${err.message ?: err.javaClass.simpleName}" }
             )
             if (taggedErrors.isNotEmpty()) {
                 errorMsg = taggedErrors.joinToString("\n")
