@@ -1,4 +1,4 @@
-## DarkniusX 5.6.0
+## DarkniusX 1.0.0 (Void)
 ### • Changelog
 - Initial DarkniusX release forked from Liliya2727/AZenith under Apache License 2.0
 - Rebranded module ID (`DarkniusX`), Manager APK (`zr.darkniusx`), daemons (`darkniusx-service`, `darkniusx-appmonitoring`, `darkniusx-profilesettings`, `darkniusx-thermalcore`), config root (`/data/adb/.config/DarkniusX/`), banner, and logo assets
