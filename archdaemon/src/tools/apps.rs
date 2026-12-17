@@ -804,9 +804,10 @@ fn handle_debloat(
         }
     };
 
-    let other_user_shares_dir = cfg.entries.iter().any(|e| {
-        (e.user_id, e.package.as_str()) != (uid, pkg) && e.masked && e.apk_dir == apk_dir
-    });
+    let had_existing_mask = cfg
+        .entries
+        .iter()
+        .any(|e| e.masked && e.apk_dir == apk_dir);
 
     let masked_action =
         match apply_mask_action(root_mgr, module_root, Path::new(&apk_dir), platform) {
@@ -817,7 +818,7 @@ fn handle_debloat(
 
     if let Err(err) = platform.uninstall_for_user(uid, pkg) {
         // Avoid leaving an unreferenced overlay mask behind when uninstall fails.
-        if masked && !other_user_shares_dir {
+        if masked && !had_existing_mask {
             let _ = remove_mask_for_apk_dir(module_root, Path::new(&apk_dir));
         }
         return ToolResponse::err(err);
@@ -1621,6 +1622,49 @@ mod tests {
         assert_eq!(deb.data["masked"], false);
         assert_eq!(deb.data["reboot_required"], false);
         assert!(platform.whiteouts_created.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn re_debloat_failure_preserves_persisted_mask() {
+        let dir = temp_test_dir("re_debloat_preserve");
+        let cfg_path = dir.join("debloat.json");
+        let mod_root = dir.join("mod");
+        let mut platform = MockAppsPlatform::new(RootManager::Magisk);
+        platform.pm_paths.insert(
+            (0, "com.bloat.app".to_string()),
+            "package:/product/priv-app/BloatApp/BloatApp.apk\n".to_string(),
+        );
+
+        let initial = handle_cli_with(
+            &["debloat".into(), "0".into(), "com.bloat.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(initial.ok);
+        let replace_marker = mod_root.join("system/product/priv-app/BloatApp/.replace");
+        assert!(replace_marker.exists());
+
+        // Package is already uninstalled for user 0, so pm path fails and uninstall errors out.
+        platform.pm_paths.remove(&(0, "com.bloat.app".to_string()));
+        platform.fail_uninstall = true;
+
+        let retry = handle_cli_with(
+            &["debloat".into(), "0".into(), "com.bloat.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(!retry.ok);
+        assert!(replace_marker.exists());
+
+        let saved: DebloatConfig = load_json_or_default(&cfg_path);
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(saved.entries[0].user_id, 0);
+        assert_eq!(saved.entries[0].package, "com.bloat.app");
+        assert!(saved.entries[0].masked);
 
         let _ = fs::remove_dir_all(&dir);
     }
