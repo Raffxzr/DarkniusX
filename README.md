@@ -1,106 +1,93 @@
+# DarkniusX
+
 <p align="center">
   <img src="mainfiles/module.banner.jpg" alt="DarkniusX Banner" width="100%">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="License">
-  <img src="https://img.shields.io/badge/Android-10+-blue?style=for-the-badge&logo=android" alt="Android Version">
-  <img src="https://img.shields.io/github/downloads/Raffxzr/DarkniusX/total?style=for-the-badge" alt="Downloads">
+  <a href="https://github.com/Raffxzr/DarkniusX/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Raffxzr/DarkniusX/build.yml?branch=main&label=CI%20Build&style=for-the-badge&color=1f1f1f&labelColor=0d0d0d" alt="CI Build"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-1f1f1f?style=for-the-badge&labelColor=0d0d0d&logo=android&logoColor=white" alt="Android 10+">
+  <img src="https://img.shields.io/badge/Root-KSU%20Next%20%7C%20Magisk%20%7C%20APatch-1f1f1f?style=for-the-badge&labelColor=0d0d0d" alt="Root Managers">
+  <img src="https://img.shields.io/badge/License-Apache%202.0-1f1f1f?style=for-the-badge&labelColor=0d0d0d" alt="Apache 2.0 License">
 </p>
 
----
+All-in-one Android performance and device maintenance module for KernelSU Next, KernelSU, Magisk, and APatch, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). DarkniusX runs native Rust daemons (`darkniusx-service`, `darkniusx-appmonitoring`, `darkniusx-profilesettings`, `darkniusx-thermalcore`) alongside the native Material 3 Expressive Manager app (`zr.darkniusx`), storing all module configuration under `/data/adb/.config/DarkniusX/`.
 
-## Overview
+## DarkniusX Ecosystem
 
-**DarkniusX** is an All-In-One performance and device maintenance module for rooted Android devices, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). Tweaks are opt-in and controlled through the Manager app (`zr.darkniusx`) and JSON configuration under `/data/adb/.config/DarkniusX/`.
-
-It pairs native Rust daemons with a Material 3 Expressive Manager app:
-**archdaemon** (`darkniusx-service`, handling profiles, bypass charging, and the FPS recorder), **sysdaemon** (`darkniusx-appmonitoring`, a pure-binder app monitor and FPS client), **binprofiles** (`darkniusx-profilesettings`), and **thermalcore** (`darkniusx-thermalcore`). Together they switch performance profiles when a game starts, apply per-app overrides, record frametime stats, and render an in-game Game Space overlay without shell-forking in the monitoring loop.
-
----
+| Repository | Scope |
+| :--- | :--- |
+| [Raffxzr/DarkniusX](https://github.com/Raffxzr/DarkniusX) (this repo) | All-in-one performance engine and native maintenance tools (Rust daemons + Kotlin Manager APK) |
+| [Raffxzr/DarkniusXOptimizer](https://github.com/Raffxzr/DarkniusXOptimizer) | Lightweight standalone utility and maintenance module (shell + KernelSU WebUI, no performance daemon) |
 
 ## Features
 
-### Game Space
+### Native DarkniusX Tools
 
-A landscape, gamepad-first shell built on Material 3 Expressive with spring animations, dynamic colors, and card-based navigation. It launches from the Manager app and hands off to the overlay service for the game session, supporting D-Pad and joystick controls (`A` select, `B` back, `L1`/`R1` switch tab).
+All six maintenance and utility features run natively in `darkniusx-service` (`archdaemon/src/tools/`) with JSON CLI output and dedicated screens under the Manager app's **Tools** tab.
 
-- Game library tiles, app tiles, spotlight, customizable BGM playlist (shuffle, repeat, sequential), wallpapers, status metrics, battery, service PID, games tracked, FPS, and CPU/GPU load and temperatures.
-- Appearance, audio, general, and per-game settings covering boost on launch, renderer, refresh rate, frame-rate target, resolution downscale, FPSGO, GED, WALT, SFL, thermal, and scheduler options.
-- Floating app windows on top of games and a crosshair reticle overlay.
+- **Pixel LOD Scaler**: Applies a single active ANGLE texture LOD offset (`Off`, `+1` to `+4` via `ForceTextureLodOffset1..4`) either globally or to selected packages, and restores saved settings on boot.
+- **RAM Flush & Whitelist**: Clears caches and background processes across three modes (`safe`, `aggressive`, `extreme`) using native `/proc` inspection. System UIDs (`< 10000`), `zr.darkniusx`, the active foreground app, the default launcher, the active IME, and user-whitelisted packages stay protected.
+- **Cache Cleaner & Scheduler**: Walks app `cache` and `code_cache` directories via `dirfd`-anchored `O_NOFOLLOW` syscalls so symlinks are never followed into app data. Includes a built-in Rust interval scheduler without `crond`, with plain schedule intervals from hourly to daily.
+- **Storage Fstrim**: Trims writable partitions (`/data`, `/cache`, `/system`, `/vendor`) using `FITRIM` ioctl with `fstrim` and `sm fstrim` fallback, saving per-partition results in `API/fstrim_last.json`.
+- **GMS Doze & Deep Sleep**: Patches Google Play Services power-save whitelist entries systemlessly across `/system`, `/product`, `/system_ext`, and `/vendor` sysconfig XMLs, applies immediate `deviceidle` and `appops` changes, replays overlays during module upgrades, and runs a native screen-off deep sleep monitor thread.
+- **Multi-User App Freezer & Systemless Debloater**: Suspends or unsuspends apps per Android user profile (`pm suspend`), and masks system apps using OverlayFS char `0:0` whiteouts on KernelSU Next, KernelSU, and APatch or `.replace` markers on Magisk. Resolves underlying system directories for Play-Store-updated system apps and replays masks on module upgrade.
 
-### Sidepanel and FPS Monitor
+### Performance Engine & Gaming Suite
 
-An edge-bar and expandable Material 3 Expressive dock that exposes profile switching, battery status, temperatures, and live framerate inside a game.
+Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 
-- Configurable handle bar (length, thickness, left or right edge, swipe sensitivity) shown for apps in `darkniusxApplist.json`, launched from Game Space, or when force-sidepanel is enabled.
-- Live FPS readout, frame time (`1000 / fps` ms), and estimated 1% low.
-- One-tap FPS Recorder writing per-second CSV logs and JSON summaries (`ft_avg`, `ft_max`, `low1`, `low01`, `jank`) under `/data/adb/.config/DarkniusX/frameratedata/`.
-- Customizable widget layouts, quick apps row, brightness and volume sliders, and auto-mode toggle.
+- **Auto Mode & Profiles**: Switches between Performance (game in focus), ECO (battery saver), and Balanced automatically, or manually when Auto Mode is off, with custom CPU governors, I/O schedulers, and Mali GPU governors.
+- **Game Space**: Landscape, gamepad-ready overlay (`A` select, `B` back, `L1`/`R1` switch tab) with library tiles, BGM playlists, custom wallpapers, floating app windows, and crosshair reticle.
+- **Sidepanel & FPS Recorder**: Edge handle bar showing live FPS, frame time, 1% low, battery, temperatures, brightness/volume sliders, and CSV/JSON frametime logging under `/data/adb/.config/DarkniusX/frameratedata/`.
+- **Per-App Tuning**: Overrides Lite Mode CPU caps, graphics renderer, refresh rate, resolution downscale, Do Not Disturb, app priority, and game preload per package.
+- **Thermalcore & Bypass Charging**: Adapts thermal limits under sustained load and supports hardware-probed standby charging while gaming.
 
-### Per-App Tuning
+## CLI Commands (`su`)
 
-Per-app settings override global defaults whenever a configured game enters the foreground:
+`customize.sh` symlinks `darkniusx-service` and the shorthand `dx` into `/data/adb/ksu/bin` and `/data/adb/ap/bin` (and `/system/bin/`). Every `tool` subcommand prints single-line JSON (`{"ok": bool, "data": ..., "error": ...}`).
 
-- Per-app Lite Mode (CPU max frequency cap)
-- Per-app renderer (`default`, `SkiaVulkan`, `SkiaGLES`, `software`)
-- Per-app refresh rate from the device mode list
-- Per-app resolution downscaler (`0-100%` and target FPS)
-- Per-app Do Not Disturb during gaming
-- App priority boost and game preloading (with preload budget)
-
-### Profiles and Custom Governors
-
-DarkniusX switches profiles automatically in Auto Mode (Performance while a game is focused, ECO when battery saver is active, Balanced otherwise, with a 10 s screen-off grace window and 30 s foreground-away grace). Disabling Auto Mode lets you pick Performance, Balanced, or ECO manually.
-
-You can override CPU governors (`custom_*_cpu_gov`), I/O schedulers (`custom_*_IO`), and Mali GPU governors (`custom_*_maligpu_gov`) per profile, or turn off all tuning via the `disable_tweak` switch.
-
-### Thermalcore and Bypass Charging
-
-- **Thermalcore:** Watches CPU and GPU temperatures and adapts limits to stabilize framerates under load.
-- **Bypass Charging (Standby Charge):** Includes a hardware compatibility probe, configurable charge threshold, and dynamic bypass while gaming on supported devices.
-
-### Preference Tweaks
-
-Optional add-on toggles applied on boot or immediately from the Manager app: `schedtunes`, `walttunes`, MediaTek FPSGO and GED parameters, Mali scheduler, SurfaceFlinger latency, and display color presets.
-
----
+| Tool | Command | Subcommands & Arguments |
+| :--- | :--- | :--- |
+| Pixel LOD | `su -c "dx tool lod status"` | `status`, `set-level <0-4>`, `set-scope <global\|selected>`, `toggle-pkg <pkg>`, `apply` |
+| RAM Flush | `su -c "dx tool flush run safe"` | `status`, `run <safe\|aggressive\|extreme>`, `whitelist-list`, `whitelist-toggle <pkg>` |
+| Cache Cleaner | `su -c "dx tool cleaner run"` | `status`, `run`, `set-schedule <minutes>`, `exclude-toggle <pkg>` |
+| Storage Fstrim | `su -c "dx tool fstrim run"` | `status`, `run` |
+| GMS Doze & Deep Sleep | `su -c "dx tool doze status"` | `status`, `set-gms <true\|false>`, `set-deep-sleep <true\|false> [delay_secs]`, `replay-overlay` |
+| App Freezer & Debloater | `su -c "dx tool apps users"` | `users`, `list <uid>`, `freeze <uid> <pkg>`, `unfreeze <uid> <pkg>`, `debloat <uid> <pkg>`, `restore <uid> <pkg>`, `replay-overlay` |
 
 ## Installation
 
-> **Requirements:** Android 10 (API 29) or newer, rooted with KernelSU Next, KernelSU, Magisk, or APatch. Android 12+ (API 31+) is recommended for dynamic theming and blur support.
-> **Coexistence Note:** If upstream `AZenith` is installed and enabled, disable or uninstall it before running DarkniusX so two performance daemons do not conflict.
+> **Requirements:** Android 10 (API 29) or newer, rooted with KernelSU Next (recommended), KernelSU, Magisk, or APatch. Android 12+ is recommended for dynamic theming and blur.
+> **Coexistence:** Disable or remove upstream `AZenith` before enabling DarkniusX so two performance daemons do not compete. `DarkniusXOptimizer` uses a separate config directory (`/data/adb/darkniusx/`) and does not collide with `/data/adb/.config/DarkniusX/`.
 
-1. Flash the `DarkniusX-*.zip` package in your root manager.
-2. Reboot your device.
-3. Open the DarkniusX Manager app and grant root access when prompted.
+1. Download `DarkniusX-*.zip` from [GitHub Actions](https://github.com/Raffxzr/DarkniusX/actions) or [Releases](https://github.com/Raffxzr/DarkniusX/releases).
+2. Flash the zip in your root manager.
+3. Reboot your device.
+4. Open the **DarkniusX** Manager app (`zr.darkniusx`) and grant root permission.
 
----
+## Building & Testing
 
-## Contributing and Bug Reports
+GitHub Actions (`.github/workflows/build.yml`) runs ShellCheck, host Rust unit tests, Android NDK (`arm64-v8a` and `armeabi-v7a`) builds for all four Rust crates, Manager APK compilation, and flashable zip packaging.
 
-- **Report Bugs:** Open an issue on [GitHub](https://github.com/Raffxzr/DarkniusX/issues) with exported diagnostic logs.
-- **Feature Requests & Pull Requests:** Open an issue or submit a pull request against `Raffxzr/DarkniusX`.
+To run the Rust host test suite locally:
 
----
+```bash
+cd archconfig && cargo test
+cd ../archdaemon && cargo test
+```
 
-## Credits and Acknowledgements
+## Credits & License
+
+Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](LICENSE), and detailed upstream attributions are in [NOTICE.md](NOTICE.md).
 
 | Role | Developer |
 | :--- | :--- |
-| **DarkniusX Maintainer** | [@Raffxzr](https://github.com/Raffxzr) |
-| **Upstream AZenith Author** | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
-| **Upstream AZenith Collaborators** | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
+| DarkniusX Maintainer | [@Raffxzr](https://github.com/Raffxzr) |
+| Upstream AZenith Author | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
+| Upstream AZenith Collaborators | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
 
-| Area | Credits |
-| :--- | :--- |
-| DarkniusX Community References | @WeAreRavenS, taamarin/cleaner, @Skyghost090, @gloeyisk |
-| App Translation & Internationalization | @YIDYIF |
-| Tweak Sources | @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev |
-| Game Preload | @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper |
+Additional references and community credits:
 
----
-
-## License
-
-This project is licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for the full license text and [NOTICE.md](NOTICE.md) for upstream and third-party attributions.
+- DarkniusX tools references: [@WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM Reborn), [taamarin/cleaner](https://github.com/taamarin/cleaner) (Cache Cleaner), [@Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [@gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze)
+- Translations & tweaks (via upstream AZenith): @YIDYIF, @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev, @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper
