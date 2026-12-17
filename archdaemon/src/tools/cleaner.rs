@@ -20,8 +20,11 @@ use crate::tools::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::ffi::{CStr, CString};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::io::RawFd;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -77,6 +80,94 @@ impl CacheRoots<'static> {
     }
 }
 
+struct OwnedDirFd(RawFd);
+
+impl OwnedDirFd {
+    fn open_path(path: &Path) -> Option<Self> {
+        let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let fd = unsafe { libc::open(c_path.as_ptr().cast::<libc::c_char>(), flags) };
+        if fd < 0 { None } else { Some(Self(fd)) }
+    }
+
+    fn open_at(&self, name: &CStr) -> Option<Self> {
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let fd = unsafe { libc::openat(self.0, name.as_ptr(), flags) };
+        if fd < 0 { None } else { Some(Self(fd)) }
+    }
+
+    fn as_raw_fd(&self) -> RawFd {
+        self.0
+    }
+
+    fn read_entry_names(&self) -> Vec<CString> {
+        let dup_fd = unsafe { libc::fcntl(self.0, libc::F_DUPFD_CLOEXEC, 0) };
+        if dup_fd < 0 {
+            return Vec::new();
+        }
+        let dirp = unsafe { libc::fdopendir(dup_fd) };
+        if dirp.is_null() {
+            unsafe {
+                libc::close(dup_fd);
+            }
+            return Vec::new();
+        }
+        let _stream = OwnedDirStream(dirp);
+
+        let mut names = Vec::new();
+        loop {
+            let entry = unsafe { libc::readdir(dirp) };
+            if entry.is_null() {
+                break;
+            }
+            let c_name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+            let bytes = c_name.to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
+            }
+            if let Ok(owned) = CString::new(bytes) {
+                names.push(owned);
+            }
+        }
+        names
+    }
+}
+
+impl Drop for OwnedDirFd {
+    fn drop(&mut self) {
+        if self.0 >= 0 {
+            unsafe {
+                libc::close(self.0);
+            }
+        }
+    }
+}
+
+struct OwnedDirStream(*mut libc::DIR);
+
+impl Drop for OwnedDirStream {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                libc::closedir(self.0);
+            }
+        }
+    }
+}
+
+fn stat_at_nofollow(dir: &OwnedDirFd, name: &CStr) -> Option<libc::stat> {
+    let mut st = unsafe { std::mem::zeroed::<libc::stat>() };
+    let rc = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc == 0 { Some(st) } else { None }
+}
+
 pub fn is_valid_package_name(pkg: &str) -> bool {
     !pkg.is_empty()
         && pkg.len() <= MAX_ANDROID_PACKAGE_LEN
@@ -105,6 +196,9 @@ fn normalize_packages(packages: &[String]) -> Vec<String> {
 }
 
 fn load_normalized_config(path: &Path) -> CleanerConfig {
+    if !path.exists() {
+        return CleanerConfig::default();
+    }
     let mut cfg: CleanerConfig = load_json_or_default(path);
     if cfg.interval_minutes > MAX_INTERVAL_MINUTES {
         cfg.interval_minutes = MAX_INTERVAL_MINUTES;
@@ -121,117 +215,102 @@ fn load_last_run(path: &Path) -> Option<CleanerLastRun> {
     serde_json::from_str::<CleanerLastRun>(&raw).ok()
 }
 
-fn is_real_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .map(|meta| {
-            let ft = meta.file_type();
-            !ft.is_symlink() && ft.is_dir()
-        })
-        .unwrap_or(false)
-}
-
-fn real_child_dirs(parent: &Path) -> Vec<(String, PathBuf)> {
-    if !is_real_dir(parent) {
-        return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(parent) else {
-        return Vec::new();
-    };
-    let mut dirs = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if is_real_dir(&path) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            dirs.push((name, path));
-        }
-    }
-    dirs
-}
-
 /// Remove regular files and emptied subdirectories under `root` without ever
 /// following symlinks or deleting `root` itself.
 pub fn clean_directory_no_symlink(root: &Path) -> CleanStats {
-    if !is_real_dir(root) {
-        return CleanStats::default();
-    }
-    clean_dir_contents(root, false)
-}
-
-fn clean_dir_contents(dir: &Path, remove_self: bool) -> CleanStats {
-    let Ok(entries) = fs::read_dir(dir) else {
+    let Some(root_fd) = OwnedDirFd::open_path(root) else {
         return CleanStats::default();
     };
+    clean_dirfd(&root_fd)
+}
 
+fn clean_dirfd(dir: &OwnedDirFd) -> CleanStats {
     let mut stats = CleanStats::default();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else {
+    let names = dir.read_entry_names();
+
+    for name in names {
+        let Some(st) = stat_at_nofollow(dir, &name) else {
             continue;
         };
-        let ft = meta.file_type();
+        let file_type = (st.st_mode as u32) & (libc::S_IFMT as u32);
         // Never follow or alter symlinks; an app cache symlink can point into private data or system dirs.
-        if ft.is_symlink() {
+        if file_type == (libc::S_IFLNK as u32) {
             continue;
         }
-        if ft.is_dir() {
-            let sub = clean_dir_contents(&path, true);
-            stats.files_removed += sub.files_removed;
-            stats.bytes_reclaimed += sub.bytes_reclaimed;
-        } else if ft.is_file() {
-            let len = meta.len();
-            if fs::remove_file(&path).is_ok() {
+        if file_type == (libc::S_IFDIR as u32) {
+            if let Some(sub_fd) = dir.open_at(&name) {
+                let sub = clean_dirfd(&sub_fd);
+                stats.files_removed += sub.files_removed;
+                stats.bytes_reclaimed += sub.bytes_reclaimed;
+            }
+            // Only remove emptied subdirectories; skipped symlinks stay intact and prevent removal.
+            unsafe {
+                libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR);
+            }
+        } else if file_type == (libc::S_IFREG as u32) {
+            let len = if st.st_size > 0 { st.st_size as u64 } else { 0 };
+            if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } == 0 {
                 stats.files_removed += 1;
                 stats.bytes_reclaimed += len;
             }
         }
     }
 
-    if remove_self {
-        // Only remove emptied subdirectories; skipped symlinks stay intact and prevent removal.
-        let _ = fs::remove_dir(dir);
-    }
-
     stats
 }
 
-fn collect_app_cache_dirs(roots: &CacheRoots<'_>, excluded: &HashSet<String>) -> Vec<PathBuf> {
-    let mut targets = Vec::new();
-
-    for (pkg, pkg_dir) in real_child_dirs(roots.data_data) {
-        if excluded.contains(&pkg) {
+fn clean_pkg_subdirs(
+    pkg_parent: &OwnedDirFd,
+    excluded: &HashSet<String>,
+    subdirs: &[&CStr],
+) -> CleanStats {
+    let mut total = CleanStats::default();
+    for pkg_cstr in pkg_parent.read_entry_names() {
+        let pkg_name = pkg_cstr.to_string_lossy();
+        if excluded.contains(pkg_name.as_ref()) {
             continue;
         }
-        for sub in ["cache", "code_cache"] {
-            let candidate = pkg_dir.join(sub);
-            if is_real_dir(&candidate) {
-                targets.push(candidate);
+        let Some(pkg_fd) = pkg_parent.open_at(&pkg_cstr) else {
+            continue;
+        };
+        for sub in subdirs {
+            if let Some(cache_fd) = pkg_fd.open_at(sub) {
+                let stats = clean_dirfd(&cache_fd);
+                total.files_removed += stats.files_removed;
+                total.bytes_reclaimed += stats.bytes_reclaimed;
             }
         }
     }
+    total
+}
 
-    for (_, user_dir) in real_child_dirs(roots.user_de) {
-        for (pkg, pkg_dir) in real_child_dirs(&user_dir) {
-            if excluded.contains(&pkg) {
+fn clean_app_caches_streaming(roots: &CacheRoots<'_>, excluded: &HashSet<String>) -> CleanStats {
+    let mut total = CleanStats::default();
+
+    if let Some(data_fd) = OwnedDirFd::open_path(roots.data_data) {
+        let stats = clean_pkg_subdirs(&data_fd, excluded, &[c"cache", c"code_cache"]);
+        total.files_removed += stats.files_removed;
+        total.bytes_reclaimed += stats.bytes_reclaimed;
+    }
+
+    if let Some(user_de_fd) = OwnedDirFd::open_path(roots.user_de) {
+        for user_cstr in user_de_fd.read_entry_names() {
+            let Some(user_fd) = user_de_fd.open_at(&user_cstr) else {
                 continue;
-            }
-            let candidate = pkg_dir.join("cache");
-            if is_real_dir(&candidate) {
-                targets.push(candidate);
-            }
+            };
+            let stats = clean_pkg_subdirs(&user_fd, excluded, &[c"cache"]);
+            total.files_removed += stats.files_removed;
+            total.bytes_reclaimed += stats.bytes_reclaimed;
         }
     }
 
-    for (pkg, pkg_dir) in real_child_dirs(roots.sdcard_data) {
-        if excluded.contains(&pkg) {
-            continue;
-        }
-        let candidate = pkg_dir.join("cache");
-        if is_real_dir(&candidate) {
-            targets.push(candidate);
-        }
+    if let Some(sdcard_fd) = OwnedDirFd::open_path(roots.sdcard_data) {
+        let stats = clean_pkg_subdirs(&sdcard_fd, excluded, &[c"cache"]);
+        total.files_removed += stats.files_removed;
+        total.bytes_reclaimed += stats.bytes_reclaimed;
     }
 
-    targets
+    total
 }
 
 fn run_clean_with(
@@ -242,14 +321,7 @@ fn run_clean_with(
 ) -> CleanerLastRun {
     let cfg = load_normalized_config(config_path);
     let excluded: HashSet<String> = cfg.excluded_packages.into_iter().collect();
-    let targets = collect_app_cache_dirs(roots, &excluded);
-
-    let mut total = CleanStats::default();
-    for dir in targets {
-        let stats = clean_directory_no_symlink(&dir);
-        total.files_removed += stats.files_removed;
-        total.bytes_reclaimed += stats.bytes_reclaimed;
-    }
+    let total = clean_app_caches_streaming(roots, &excluded);
 
     let summary = CleanerLastRun {
         timestamp: crate::util::timern(),
@@ -283,11 +355,7 @@ enum SchedulerAction {
 }
 
 impl SchedulerState {
-    fn step(&mut self, interval_minutes: u64, now: Instant, reloaded: bool) -> SchedulerAction {
-        if reloaded {
-            self.next_run = None;
-        }
-
+    fn step(&mut self, interval_minutes: u64, now: Instant) -> SchedulerAction {
         if interval_minutes == 0 {
             self.next_run = None;
             self.last_interval_mins = Some(0);
@@ -295,6 +363,8 @@ impl SchedulerState {
         }
 
         let interval = Duration::from_secs(interval_minutes.saturating_mul(60));
+        // Only reset the deadline when the interval actually changes so unrelated TOOLS_DIR reloads
+        // cannot starve a running schedule.
         if self.last_interval_mins != Some(interval_minutes) || self.next_run.is_none() {
             self.last_interval_mins = Some(interval_minutes);
             self.next_run = Some(now + interval);
@@ -321,18 +391,16 @@ fn run_scheduler_loop_with<FRun>(
     FRun: FnMut(),
 {
     let mut state = SchedulerState::default();
-    let mut reloaded = false;
 
     while !stop_flag.load(Ordering::Acquire) {
         let cfg = load_normalized_config(config_path);
-        match state.step(cfg.interval_minutes, Instant::now(), reloaded) {
+        match state.step(cfg.interval_minutes, Instant::now()) {
             SchedulerAction::RunNow => {
-                reloaded = false;
                 run_fn();
             }
             SchedulerAction::Sleep(dur) => {
                 let wait_dur = dur.min(tick_cap);
-                reloaded = wait_reload_timeout(reload_flag, wait_dur);
+                let _ = wait_reload_timeout(reload_flag, wait_dur);
             }
         }
     }
@@ -471,6 +539,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("dx_cleaner_test_{name}"));
@@ -541,6 +610,7 @@ mod tests {
         let outside_file = outside.join("secret.db");
         fs::write(&outside_file, b"keep").unwrap();
         symlink(&outside_file, sub_b.join("file_link")).unwrap();
+        symlink(base.join("nonexistent_target"), sub_b.join("dangling_link")).unwrap();
 
         let stats = clean_directory_no_symlink(&cache_dir);
         assert_eq!(stats.files_removed, 2);
@@ -550,14 +620,15 @@ mod tests {
             !cache_dir.join("shaders").exists(),
             "empty nested subdirs should be removed"
         );
+        assert!(sub_b.exists(), "subdir containing skipped symlinks stays intact");
         assert!(outside_file.exists(), "file symlink target must never be deleted");
 
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn collect_app_cache_dirs_scans_android_paths_respects_exclusions_and_skips_symlinks() {
-        let base = temp_dir("collect_dirs");
+    fn clean_app_caches_streaming_scans_android_paths_respects_exclusions_and_skips_symlinks() {
+        let base = temp_dir("streaming_dirs");
         let data_data = base.join("data/data");
         let user_de = base.join("data/user_de");
         let sdcard_data = base.join("sdcard/Android/data");
@@ -568,11 +639,26 @@ mod tests {
         fs::create_dir_all(user_de.join("0/com.app.two/cache")).unwrap();
         fs::create_dir_all(sdcard_data.join("com.app.three/cache")).unwrap();
 
-        let victim = base.join("victim");
-        fs::create_dir_all(&victim).unwrap();
-        symlink(&victim, data_data.join("com.app.sympkg")).unwrap();
+        fs::write(data_data.join("com.app.one/cache/c1.bin"), vec![0u8; 100]).unwrap();
+        fs::write(data_data.join("com.app.one/code_cache/c2.bin"), vec![0u8; 200]).unwrap();
+        fs::write(user_de.join("0/com.app.two/cache/c3.bin"), vec![0u8; 300]).unwrap();
+        fs::write(sdcard_data.join("com.app.three/cache/c4.bin"), vec![0u8; 400]).unwrap();
+
+        let excluded_file = data_data.join("com.app.excluded/cache/keep.bin");
+        fs::write(&excluded_file, vec![0u8; 500]).unwrap();
+
+        let victim_pkg = base.join("victim_pkg");
+        fs::create_dir_all(victim_pkg.join("cache")).unwrap();
+        let victim_pkg_file = victim_pkg.join("cache/keep_pkg.bin");
+        fs::write(&victim_pkg_file, b"keep").unwrap();
+        symlink(&victim_pkg, data_data.join("com.app.sympkg")).unwrap();
+
+        let victim_cache = base.join("victim_cache");
+        fs::create_dir_all(&victim_cache).unwrap();
+        let victim_cache_file = victim_cache.join("keep_cache.bin");
+        fs::write(&victim_cache_file, b"keep").unwrap();
         fs::create_dir_all(data_data.join("com.app.symcache")).unwrap();
-        symlink(&victim, data_data.join("com.app.symcache/cache")).unwrap();
+        symlink(&victim_cache, data_data.join("com.app.symcache/cache")).unwrap();
 
         let roots = CacheRoots {
             data_data: &data_data,
@@ -582,20 +668,18 @@ mod tests {
         let mut excluded = HashSet::new();
         excluded.insert("com.app.excluded".to_string());
 
-        let dirs = collect_app_cache_dirs(&roots, &excluded);
-        assert!(dirs.contains(&data_data.join("com.app.one/cache")));
-        assert!(dirs.contains(&data_data.join("com.app.one/code_cache")));
-        assert!(dirs.contains(&user_de.join("0/com.app.two/cache")));
-        assert!(dirs.contains(&sdcard_data.join("com.app.three/cache")));
-        assert!(!dirs.contains(&data_data.join("com.app.excluded/cache")));
-        assert!(!dirs.iter().any(|p| p.to_string_lossy().contains("sympkg")));
-        assert!(!dirs.iter().any(|p| p.to_string_lossy().contains("symcache")));
+        let stats = clean_app_caches_streaming(&roots, &excluded);
+        assert_eq!(stats.files_removed, 4);
+        assert_eq!(stats.bytes_reclaimed, 1000);
+        assert!(excluded_file.exists(), "excluded package cache must remain");
+        assert!(victim_pkg_file.exists(), "symlinked pkg target must remain");
+        assert!(victim_cache_file.exists(), "symlinked cache target must remain");
 
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn schedule_config_validation_and_corrupt_fallback() {
+    fn schedule_config_validation_and_missing_or_corrupt_fallback() {
         let base = temp_dir("config_validation");
         fs::create_dir_all(&base).unwrap();
         let config_path = base.join("cleaner.json");
@@ -605,6 +689,11 @@ mod tests {
             user_de: &base.join("user_de"),
             sdcard_data: &base.join("sdcard"),
         };
+
+        // Missing file returns default cleanly without creating the file.
+        let missing_cfg = load_normalized_config(&config_path);
+        assert_eq!(missing_cfg, CleanerConfig::default());
+        assert!(!config_path.exists());
 
         fs::write(&config_path, "{corrupt json").unwrap();
         let cfg = load_normalized_config(&config_path);
@@ -692,36 +781,48 @@ mod tests {
     }
 
     #[test]
-    fn scheduler_state_machine_handles_reload_and_due_runs() {
+    fn scheduler_state_machine_preserves_deadline_across_unrelated_reloads() {
         let mut state = SchedulerState::default();
         let t0 = Instant::now();
 
         assert_eq!(
-            state.step(0, t0, false),
+            state.step(0, t0),
             SchedulerAction::Sleep(Duration::from_secs(SCHEDULER_TICK_SECS))
         );
 
         let t1 = t0 + Duration::from_secs(10);
         assert_eq!(
-            state.step(60, t1, true),
+            state.step(60, t1),
             SchedulerAction::Sleep(Duration::from_secs(SCHEDULER_TICK_SECS))
+        );
+
+        // Waking midway (e.g. from unrelated lod.json or exclude-toggle reload) must not push back t1 + 60m.
+        let t_mid = t1 + Duration::from_secs(30 * 60);
+        assert_eq!(
+            state.step(60, t_mid),
+            SchedulerAction::Sleep(Duration::from_secs(SCHEDULER_TICK_SECS))
+        );
+        let t_near = t1 + Duration::from_secs(59 * 60 + 45);
+        assert_eq!(
+            state.step(60, t_near),
+            SchedulerAction::Sleep(Duration::from_secs(15))
         );
 
         let t_due = t1 + Duration::from_secs(60 * 60);
-        assert_eq!(state.step(60, t_due, false), SchedulerAction::RunNow);
+        assert_eq!(state.step(60, t_due), SchedulerAction::RunNow);
 
-        // A config reload resets the deadline immediately rather than waiting for the old schedule.
-        let t_reload = t_due + Duration::from_secs(30);
+        // Changing interval_minutes resets the deadline to the new interval immediately.
+        let t_change = t_due + Duration::from_secs(30);
         assert_eq!(
-            state.step(120, t_reload, true),
+            state.step(120, t_change),
             SchedulerAction::Sleep(Duration::from_secs(SCHEDULER_TICK_SECS))
         );
         assert_eq!(
-            state.step(120, t_reload + Duration::from_secs(60 * 60), false),
+            state.step(120, t_change + Duration::from_secs(60 * 60)),
             SchedulerAction::Sleep(Duration::from_secs(SCHEDULER_TICK_SECS))
         );
         assert_eq!(
-            state.step(120, t_reload + Duration::from_secs(120 * 60), false),
+            state.step(120, t_change + Duration::from_secs(120 * 60)),
             SchedulerAction::RunNow
         );
     }
