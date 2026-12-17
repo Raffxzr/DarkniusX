@@ -14,6 +14,7 @@
 
 //! Native tools framework, safe JSON config I/O, CLI dispatcher, and worker reload hooks.
 
+pub mod apps;
 pub mod cleaner;
 pub mod doze;
 pub mod flush;
@@ -254,9 +255,7 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         "cleaner" => cleaner::handle_cli(&args[1..]),
         "fstrim" => fstrim::handle_cli(&args[1..]),
         "doze" => doze::handle_cli(&args[1..]),
-        "apps" => {
-            ToolResponse::err(format!("tool '{subcmd}' is not registered yet"))
-        }
+        "apps" => apps::handle_cli(&args[1..]),
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
     }
 }

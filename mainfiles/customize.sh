@@ -383,4 +383,18 @@ if [ -f "$MODULE_CONFIG/tools/doze.json" ] && grep -Eq '"gms_doze_enabled"[[:spa
     fi
 fi
 
+# Replay systemless debloat masks into the staged module root before reboot on upgrades.
+if [ -f "$MODULE_CONFIG/tools/debloat.json" ]; then
+    if "$MODPATH/system/bin/darkniusx-service" tool apps replay-overlay --module-root "$MODPATH" >/dev/null 2>&1; then
+        for app_sub in app priv-app product/app product/priv-app system_ext/app system_ext/priv-app vendor/app vendor/priv-app odm/app odm/priv-app; do
+            if [ -d "$MODPATH/system/$app_sub" ]; then
+                rm -f "$MODPATH/skip_mount" "$MODPATH/skip_mountify"
+                break
+            fi
+        done
+    else
+        ui_print "[!] Failed to replay systemless debloat overlays"
+    fi
+fi
+
 installation_complete
