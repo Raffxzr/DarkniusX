@@ -1,4 +1,4 @@
-//! Shared helpers for the AZenith profiler.
+//! Shared helpers for the DarkniusX profiler.
 //!
 //! Modules are split by concern, but everything is re-exported here so the rest
 //! of the crate can keep using `use crate::utils::*;` as before.

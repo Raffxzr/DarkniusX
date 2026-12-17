@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -167,13 +168,21 @@ fn chmod(path: &str, mode: u32) {
 // ---------------------------------------------------------------------------
 pub fn is_charging() -> i32 {
     let mut status = [0u8; 32];
-    let fd = unsafe { libc::open("/sys/class/power_supply/battery/status\0".as_ptr() , libc::O_RDONLY) };
+    let fd = unsafe {
+        libc::open(
+            "/sys/class/power_supply/battery/status\0"
+                .as_ptr()
+                .cast::<libc::c_char>(),
+            libc::O_RDONLY,
+        )
+    };
     if fd < 0 {
         return 0;
     }
     let _ = unsafe { libc::read(fd, status.as_mut_ptr() as *mut _, status.len() - 1) };
     unsafe { libc::close(fd) };
-    let s = unsafe { std::ffi::CStr::from_ptr(status.as_ptr() ) }.to_string_lossy();
+    let s = unsafe { std::ffi::CStr::from_ptr(status.as_ptr().cast::<libc::c_char>()) }
+        .to_string_lossy();
     if s.contains("Charging") || s.contains("Full") {
         1
     } else {
@@ -344,7 +353,7 @@ use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const PENDING_RESTORE_FILE: &str =
-    "/data/adb/.config/AZenith/bypasschgconfig/pending_restore";
+    "/data/adb/.config/DarkniusX/bypasschgconfig/pending_restore";
 
 static RESTORE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static TEST_SIGNAL_HANDLERS: Once = Once::new();
@@ -1383,7 +1392,7 @@ fn test_single_node(node: &BypassNode) -> i32 {
 // print_bypass_path_list
 // ---------------------------------------------------------------------------
 pub fn print_bypass_path_list() {
-    println!("\n\u{1b}[36m[AZenith Available Standby Charge Path List]\u{1b}[0m");
+    println!("\n\u{1b}[36m[DarkniusX Available Standby Charge Path List]\u{1b}[0m");
     println!("---------------------------------------------------------------------------------------");
     println!(" {:<30} | {:<10} | {}", "NODE NAME", "STATUS", "SYSFS/PROC PATH");
     println!("---------------------------------------------------------------------------------------");
@@ -1425,7 +1434,7 @@ fn is_tracked_game_pid_alive(pid: i32, pkg: &str) -> bool {
 // handle_background_apps_event
 // ---------------------------------------------------------------------------
 pub fn handle_background_apps_event(ctx: &mut DaemonContext) {
-    handle_background_apps_event_at(ctx, "/data/adb/.config/AZenith/background_apps")
+    handle_background_apps_event_at(ctx, "/data/adb/.config/DarkniusX/background_apps")
 }
 
 pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
@@ -1645,7 +1654,7 @@ mod tests {
     fn tmp_file(tag: &str, content: &str) -> std::path::PathBuf {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let p = std::env::temp_dir().join(format!(
-            "azenith_test_{}_{}_{}",
+            "darkniusx_test_{}_{}_{}",
             std::process::id(),
             tag,
             n
@@ -1818,7 +1827,7 @@ mod tests {
 
         // Unwritable target: a directory. It lives in its own subdir because
         // replay chmods the target, and that must not hit the shared temp dir.
-        let dir = std::env::temp_dir().join(format!("azenith_restore_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("darkniusx_restore_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pending = tmp_file(
             "pending",
@@ -1841,7 +1850,7 @@ mod tests {
 
     #[test]
     fn replay_without_record_is_a_noop() {
-        let missing = std::env::temp_dir().join("azenith_pending_missing");
+        let missing = std::env::temp_dir().join("darkniusx_pending_missing");
         assert_eq!(replay_pending_at(missing.to_str().unwrap()), Ok(false));
     }
 

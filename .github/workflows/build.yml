@@ -1,4 +1,4 @@
-name: AZenith
+name: DarkniusX
 
 on:
   pull_request:
@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - "feat/**"
     paths:
       - ".github/workflows/build.yml"
       - ".github/scripts/**"
@@ -18,13 +19,13 @@ on:
       - "sysdaemon/**"
       - "mainfiles/**"
       - "thermalcore/**"
-      - "azenithApplist.json"
+      - "darkniusxApplist.json"
       - "version"
       - "version_type"
       - "compile_apk"
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -69,6 +70,39 @@ jobs:
           shellcheck --version
           shellcheck mainfiles/*.sh
 
+  test-rust:
+    name: Test Rust (Host)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo (host tests)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            archconfig/target
+            archdaemon/target
+          key: ${{ runner.os }}-cargo-host-${{ hashFiles('archconfig/Cargo.toml', 'archdaemon/Cargo.lock', 'archdaemon/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-host-
+
+      - name: Run archconfig tests
+        working-directory: ./archconfig
+        run: cargo test
+
+      - name: Run archdaemon check and tests
+        working-directory: ./archdaemon
+        run: |
+          cargo check --tests
+          cargo test
+
   build-rust:
     name: Build ${{ matrix.name }}
     needs: [check-flag]
@@ -78,15 +112,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Daemon
+          - name: DarkniusX Daemon
             dir: archdaemon
-            bin: azenith-service
-          - name: AZenith Thermalcore
+            bin: darkniusx-service
+          - name: DarkniusX Thermalcore
             dir: thermalcore
             bin: rianixia-thermalcore
-          - name: AZenith Profilesettings
+          - name: DarkniusX Profilesettings
             dir: binprofiles
-            bin: azenith-profilesettings
+            bin: darkniusx-profilesettings
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -162,7 +196,7 @@ jobs:
           if-no-files-found: error
 
   build-sysdaemon:
-    name: Build AZenith Binder Monitor
+    name: Build DarkniusX Binder Monitor
     needs: [check-flag]
     if: needs.check-flag.outputs.compile_apk != 'true'
     runs-on: ubuntu-latest
@@ -216,7 +250,7 @@ jobs:
             cargo install cargo-ndk
           fi
 
-      - name: Compile AZenith Binder Monitor
+      - name: Compile DarkniusX Binder Monitor
         working-directory: ./sysdaemon
         run: |
           if [ "$V_TYPE" == "experimental" ]; then
@@ -226,22 +260,22 @@ jobs:
               cargo ndk -t arm64-v8a -t armeabi-v7a build --release
             LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
             "$LLVM_STRIP" --strip-all --remove-section=.comment \
-              "target/aarch64-linux-android/release/azenith-appmonitoring" \
-              "target/armv7-linux-androideabi/release/azenith-appmonitoring"
+              "target/aarch64-linux-android/release/darkniusx-appmonitoring" \
+              "target/armv7-linux-androideabi/release/darkniusx-appmonitoring"
           fi
 
-      - name: Upload AZenith Binder Monitor Artifact
+      - name: Upload DarkniusX Binder Monitor Artifact
         uses: actions/upload-artifact@v7.0.1
         with:
           name: rust-sysdaemon
           path: |
-            sysdaemon/target/aarch64-linux-android/${{ env.RUST_PROFILE }}/azenith-appmonitoring
-            sysdaemon/target/armv7-linux-androideabi/${{ env.RUST_PROFILE }}/azenith-appmonitoring
+            sysdaemon/target/aarch64-linux-android/${{ env.RUST_PROFILE }}/darkniusx-appmonitoring
+            sysdaemon/target/armv7-linux-androideabi/${{ env.RUST_PROFILE }}/darkniusx-appmonitoring
           retention-days: 1
           if-no-files-found: error
 
   build-manager:
-    name: Build Manager APK
+    name: Build DarkniusX Manager APK
     needs: [check-flag]
     runs-on: ubuntu-latest
     steps:
@@ -282,7 +316,12 @@ jobs:
       - name: Decode keystore
         env:
           KEYSTORE: ${{ secrets.KEYSTORE }}
-        run: echo "$KEYSTORE" | base64 -d > manager/app/azenith.jks
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > manager/app/darkniusx.jks
+          else
+            echo "KEYSTORE secret not set; skipping release keystore decode (debug signing fallback)."
+          fi
 
       - name: Build Manager APK
         working-directory: ./manager
@@ -299,7 +338,7 @@ jobs:
 
       - name: Cleanup Temporary Keystore
         if: always()
-        run: rm -f manager/app/azenith.jks
+        run: rm -f manager/app/darkniusx.jks
 
       - name: Rename and Verify Manager APK
         run: |
@@ -313,7 +352,7 @@ jobs:
           VERSION_CODE=$(git rev-list HEAD --count)
           SHORT_SHA=$(git rev-parse --short HEAD)
           APK_DIR=$(dirname "$APK_PATH")
-          RENAMED_APK="${APK_DIR}/AZenith-${VERSION}-${VERSION_CODE}-${SHORT_SHA}-${VERSION_TYPE}.apk"
+          RENAMED_APK="${APK_DIR}/DarkniusX-${VERSION}-${VERSION_CODE}-${SHORT_SHA}-${VERSION_TYPE}.apk"
           mv "$APK_PATH" "$RENAMED_APK"
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$RENAMED_APK"
@@ -323,7 +362,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: azenith-apk
+          name: darkniusx-apk
           path: manager/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
@@ -360,18 +399,18 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           COMMIT_URL: ${{ github.event.head_commit.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: AZenith
+          TITLE: DarkniusX
         run: |
           if [ -n "$CHAT_ID" ] && [ -n "$BOT_TOKEN" ]; then
             export VERSION=$(git rev-list --count HEAD)
             bash .github/scripts/telebot.sh "$APK_PATH"
           else
-            echo "Telegram bot token or chatid is undefined!"
-            exit 1
+            echo "Telegram secrets not configured; skipping APK Telegram upload."
+            exit 0
           fi
 
   package:
-    name: Package Flashable Zip
+    name: Package DarkniusX Zip
     needs: [check-flag, build-rust, build-sysdaemon, build-manager]
     if: needs.check-flag.outputs.compile_apk != 'true'
     runs-on: ubuntu-latest
@@ -393,34 +432,34 @@ jobs:
           fi
           echo "Build mode set to: $V_TYPE"
 
-      - name: Download Daemon
+      - name: Download DarkniusX Daemon
         uses: actions/download-artifact@v4
         with:
           name: rust-archdaemon
           path: archdaemon/target
 
-      - name: Download Thermalcore
+      - name: Download DarkniusX Thermalcore
         uses: actions/download-artifact@v4
         with:
           name: rust-thermalcore
           path: thermalcore/target
 
-      - name: Download Profilesettings
+      - name: Download DarkniusX Profilesettings
         uses: actions/download-artifact@v4
         with:
           name: rust-binprofiles
           path: binprofiles/target
 
-      - name: Download Binder Monitor
+      - name: Download DarkniusX Binder Monitor
         uses: actions/download-artifact@v4
         with:
           name: rust-sysdaemon
           path: sysdaemon/target
 
-      - name: Download Manager APK
+      - name: Download DarkniusX Manager APK
         uses: actions/download-artifact@v4
         with:
-          name: azenith-apk
+          name: darkniusx-apk
           path: manager/app/build/outputs/apk/${{ env.APK_SUBDIR }}
 
       - name: Restore Executable Permissions
@@ -431,6 +470,13 @@ jobs:
         id: compileZip
         run: bash .github/scripts/compile_zip.sh
 
+      - name: Upload Module Zip Artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.compileZip.outputs.artifactName }}
+          path: ${{ steps.compileZip.outputs.zipName }}
+          if-no-files-found: error
+
       - name: Upload To Telegram
         env:
           CHAT_ID: ${{ secrets.CHAT_ID }}
@@ -438,12 +484,12 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           COMMIT_URL: ${{ github.event.head_commit.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: AZenith
+          TITLE: DarkniusX
         run: |
           if [ -n "$CHAT_ID" ] && [ -n "$BOT_TOKEN" ]; then
             export VERSION=$(git rev-list --count HEAD)
             bash .github/scripts/telebot.sh "${{ steps.compileZip.outputs.zipName }}"
           else
-            echo "Telegram bot token or chatid is undefined!"
-            exit 1
+            echo "Telegram secrets not configured; skipping zip Telegram upload."
+            exit 0
           fi

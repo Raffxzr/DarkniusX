@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -77,7 +78,7 @@ pub fn run_profiler(profile: i32, _ctx: &DaemonContext) {
     let _ = write2file(PROFILE_MODE, false, false, &format!("{profile}\n"));
     let _ = write2file(PROFILE_MODE_APP, false, false, &format!("{profile}\n"));
 
-    let _ = systemv(&format!("sys.azenith-profilesettings {profile}"));
+    let _ = systemv(&format!("darkniusx-profilesettings {profile}"));
 }
 
 // ---------------------------------------------------------------------------
@@ -96,12 +97,12 @@ pub fn update_game_info(ctx: &DaemonContext) {
             let mut buf = [0u8; 16];
             let fmt = CString::new("%H:%M:%S").unwrap();
             libc::strftime(
-                buf.as_mut_ptr(),
+                buf.as_mut_ptr().cast::<libc::c_char>(),
                 buf.len(),
                 fmt.as_ptr(),
                 &mut tm as *mut libc::tm,
             );
-            std::ffi::CStr::from_ptr(buf.as_ptr())
+            std::ffi::CStr::from_ptr(buf.as_ptr().cast::<libc::c_char>())
                 .to_string_lossy()
                 .into_owned()
         }
@@ -136,7 +137,7 @@ pub fn is_manual_mode(ctx: &DaemonContext) -> bool {
 pub fn show_sidepanel(app_label: &str) {
     let safe_label = crate::util::escape_shell_string(app_label);
     let _ = systemv(&format!(
-        "su -c \"am broadcast -a zx.azenith.ACTION_SHOW_SIDEPANEL -n zx.azenith/.receiver.ZenithReceiver --es sidepanel_pkg '{safe_label}' >/dev/null 2>&1\""
+        "su -c \"am broadcast -a zr.darkniusx.ACTION_SHOW_SIDEPANEL -n zr.darkniusx/.receiver.ZenithReceiver --es sidepanel_pkg '{safe_label}' >/dev/null 2>&1\""
     ));
     log_info!("sidepanel", "broadcast action=show app={}", app_label);
 }
@@ -153,18 +154,20 @@ pub fn restore_saved_renderer(ctx: &mut DaemonContext) {
     let mut current_now = [0u8; 92];
     let _ = get_into("debug.hwui.renderer", &mut current_now);
     let current_now = unsafe {
-        std::ffi::CStr::from_ptr(current_now.as_ptr()).to_string_lossy().into_owned()
+        std::ffi::CStr::from_ptr(current_now.as_ptr().cast::<libc::c_char>())
+            .to_string_lossy()
+            .into_owned()
     };
     let current_now = if current_now.is_empty() { "default".to_string() } else { current_now };
 
     if current_now != ctx.saved_renderer_str() {
         log_info!("render", "renderer restored value={}", ctx.saved_renderer_str());
         if ctx.saved_renderer_str() == "default" {
-            systemv("sys.azenith-profilesettings setrender default");
+            systemv("darkniusx-profilesettings setrender default");
             ctx.config.renderer = "default".to_string();
             let _ = archconfig::update(|c| c.renderer = "default".to_string());
         } else {
-            systemv(&format!("sys.azenith-profilesettings setrender {}", ctx.saved_renderer_str()));
+            systemv(&format!("darkniusx-profilesettings setrender {}", ctx.saved_renderer_str()));
             let restored = ctx.saved_sys_renderer_str().to_string();
             ctx.config.renderer = restored.clone();
             let _ = archconfig::update(|c| c.renderer = restored);
@@ -186,11 +189,11 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
     // lite mode - must be set before run_profiler() because the profile
     // settings binary reads this prop while applying a profile.
     if IS_TRUE!(ctx.opts_perf_lite_mode()) {
-        set("sys.azenith.litemode", "1");
+        set("sys.darkniusx.litemode", "1");
     } else if IS_FALSE!(ctx.opts_perf_lite_mode()) {
-        set("sys.azenith.litemode", "0");
+        set("sys.darkniusx.litemode", "0");
     } else {
-        set("sys.azenith.litemode", if ctx.config.cpu_limit { "1" } else { "0" });
+        set("sys.darkniusx.litemode", if ctx.config.cpu_limit { "1" } else { "0" });
     }
 
     // DND on gaming
@@ -200,13 +203,13 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
 
     if IS_TRUE!(ctx.opts_dnd_on_gaming()) {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("sys.azenith-profilesettings enableDND");
+            systemv("darkniusx-profilesettings enableDND");
         }
         ctx.dnd_enabled = true;
     } else if !IS_FALSE!(ctx.opts_dnd_on_gaming()) {
         if ctx.config.dnd {
             if ctx.display.saved_zen_mode == 0 {
-                systemv("sys.azenith-profilesettings enableDND");
+                systemv("darkniusx-profilesettings enableDND");
             }
             ctx.dnd_enabled = true;
         }
@@ -230,7 +233,7 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
 
     if IS_TRUE!(ctx.opts_game_preload()) || is_preload_active {
         let app_name = ctx.game.active_app_name.as_deref().unwrap_or(ctx.game.gamestart.as_deref().unwrap_or("unknown"));
-        notify("AZenith Preload", &format!("Preloading initiated for: {app_name}"), true, 10000, None);
+        notify("DarkniusX Preload", &format!("Preloading initiated for: {app_name}"), true, 10000, None);
 
         let package = ctx.game.gamestart.as_deref().unwrap_or("");
         let mut p_args = PreloadArgs::default();
@@ -265,7 +268,7 @@ pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
 
     if had_dnd {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("sys.azenith-profilesettings disableDND");
+            systemv("darkniusx-profilesettings disableDND");
         }
         ctx.dnd_enabled = false;
     }
@@ -328,7 +331,7 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
 
     if ctx.dnd_enabled {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("sys.azenith-profilesettings disableDND");
+            systemv("darkniusx-profilesettings disableDND");
         }
         ctx.dnd_enabled = false;
     }
@@ -371,7 +374,7 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
 
     if ctx.dnd_enabled {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("sys.azenith-profilesettings disableDND");
+            systemv("darkniusx-profilesettings disableDND");
         }
         ctx.dnd_enabled = false;
     }
@@ -385,7 +388,7 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     log_info!("profile", "profile applied name=balanced elapsed={:.4}s", elapsed);
 
     if !ctx.is_initialize_complete {
-        notify("Daemon Info", "AZenith is running successfully", false, 60000, None);
+        notify("Daemon Info", "DarkniusX is running successfully", false, 60000, None);
         ctx.is_initialize_complete = true;
     }
 

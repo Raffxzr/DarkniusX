@@ -2,6 +2,7 @@
 
 #
 # Copyright (C) 2026-2027 Zexshia
+# Modified by Raffxzr for DarkniusX
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,8 +18,8 @@
 #
 
 readonly MODDIR="${0%/*}"
-readonly BIN_MON="$MODDIR/system/bin/sys.azenith-appmonitoring"
-readonly BIN_SVC="$MODDIR/system/bin/sys.azenith-service"
+readonly BIN_MON="$MODDIR/system/bin/darkniusx-appmonitoring"
+readonly BIN_SVC="$MODDIR/system/bin/darkniusx-service"
 
 # Wait boot to complete
 until [ "$(getprop sys.boot_completed)" = "1" ]; do 
@@ -37,17 +38,17 @@ if [ -f "$MODDIR/reboot" ]; then
 fi
 
 # Create Cleanup Files
-if [ ! -f /data/adb/service.d/.azenith_cleanup.sh ]; then
+if [ ! -f /data/adb/service.d/.darkniusx_cleanup.sh ]; then
   mkdir -p /data/adb/service.d
-  cat "$MODDIR/cleanup.sh" > /data/adb/service.d/.azenith_cleanup.sh
-  chmod +x /data/adb/service.d/.azenith_cleanup.sh
+  cat "$MODDIR/cleanup.sh" > /data/adb/service.d/.darkniusx_cleanup.sh
+  chmod +x /data/adb/service.d/.darkniusx_cleanup.sh
 fi
 
-# Refresh AZenith daemon state
-STATE=$(getprop sys.azenith.state)
-{ [ -z "$STATE" ] || { [ "$STATE" = "running" ] && [ -z "$(/system/bin/toybox pidof sys.azenith-service)" ]; }; } && {
-    setprop sys.azenith.state stopped
-    setprop sys.azenith.service ""
+# Refresh DarkniusX daemon state
+STATE=$(getprop sys.darkniusx.state)
+{ [ -z "$STATE" ] || { [ "$STATE" = "running" ] && [ -z "$(/system/bin/toybox pidof darkniusx-service)" ]; }; } && {
+    setprop sys.darkniusx.state stopped
+    setprop sys.darkniusx.service ""
 }
 
 # Expose public read access on CPU/GPU telemetry sysfs nodes and API mirror so the app reads via File IO without shell polling
@@ -56,5 +57,5 @@ STATE=$(getprop sys.azenith.state)
 # Exec Binder Companion Daemon
 "$BIN_MON"
 
-# Run AZenith service
+# Run DarkniusX service
 sleep 1 && exec "$BIN_SVC" --run

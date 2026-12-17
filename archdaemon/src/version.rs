@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Build-time version define, à la C `#define MODULE_VERSION`.
+//! Build-time version define for darkniusx-service.
 //!
 //! The checked-in default is a placeholder (`1.0.0`); CI's
 //! `.github/scripts/verify.sh` rewrites this line to the full build

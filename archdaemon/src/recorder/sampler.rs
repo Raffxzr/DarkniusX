@@ -98,7 +98,7 @@ fn read_fps() -> Option<i64> {
 /// (the same file the daemon's system-state cache is updated from).
 /// Plain file read, no forks.
 fn read_refresh_hz() -> Option<i64> {
-    let content = std::fs::read_to_string("/data/adb/.config/AZenith/app_status").ok()?;
+    let content = std::fs::read_to_string("/data/adb/.config/DarkniusX/app_status").ok()?;
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("refresh_rate ") {
             return rest.trim().parse::<i64>().ok();
@@ -451,7 +451,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_path(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("azenith_sampler_{}_{}", std::process::id(), name))
+        std::env::temp_dir().join(format!("darkniusx_sampler_{}_{}", std::process::id(), name))
     }
 
     #[test]

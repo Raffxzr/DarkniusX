@@ -1,29 +1,21 @@
 <p align="center">
-  <img src="mainfiles/module.banner.jpg" alt="AZenith Banner" width="100%">
+  <img src="mainfiles/module.banner.jpg" alt="DarkniusX Banner" width="100%">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Status-Stable-green?style=for-the-badge" alt="Status">
   <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/Android-10+-blue?style=for-the-badge&logo=android" alt="Android Version">
-  <img src="https://img.shields.io/github/downloads/Liliya2727/AZenith/total?style=for-the-badge" alt="Downloads">
+  <img src="https://img.shields.io/github/downloads/Raffxzr/DarkniusX/total?style=for-the-badge" alt="Downloads">
 </p>
 
 ---
 
 ## Overview
 
-**AZenith** is an All-In-One (AIO) Universal Performance module for
-Android — built to work across devices and ROMs, and designed to
-respect your preferences: nothing is forced, every tweak is opt-in and
-stays fully under your control.
+**DarkniusX** is an All-In-One performance and device maintenance module for rooted Android devices, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). Tweaks are opt-in and controlled through the Manager app (`zr.darkniusx`) and JSON configuration under `/data/adb/.config/DarkniusX/`.
 
-It pairs two Rust daemons with a Material 3 Expressive manager app:
-**archdaemon** (profiles, bypass charging, FPS Recorder) and
-**sysdaemon** (pure-binder app monitor + FPS client). Together they
-auto-switch performance profiles when a game runs, tune kernel
-scheduling, record real frametime stats, and put an in-game Game Space
-overlay on screen — without shell-forking in the hot path.
+It pairs native Rust daemons with a Material 3 Expressive Manager app:
+**archdaemon** (`darkniusx-service`, handling profiles, bypass charging, and the FPS recorder), **sysdaemon** (`darkniusx-appmonitoring`, a pure-binder app monitor and FPS client), **binprofiles** (`darkniusx-profilesettings`), and **thermalcore** (`darkniusx-thermalcore`). Together they switch performance profiles when a game starts, apply per-app overrides, record frametime stats, and render an in-game Game Space overlay without shell-forking in the monitoring loop.
 
 ---
 
@@ -31,187 +23,84 @@ overlay on screen — without shell-forking in the hot path.
 
 ### Game Space
 
-A landscape, gamepad-first shell built on Material 3 Expressive —
-smooth, playful UI with spring animations, dynamic colors and
-notification-style cards. Launched from the manager, then handed over
-to the overlay service for the rest of the session. Designed for
-gamepad users: D-Pad / joystick navigation, A select, B back, L1/R1
-switch tab, no touch required.
+A landscape, gamepad-first shell built on Material 3 Expressive with spring animations, dynamic colors, and card-based navigation. It launches from the Manager app and hands off to the overlay service for the game session, supporting D-Pad and joystick controls (`A` select, `B` back, `L1`/`R1` switch tab).
 
-- **Perfect dashboard in one place** — game library tiles, app tiles,
-  spotlight, BGM playlist with now-playing controls, wallpapers,
-  status trophies, battery, service PID, games tracked, FPS, CPU/GPU
-  load and temps all on one landscape screen
-- **Ambient music** — customizable BGM playlist (shuffle / repeat /
-  sequential) with volume control and long-press quick actions
-- **Fun interface** — expressive shapes, dynamic Material You
-  theming, spring micro-animations, boot hand-off sequence
-  (linking, scan, tune, ready), quick toggles for profile,
-  refresh rate and tweaks
-- Settings: appearance (sidepanel side / sensitivity / length /
-  thickness / opacity / blur, custom images), audio, general (boost
-  on launch, renderer, refresh rate, frame-rate target, resolution
-  downscale), tweaks (FPSGO, GED, WAL, SFL, thermal, scheduler),
-  and About
-- Floating app windows on top of the game (open from inside the shell)
-- Crosshair reticle overlay
+- Game library tiles, app tiles, spotlight, customizable BGM playlist (shuffle, repeat, sequential), wallpapers, status metrics, battery, service PID, games tracked, FPS, and CPU/GPU load and temperatures.
+- Appearance, audio, general, and per-game settings covering boost on launch, renderer, refresh rate, frame-rate target, resolution downscale, FPSGO, GED, WALT, SFL, thermal, and scheduler options.
+- Floating app windows on top of games and a crosshair reticle overlay.
 
-### Sidepanel + FPS Monitor
+### Sidepanel and FPS Monitor
 
-Edge-bar + expandable Material 3 Expressive dock — every control
-you need lives right inside the game: profile switch, battery, temps
-and framerate without ever leaving the session.
+An edge-bar and expandable Material 3 Expressive dock that exposes profile switching, battery status, temperatures, and live framerate inside a game.
 
-- Handle bar (swipe-in to expand, vertical drag to reposition,
-  configurable length/thickness/side) — shown only for games in your
-  configured list, app-lunch list, or when force-sidepanel is on
-- **In-game access control** — switch profile, check battery and
-  temps, and watch framerate live, all from the dock
-- **FPS Meter** with small `FPS` badge flush left of the number,
-  frame time (`1000 / fps` ms) and estimated 1% Low
-- **FPS Recorder** — one-tap Start / Stop (record pill with ripple,
-  session timer); writes CSV + JSON summaries with real `ft_avg` /
-  `ft_max` / `low1` / `low01` / `jank` from the frametime histogram
-- **Customizable layout** — widgets (FPS, CPU, GPU, temp, ping,
-  battery, profile) with HUD offsets, global + per-app layouts
-- **Floating apps** — open other apps in floating windows on top of
-  the game from inside the dock
-- Quick Apps row, brightness/volume sliders, auto-mode toggle,
-  profile switcher, toasts
+- Configurable handle bar (length, thickness, left or right edge, swipe sensitivity) shown for apps in `darkniusxApplist.json`, launched from Game Space, or when force-sidepanel is enabled.
+- Live FPS readout, frame time (`1000 / fps` ms), and estimated 1% low.
+- One-tap FPS Recorder writing per-second CSV logs and JSON summaries (`ft_avg`, `ft_max`, `low1`, `low01`, `jank`) under `/data/adb/.config/DarkniusX/frameratedata/`.
+- Customizable widget layouts, quick apps row, brightness and volume sliders, and auto-mode toggle.
 
 ### Per-App Tuning
 
-Per-app tweaks override every global setting for the selected game —
-set each parameter once per game and it applies on game focus,
-falling back to the global values otherwise:
+Per-app settings override global defaults whenever a configured game enters the foreground:
 
-- Per-app Lite Mode (cap at ~90% CPU freq, mid-frequency ladder)
-- Per-app rendering (renderer override: default / SkiaVulkan /
-  SkiaGLES / software)
-- Per-app refresh rate (target from the device's mode list)
-- Per-app downscaler (resolution downscale 0–100% + target FPS slider)
-- Per-app DND (do-not-disturb during gaming)
-- App Priority (process priority boost)
-- Game Preload (libs + page-cache preload, with budget)
-- Resolution downscale badge always shows the live divider
+- Per-app Lite Mode (CPU max frequency cap)
+- Per-app renderer (`default`, `SkiaVulkan`, `SkiaGLES`, `software`)
+- Per-app refresh rate from the device mode list
+- Per-app resolution downscaler (`0-100%` and target FPS)
+- Per-app Do Not Disturb during gaming
+- App priority boost and game preloading (with preload budget)
 
-_(Display config is not per-app — there is no per-app display filter.)_
+### Profiles and Custom Governors
 
-### Profiles
+DarkniusX switches profiles automatically in Auto Mode (Performance while a game is focused, ECO when battery saver is active, Balanced otherwise, with a 10 s screen-off grace window and 30 s foreground-away grace). Disabling Auto Mode lets you pick Performance, Balanced, or ECO manually.
 
-AZenith switches profile automatically depending on what you need —
-gaming in foreground → Performance, battery saver on → ECO,
-everything else → Balanced (with a 10 s screen-off grace and 30 s
-foreground-away grace before dropping back).
+You can override CPU governors (`custom_*_cpu_gov`), I/O schedulers (`custom_*_IO`), and Mali GPU governors (`custom_*_maligpu_gov`) per profile, or turn off all tuning via the `disable_tweak` switch.
 
-You can also take manual control: turn off **Auto Mode** in Settings
-and pick **Performance**, **Balanced** or **ECO** yourself whenever
-you want.
+### Thermalcore and Bypass Charging
 
-### Custom Governor
-
-AZenith lets you set a custom CPU governor **per profile** — pick
-your own governor for Performance, Balanced and ECO instead of the
-stock defaults:
-
-- Custom CPU governor per profile (`custom_*_cpu_gov`)
-- Custom I/O scheduler per profile (`custom_*_IO`)
-- Custom Mali GPU governor per profile (`custom_*_maligpu_gov`)
-- Stock defaults stay untouched unless you override them; `balanced`
-  can also restore the saved baseline governor
-- `disabletweak` master switch
-
-### Thermalcore
-
-Intelligent thermal throttling — watches CPU/GPU temps and adapts
-limits so you hold a stable FPS floor instead of thermal-crashing.
-
-### Bypass Charging
-
-Built-in bypass charging for supported devices:
-
-- Diagnostic check that tests whether your device actually supports
-  the feature before enabling it
-- Adjustable charging threshold to match your battery health usage
-- Charging-state dynamic bypass while gaming
+- **Thermalcore:** Watches CPU and GPU temperatures and adapts limits to stabilize framerates under load.
+- **Bypass Charging (Standby Charge):** Includes a hardware compatibility probe, configurable charge threshold, and dynamic bypass while gaming on supported devices.
 
 ### Preference Tweaks
 
-AZenith ships extra add-on tweaks you can enable or disable whenever
-you like — flip each one on/off from the tweaks screen and it applies
-immediately:
-
-- schedtunes, WALT tunes
-- FPSGO & GED parameters (MediaTek), Mali scheduler
-- SFL latency, display colour presets
+Optional add-on toggles applied on boot or immediately from the Manager app: `schedtunes`, `walttunes`, MediaTek FPSGO and GED parameters, Mali scheduler, SurfaceFlinger latency, and display color presets.
 
 ---
 
 ## Installation
 
-> **Requirements:** Android 10 (API 29) or newer, with Magisk / KernelSU / APatch.
-> **Deprecation notice:** Support for Android 10–11 (API 29–30) is **deprecated** and may be dropped in a future release. Android 12+ (API 31+) is recommended for full Material You, blur effects, and long-term support.
+> **Requirements:** Android 10 (API 29) or newer, rooted with KernelSU Next, KernelSU, Magisk, or APatch. Android 12+ (API 31+) is recommended for dynamic theming and blur support.
+> **Coexistence Note:** If upstream `AZenith` is installed and enabled, disable or uninstall it before running DarkniusX so two performance daemons do not conflict.
 
-Magisk module — install through your root manager (KernelSU /
-Magisk):
-
-1. Flash the release zip.
-2. Reboot.
-3. Enjoy
+1. Flash the `DarkniusX-*.zip` package in your root manager.
+2. Reboot your device.
+3. Open the DarkniusX Manager app and grant root access when prompted.
 
 ---
 
-## For Developers (ROM Integration)
+## Contributing and Bug Reports
 
-**ROM-Integrated AZenith**: system-level service for custom ROMs —
-single `vendor.azenith-service` binary, AIDL interface, init rc,
-sepolicy. See the
-[RomIntegratedAZenith](https://github.com/Liliya2727/RomIntegratedAZenith)
-repository.
+- **Report Bugs:** Open an issue on [GitHub](https://github.com/Raffxzr/DarkniusX/issues) with exported diagnostic logs.
+- **Feature Requests & Pull Requests:** Open an issue or submit a pull request against `Raffxzr/DarkniusX`.
 
 ---
 
-## Contributing & Bug Reports
-
-We welcome contributions!
-
-- **Report Bugs:** open an issue with a log.
-- **Feature Requests:** open an issue to discuss.
-- **Pull Requests:** fork, create a branch, submit a PR with a clear
-  description.
-
----
-
-## Credits & Acknowledgements
+## Credits and Acknowledgements
 
 | Role | Developer |
 | :--- | :--- |
-| **Author** | [@Zexshia](https://github.com/Liliya2727) |
-| **Collaborators** | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
+| **DarkniusX Maintainer** | [@Raffxzr](https://github.com/Raffxzr) |
+| **Upstream AZenith Author** | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
+| **Upstream AZenith Collaborators** | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
 
 | Area | Credits |
 | :--- | :--- |
+| DarkniusX Community References | @WeAreRavenS, taamarin/cleaner, @Skyghost090, @gloeyisk |
 | App Translation & Internationalization | @YIDYIF |
 | Tweak Sources | @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev |
 | Game Preload | @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper |
 
 ---
 
-## Stay Updated
-
-<p align="left">
-  <a href="https://t.me/ZeshArch">
-    <img src="https://img.shields.io/badge/Telegram-Channel-blue?style=for-the-badge&logo=telegram" alt="Telegram Channel">
-  </a>
-  <a href="https://t.me/Zexshia">
-    <img src="https://img.shields.io/badge/Support-Author-red?style=for-the-badge&logo=telegram" alt="Support">
-  </a>
-</p>
-
----
-
 ## License
 
-This project is licensed under the **Apache License, Version 2.0** —
-see [LICENSE](LICENSE) for the full text and [NOTICE.md](NOTICE.md)
-for third-party notices.
+This project is licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for the full license text and [NOTICE.md](NOTICE.md) for upstream and third-party attributions.

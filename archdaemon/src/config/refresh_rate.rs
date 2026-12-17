@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -63,8 +64,8 @@ pub fn get_max_refresh_rate() -> i32 {
 // ---------------------------------------------------------------------------
 pub fn apply_dynamic_refresh_rate(target_rr: i32) {
     // No hardware-max capping (explicitly dropped per user request): the
-    // value requested is applied as-is. sys.azenith-profilesettings clamps
+    // value requested is applied as-is. darkniusx-profilesettings clamps
     // unsupported rates itself if needed.
     log_info!("refresh", "refresh rate changed target={}Hz applied={}Hz", target_rr, target_rr);
-    systemv(&format!("sys.azenith-profilesettings setrefreshrates {target_rr}"));
+    systemv(&format!("darkniusx-profilesettings setrefreshrates {target_rr}"));
 }

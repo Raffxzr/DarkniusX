@@ -2,6 +2,7 @@
 
 #
 # Copyright (C) 2026-2027 Zexshia
+# Modified by Raffxzr for DarkniusX
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,8 +18,8 @@
 #
 
 readonly MODDIR="${0%/*}"
-readonly MODULE_CONFIG="/data/adb/.config/AZenith"
-LOCK_FILE="/dev/.azenithSingleInstance"
+readonly MODULE_CONFIG="/data/adb/.config/DarkniusX"
+LOCK_FILE="/dev/.darkniusxSingleInstance"
 
 # Single Instance Lock
 # Ksu in Metamodule mode, post-fs-data runs twice
@@ -34,10 +35,10 @@ BOOTCOUNT=0
 
 BOOTCOUNT=$(( BOOTCOUNT + 1))
 
-if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 1 ]; then
+if [ ! -f "/data/adb/modules/DarkniusX/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 1 ]; then
     touch "$MODDIR/disable"
     rm "$MODDIR/count.sh"
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    rm /data/adb/service.d/.darkniusx_cleanup.sh
     string="description=anti-bootloop triggered. module disabled. enable to activate."
     sed -i "s/^description=.*/$string/g" "$MODDIR/module.prop"
     exit 1
@@ -53,13 +54,13 @@ fi
 # KSU Run Stop in Emulated Soft Reboot, but our daemon is running as detached process, making ksu failed to kill the daemon
 # So we have to kill it here...
 # Clear old process
-for p in $(/system/bin/toybox pidof sys.azenith-service); do
+for p in $(/system/bin/toybox pidof darkniusx-service); do
     kill -TERM "$p" 2>/dev/null
 done
-for p in $(/system/bin/toybox pidof sys.azenith-appmonitoring); do
+for p in $(/system/bin/toybox pidof darkniusx-appmonitoring); do
     kill -TERM "$p" 2>/dev/null
 done
-for p in $(/system/bin/toybox pidof sys.azenith-fpsclient); do
+for p in $(/system/bin/toybox pidof darkniusx-thermalcore); do
     kill -TERM "$p" 2>/dev/null
 done
 

@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared JSON configuration for AZenith daemons and CLI utilities.
+//! Shared JSON configuration for DarkniusX daemons and CLI utilities.
 
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
@@ -23,17 +24,20 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const CONFIG_DIR: &str = "/data/adb/.config/AZenith";
-pub const CONFIG_PATH: &str = "/data/adb/.config/AZenith/config.json";
-pub const CONFIG_LOCK_PATH: &str = "/data/adb/.config/AZenith/.config.lock";
-pub const APP_API_DIR: &str = "/data/data/zx.azenith/API";
-pub const APP_CONFIG_MIRROR_PATH: &str = "/data/data/zx.azenith/API/config.json";
+pub const CONFIG_ROOT: &str = "/data/adb/.config/DarkniusX";
+pub const CONFIG_DIR: &str = CONFIG_ROOT;
+pub const API_DIR: &str = "/data/adb/.config/DarkniusX/API";
+pub const TOOLS_DIR: &str = "/data/adb/.config/DarkniusX/tools";
+pub const CONFIG_PATH: &str = "/data/adb/.config/DarkniusX/config.json";
+pub const CONFIG_LOCK_PATH: &str = "/data/adb/.config/DarkniusX/.config.lock";
+pub const APP_API_DIR: &str = "/data/data/zr.darkniusx/API";
+pub const APP_CONFIG_MIRROR_PATH: &str = "/data/data/zr.darkniusx/API/config.json";
 
 static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct AZenithConfig {
+pub struct DarkniusConfig {
     // Schema version
     pub version: u32,
 
@@ -103,7 +107,9 @@ pub struct AZenithConfig {
     pub standby_path: String,
 }
 
-impl Default for AZenithConfig {
+pub type AZenithConfig = DarkniusConfig;
+
+impl Default for DarkniusConfig {
     fn default() -> Self {
         Self {
             // Schema version
@@ -184,7 +190,7 @@ pub fn parse_bool_flexible(val: &str) -> Option<bool> {
     }
 }
 
-impl AZenithConfig {
+impl DarkniusConfig {
     /// Get a field value by its JSON key name as a String.
     pub fn get_key(&self, key: &str) -> Result<String, String> {
         match key {
@@ -311,7 +317,7 @@ impl AZenithConfig {
         Ok(())
     }
 
-    /// Apply a legacy `persist.sys.azenith*` property into this config.
+    /// Apply a legacy `persist.sys.darkniusx*` property into this config.
     /// Returns `true` if the property matched a known configuration key.
     pub fn apply_legacy_prop(&mut self, prop_name: &str, raw_val: &str) -> bool {
         let val = raw_val.trim();
@@ -319,253 +325,253 @@ impl AZenithConfig {
             return false;
         }
         match prop_name {
-            "persist.sys.azenith.soctype" | "persist.sys.azenithdebug.soctype" => {
+            "persist.sys.darkniusx.soctype" | "persist.sys.darkniusxdebug.soctype" => {
                 if let Ok(v) = val.parse::<u8>() {
                     self.soc_type = Some(v);
                     return true;
                 }
                 false
             }
-            "persist.sys.azenith.debugmode" => {
+            "persist.sys.darkniusx.debugmode" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.debug_mode = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenith.disabletweak" => {
+            "persist.sys.darkniusx.disabletweak" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.disable_tweak = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.AIenabled" => {
+            "persist.sys.darkniusxconf.AIenabled" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.auto_mode = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenith.dropforeground" => {
+            "persist.sys.darkniusx.dropforeground" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.drop_foreground = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenith.profilenotifications" => {
+            "persist.sys.darkniusx.profilenotifications" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.profile_notifications = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.showtoast" => {
+            "persist.sys.darkniusxconf.showtoast" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.show_toast = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenith.force_sidepanel" => {
+            "persist.sys.darkniusx.force_sidepanel" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.force_sidepanel = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.cpulimit" => {
+            "persist.sys.darkniusxconf.cpulimit" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.cpu_limit = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.freqoffset" => {
+            "persist.sys.darkniusxconf.freqoffset" => {
                 self.freq_offset = val.to_string();
                 true
             }
-            "persist.sys.azenith.default_cpu_gov" => {
+            "persist.sys.darkniusx.default_cpu_gov" => {
                 self.default_cpu_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_default_cpu_gov" => {
+            "persist.sys.darkniusx.custom_default_cpu_gov" => {
                 self.custom_default_cpu_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_powersave_cpu_gov" => {
+            "persist.sys.darkniusx.custom_powersave_cpu_gov" => {
                 self.custom_powersave_cpu_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_performance_cpu_gov" => {
+            "persist.sys.darkniusx.custom_performance_cpu_gov" => {
                 self.custom_performance_cpu_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.default_balanced_IO" => {
+            "persist.sys.darkniusx.default_balanced_IO" => {
                 self.default_io = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_default_balanced_IO" => {
+            "persist.sys.darkniusx.custom_default_balanced_IO" => {
                 self.custom_default_io = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_powersave_IO" => {
+            "persist.sys.darkniusx.custom_powersave_IO" => {
                 self.custom_powersave_io = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_performance_IO" => {
+            "persist.sys.darkniusx.custom_performance_IO" => {
                 self.custom_performance_io = val.to_string();
                 true
             }
-            "persist.sys.azenith.default_maligpu_gov" => {
+            "persist.sys.darkniusx.default_maligpu_gov" => {
                 self.default_mali_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_default_maligpu_gov" => {
+            "persist.sys.darkniusx.custom_default_maligpu_gov" => {
                 self.custom_default_mali_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_powersave_maligpu_gov" => {
+            "persist.sys.darkniusx.custom_powersave_maligpu_gov" => {
                 self.custom_powersave_mali_gov = val.to_string();
                 true
             }
-            "persist.sys.azenith.custom_performance_maligpu_gov" => {
+            "persist.sys.darkniusx.custom_performance_maligpu_gov" => {
                 self.custom_performance_mali_gov = val.to_string();
                 true
             }
-            "persist.sys.azenithconf.renderer" => {
+            "persist.sys.darkniusxconf.renderer" => {
                 self.renderer = val.to_string();
                 true
             }
-            "persist.sys.azenithconf.schemeconfig" => {
+            "persist.sys.darkniusxconf.schemeconfig" => {
                 self.scheme_config = val.to_string();
                 true
             }
-            "persist.sys.azenithconf.SFL" => {
+            "persist.sys.darkniusxconf.SFL" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.sfl = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.malisched" => {
+            "persist.sys.darkniusxconf.malisched" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.mali_sched = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.APreload" => {
+            "persist.sys.darkniusxconf.APreload" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.app_preload = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.preloadbudget" => {
+            "persist.sys.darkniusxconf.preloadbudget" => {
                 self.preload_budget = val.to_string();
                 true
             }
-            "persist.sys.azenithconf.clearbg" => {
+            "persist.sys.darkniusxconf.clearbg" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.clear_bg = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.iosched" => {
+            "persist.sys.darkniusxconf.iosched" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.app_priority = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.dnd" => {
+            "persist.sys.darkniusxconf.dnd" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.dnd = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.fstrim" => {
+            "persist.sys.darkniusxconf.fstrim" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.fstrim = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.thermalcore" => {
+            "persist.sys.darkniusxconf.thermalcore" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.thermalcore = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.schedtunes" => {
+            "persist.sys.darkniusxconf.schedtunes" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.schedtunes = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.walttunes" => {
+            "persist.sys.darkniusxconf.walttunes" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.walttunes = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.justintime" => {
+            "persist.sys.darkniusxconf.justintime" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.justintime = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.disabletrace" => {
+            "persist.sys.darkniusxconf.disabletrace" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.disable_trace = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.logd" => {
+            "persist.sys.darkniusxconf.logd" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.kill_logd = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.DThermal" => {
+            "persist.sys.darkniusxconf.DThermal" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.disable_thermal = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.usefpsgo" => {
+            "persist.sys.darkniusxconf.usefpsgo" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.use_fpsgo = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.fpsged" => {
+            "persist.sys.darkniusxconf.fpsged" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.fpsged = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.bypasschg" => {
+            "persist.sys.darkniusxconf.bypasschg" => {
                 if let Some(b) = parse_bool_flexible(val) {
                     self.standby_chg = b;
                     return true;
                 }
                 false
             }
-            "persist.sys.azenithconf.bypasspath" => {
+            "persist.sys.darkniusxconf.bypasspath" => {
                 self.standby_path = val.to_string();
                 true
             }
@@ -654,10 +660,10 @@ pub fn write_atomic_in_dir(dest: &Path, bytes: &[u8], mode: u32) -> io::Result<(
     Ok(())
 }
 
-/// Best-effort mirror to `/data/data/zx.azenith/API/config.json`:
+/// Best-effort mirror to `/data/data/zr.darkniusx/API/config.json`:
 /// - Atomic write (tmp in same folder + fsync + rename)
-/// - `chmod 0644` (and `0777` on `/data/data/zx.azenith/API` like `API/current_profile`)
-/// - `chown` and SELinux `security.selinux` context inheritance from `/data/data/zx.azenith`
+/// - `chmod 0644` (and `0777` on `/data/data/zr.darkniusx/API` like `API/current_profile`)
+/// - `chown` and SELinux `security.selinux` context inheritance from `/data/data/zr.darkniusx`
 pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
     let Some(api_dir) = mirror_path.parent() else {
         return;
@@ -675,7 +681,7 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
         return;
     }
 
-    // Inherit uid/gid and SELinux label from `/data/data/zx.azenith` when available
+    // Inherit uid/gid and SELinux label from `/data/data/zr.darkniusx` when available
     // so the unprivileged manager process can read `API/config.json` under strict SELinux.
     if let Some(meta) = app_meta {
         let uid = meta.uid();
@@ -727,29 +733,29 @@ fn copy_selinux_context(src: &Path, dst: &Path) {
     }
 }
 
-/// Load `AZenithConfig` from `CONFIG_PATH`. Returns `AZenithConfig::default()` if the file
+/// Load `DarkniusConfig` from `CONFIG_PATH`. Returns `DarkniusConfig::default()` if the file
 /// does not exist or cannot be parsed.
-pub fn load() -> AZenithConfig {
+pub fn load() -> DarkniusConfig {
     load_from(Path::new(CONFIG_PATH))
 }
 
-/// Load `AZenithConfig` from a specific path, falling back to `Default` on error.
-pub fn load_from(path: &Path) -> AZenithConfig {
+/// Load `DarkniusConfig` from a specific path, falling back to `Default` on error.
+pub fn load_from(path: &Path) -> DarkniusConfig {
     try_load_from(path).unwrap_or_default()
 }
 
-/// Attempt to load and parse `AZenithConfig` from a specific path.
-pub fn try_load_from(path: &Path) -> io::Result<AZenithConfig> {
+/// Attempt to load and parse `DarkniusConfig` from a specific path.
+pub fn try_load_from(path: &Path) -> io::Result<DarkniusConfig> {
     let content = fs::read_to_string(path)?;
-    serde_json::from_str::<AZenithConfig>(&content)
+    serde_json::from_str::<DarkniusConfig>(&content)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// Atomically update `CONFIG_PATH` under `.config.lock` (flock), and mirror to
-/// `/data/data/zx.azenith/API/config.json`.
-pub fn update<F>(mutator: F) -> io::Result<AZenithConfig>
+/// `/data/data/zr.darkniusx/API/config.json`.
+pub fn update<F>(mutator: F) -> io::Result<DarkniusConfig>
 where
-    F: FnOnce(&mut AZenithConfig),
+    F: FnOnce(&mut DarkniusConfig),
 {
     update_at(
         Path::new(CONFIG_PATH),
@@ -759,14 +765,14 @@ where
     )
 }
 
-/// Atomically save a complete `AZenithConfig` to `CONFIG_PATH` under `.config.lock`
-/// and mirror to `/data/data/zx.azenith/API/config.json`.
-pub fn save(cfg: &AZenithConfig) -> io::Result<()> {
+/// Atomically save a complete `DarkniusConfig` to `CONFIG_PATH` under `.config.lock`
+/// and mirror to `/data/data/zr.darkniusx/API/config.json`.
+pub fn save(cfg: &DarkniusConfig) -> io::Result<()> {
     let cloned = cfg.clone();
     update(|c| *c = cloned).map(|_| ())
 }
 
-/// Sync the current `CONFIG_PATH` to `/data/data/zx.azenith/API/config.json` (used by `--setup-access`).
+/// Sync the current `CONFIG_PATH` to `/data/data/zr.darkniusx/API/config.json` (used by `--setup-access`).
 pub fn sync_mirror() {
     if let Ok(bytes) = fs::read(CONFIG_PATH) {
         mirror_to_app_api(Path::new(APP_CONFIG_MIRROR_PATH), &bytes);
@@ -779,9 +785,9 @@ pub fn update_at<F>(
     lock_path: &Path,
     mirror_path: Option<&Path>,
     mutator: F,
-) -> io::Result<AZenithConfig>
+) -> io::Result<DarkniusConfig>
 where
-    F: FnOnce(&mut AZenithConfig),
+    F: FnOnce(&mut DarkniusConfig),
 {
     let _guard = FlockGuard::acquire(lock_path)?;
 
@@ -807,7 +813,7 @@ mod tests {
 
     #[test]
     fn field_order_and_defaults_serialize_cleanly() {
-        let cfg = AZenithConfig::default();
+        let cfg = DarkniusConfig::default();
         let json = serde_json::to_string_pretty(&cfg).unwrap();
 
         // Check that key order matches struct definition order
@@ -839,7 +845,7 @@ mod tests {
 
     #[test]
     fn atomic_update_and_mirror_work() {
-        let dir = std::env::temp_dir().join(format!("azenith_cfg_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("darkniusx_cfg_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

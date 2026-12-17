@@ -1,5 +1,6 @@
 #
 # Copyright (C) 2026-2027 Zexshia
+# Modified by Raffxzr for DarkniusX
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -19,15 +20,15 @@
 SKIPUNZIP=1
 
 # Paths
-MODULE_CONFIG="/data/adb/.config/AZenith"
+MODULE_CONFIG="/data/adb/.config/DarkniusX"
 HM_DIR="/data/adb/hybrid-mount"
 HM_CONFIG="$HM_DIR/config.toml"
 API_LEVEL=$(getprop ro.build.version.sdk)
 # shellcheck disable=SC2154
-readonly APK_COMP="$MODPATH/AZenith.apk"
+readonly APK_COMP="$MODPATH/DarkniusX.apk"
 readonly TMP_DIR="/data/local/tmp"
-readonly TMP_APK="$TMP_DIR/AZenith_install.apk"
-readonly APP_PKG="zx.azenith"
+readonly TMP_APK="$TMP_DIR/DarkniusX_install.apk"
+readonly APP_PKG="zr.darkniusx"
 
 # Create File
 make_node() {
@@ -134,7 +135,7 @@ abort_api() {
   echo ""
   echo "! Installation Aborted"
   echo "! Unsupported Android Version Detected"
-  echo "! AZenith requires Android 10 (API 29) or newer."
+  echo "! DarkniusX requires Android 10 (API 29) or newer."
   abort "! Your device is currently running API $API_LEVEL."
 }
 
@@ -142,7 +143,7 @@ abort_corrupted() {
   clear
   echo ""
   echo "! Installation Aborted"
-  echo "! The AZenith package appears to be corrupted or incomplete."
+  echo "! The DarkniusX package appears to be corrupted or incomplete."
   echo "! Required installation files were not found."
   echo ""
   abort "! Please re-download the module and try again."
@@ -152,25 +153,31 @@ abort_arch() {
   clear
   echo "! Installation Aborted"
   echo "! Unsupported CPU Architecture Detected"
-  echo "! Your device architecture is not compatible with this build of AZenith."
+  echo "! Your device architecture is not compatible with this build of DarkniusX."
   echo "! Supported architectures:"
   echo "  • arm64-v8a"
   abort "  • armeabi-v7a"
 }
 
 installation_complete() {
-  echo "- AZenith has been successfully installed"
-  echo "- Thank you for choosing AZenith!"
+  echo "- DarkniusX has been successfully installed"
+  echo "- Thank you for choosing DarkniusX!"
   echo "- Please reboot your device."
   echo "- Open Manager from Action"
   echo "- Don't forget to grant root access."
 }
 
-# Displaybanner
+# Display banner
 echo ""
-echo "              AZenith              "
+echo "              DarkniusX              "
 echo ""
-echo "- Installing AZenith..."
+echo "- Installing DarkniusX..."
+
+# Warn if upstream AZenith is installed and enabled to prevent dual-daemon conflicts
+if [ -d /data/adb/modules/AZenith ] && [ ! -f /data/adb/modules/AZenith/disable ]; then
+  echo "! Warning: Active AZenith module detected at /data/adb/modules/AZenith."
+  echo "! Disable or remove upstream AZenith to avoid dual performance daemons conflicting."
+fi
 
 # API Level Check (Require API 29+; API 29-30 deprecated)
 [ "$API_LEVEL" -lt 29 ] && abort_api
@@ -179,10 +186,11 @@ if [ "$API_LEVEL" -lt 31 ]; then
   echo "! Android 12+ (API 31+) is recommended for full features and future updates."
 fi
 
-# Extract Module Directiories
+# Extract Module Directories
 mkdir -p "$MODULE_CONFIG"
 mkdir -p "$MODULE_CONFIG/debug"
 mkdir -p "$MODULE_CONFIG/API"
+mkdir -p "$MODULE_CONFIG/tools"
 mkdir -p "$MODULE_CONFIG/preload"
 mkdir -p "$MODULE_CONFIG/gamelist"
 mkdir -p "$MODULE_CONFIG/frameratedata"
@@ -208,10 +216,10 @@ case $ARCH in
 esac
 
 echo "- Extracting binaries for $ARCH_TMP..."
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-service" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-profilesettings" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-rianixiathermalcore" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-appmonitoring" "$TMPDIR"
+extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-service" "$TMPDIR"
+extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-profilesettings" "$TMPDIR"
+extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-thermalcore" "$TMPDIR"
+extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-appmonitoring" "$TMPDIR"
 cp "$TMPDIR/libs/$ARCH_TMP/"* "$MODPATH/system/bin/"
 rm -rf "$TMPDIR/libs"
 echo "- All binaries installed successfully"
@@ -230,9 +238,9 @@ extract "$ZIPFILE" module.prop "$MODPATH"
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.orig"
 echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
-if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
-    echo "- Extracting Applist.json..."
-    extract "$ZIPFILE" azenithApplist.json "$MODULE_CONFIG/gamelist"
+if [ ! -f "$MODULE_CONFIG/gamelist/darkniusxApplist.json" ]; then
+    echo "- Extracting darkniusxApplist.json..."
+    extract "$ZIPFILE" darkniusxApplist.json "$MODULE_CONFIG/gamelist"
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
@@ -253,16 +261,16 @@ if [ -f "$HM_CONFIG" ]; then
 
     if [ -n "$HM_BIN" ]; then
         echo "- Found Hybrid Mount CLI at: $HM_BIN"
-        $HM_BIN api config-patch --patch '{"rules":{"AZenith":{"default_mode":"ignore"}}}' --apply-runtime >/dev/null 2>&1
-        echo "- Runtime policy for AZenith updated to 'ignore'."
+        $HM_BIN api config-patch --patch '{"rules":{"DarkniusX":{"default_mode":"ignore"}}}' --apply-runtime >/dev/null 2>&1
+        echo "- Runtime policy for DarkniusX updated to 'ignore'."
     else
         echo "- Warning: CLI binary not found in standard paths. Skipping live patch."
     fi
 
-    if ! grep -q "\[rules\.AZenith\]" "$HM_CONFIG"; then
+    if ! grep -q "\[rules\.DarkniusX\]" "$HM_CONFIG"; then
         {
             echo ""
-            echo "[rules.AZenith]"
+            echo "[rules.DarkniusX]"
             echo 'default_mode = "ignore"'
         } >> "$HM_CONFIG"
         echo "- Permanent rule added to config.toml."
@@ -279,15 +287,15 @@ if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 	echo "- KSU/AP Detected, skipping module mount (skip_mount)"
 	# symlink ourselves on $PATH
 	manager_paths="/data/adb/ap/bin /data/adb/ksu/bin"
-	BIN_PATH="/data/adb/modules/AZenith/system/bin"
+	BIN_PATH="/data/adb/modules/DarkniusX/system/bin"
 	for dir in $manager_paths; do
 		[ -d "$dir" ] && {
 			echo "- Creating symlink in $dir"
-			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/sys.azenith-service"
-			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/zx" # Binary calls for CLI
-			ln -sf "$BIN_PATH/sys.azenith-profilesettings" "$dir/sys.azenith-profilesettings"
-			ln -sf "$BIN_PATH/sys.azenith-appmonitoring" "$dir/sys.azenith-appmonitoring"
-            ln -sf "$BIN_PATH/sys.azenith-rianixiathermalcore" "$dir/sys.azenith-rianixiathermalcore"
+			ln -sf "$BIN_PATH/darkniusx-service" "$dir/darkniusx-service"
+			ln -sf "$BIN_PATH/darkniusx-service" "$dir/dx"
+			ln -sf "$BIN_PATH/darkniusx-profilesettings" "$dir/darkniusx-profilesettings"
+			ln -sf "$BIN_PATH/darkniusx-appmonitoring" "$dir/darkniusx-appmonitoring"
+			ln -sf "$BIN_PATH/darkniusx-thermalcore" "$dir/darkniusx-thermalcore"
 		}
 	done
 fi
@@ -343,9 +351,9 @@ if [ ! -f "$MODULE_CONFIG/API/current_modes" ]; then
 fi
 
 echo "- Setting up config.json..."
-BIN_STAGE="$TMP_DIR/sys.azenith-service"
-if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
-    cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
+BIN_STAGE="$TMP_DIR/darkniusx-service"
+if [ -f "$MODPATH/system/bin/darkniusx-service" ]; then
+    cp "$MODPATH/system/bin/darkniusx-service" "$BIN_STAGE" && {
         chmod 0755 "$BIN_STAGE"
         "$BIN_STAGE" --config-set soc_type "$soctype"
         "$BIN_STAGE" --config-set debug_mode false
@@ -353,7 +361,7 @@ if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
     }
 fi
 
-extract "$ZIPFILE" AZenith.apk "$MODPATH"
+extract "$ZIPFILE" DarkniusX.apk "$MODPATH"
 
 # Install Apps
 APP_INSTALLED=false
@@ -361,7 +369,7 @@ APP_INSTALLED=false
 if ! _prepare_apk; then
     echo "[!] Failed to prepare APK. Continuing without installing manager..." >&2
 else
-    if install_manager "$TMP_APK" "AZenith Manager"; then
+    if install_manager "$TMP_APK" "DarkniusX Manager"; then
         APP_INSTALLED=true
     fi
     _cleanup_apk
@@ -370,16 +378,16 @@ fi
 # Enable Launcher and grant permissions ONLY if app installed successfully
 if [ "$APP_INSTALLED" = "true" ]; then
     echo "- Enabling Launcher..."
-    pm enable --user 0 zx.azenith/.Launcher > /dev/null 2>&1
+    pm enable --user 0 zr.darkniusx/.Launcher > /dev/null 2>&1
 
     # The module is not mounted yet, so the binary is staged to /data/local/tmp instead of
     # being run from $MODPATH; it is removed again as soon as the grants are done.
     # Without SYSTEM_ALERT_WINDOW Game Space cannot draw its overlay, and a fresh install
     # would show none until the device is rebooted.
     echo "- Setting Permissions..."
-    BIN_STAGE="$TMP_DIR/sys.azenith-service"
-    if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
-        cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
+    BIN_STAGE="$TMP_DIR/darkniusx-service"
+    if [ -f "$MODPATH/system/bin/darkniusx-service" ]; then
+        cp "$MODPATH/system/bin/darkniusx-service" "$BIN_STAGE" && {
             chmod 0755 "$BIN_STAGE"
             "$BIN_STAGE" --setup-access
             rm -f "$BIN_STAGE"
@@ -390,13 +398,9 @@ if [ "$APP_INSTALLED" = "true" ]; then
 
 fi
 
-# Remove old module files if available
-echo "- Cleaning old files..."
+# Remove temporary files
+echo "- Cleaning temporary files..."
 [ -f "/data/local/tmp/module.avatar.webp" ] && rm -f "/data/local/tmp/module.avatar.webp"
-if pm list packages | grep -q "azenith.toast"; then
-    echo "- Uninstalling old components"
-    pm uninstall --user 0 azenith.toast > /dev/null 2>&1
-fi
 
 set_perm_recursive "$MODPATH/system/bin" 0 0 0755 0755
 

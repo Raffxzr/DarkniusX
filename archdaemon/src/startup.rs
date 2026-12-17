@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,7 +28,7 @@ use crate::sysprop::{get, set};
 use crate::fileops;
 use crate::util::notify;
 
-use archconfig::{AZenithConfig, CONFIG_PATH, parse_bool_flexible};
+use archconfig::{DarkniusConfig, CONFIG_PATH, parse_bool_flexible};
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_void};
 use std::path::Path;
@@ -38,57 +39,57 @@ use std::time::Duration;
 // validateprop & migrate_props_to_json_once
 // ---------------------------------------------------------------------------
 
-const AZENITH_PROPERTIES: &str = "persist.sys.azenith";
+const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
 
-const VALID_AZENITH_PROPS: [&str; 48] = [
-    "persist.sys.azenith.custom_default_balanced_IO",
-    "persist.sys.azenith.custom_default_cpu_gov",
-    "persist.sys.azenith.custom_default_maligpu_gov",
-    "persist.sys.azenith.custom_performance_IO",
-    "persist.sys.azenith.custom_performance_cpu_gov",
-    "persist.sys.azenith.custom_performance_maligpu_gov",
-    "persist.sys.azenith.custom_powersave_IO",
-    "persist.sys.azenith.custom_powersave_cpu_gov",
-    "persist.sys.azenith.custom_powersave_maligpu_gov",
-    "persist.sys.azenith.debugmode",
-    "persist.sys.azenith.default_balanced_IO",
-    "persist.sys.azenith.default_cpu_gov",
-    "persist.sys.azenith.default_maligpu_gov",
-    "persist.sys.azenith.disabletweak",
-    "persist.sys.azenith.service",
-    "persist.sys.azenith.soctype",
-    "persist.sys.azenith.state",
-    "persist.sys.azenith.profilenotifications",
-    "persist.sys.azenith.dropforeground",
-    "persist.sys.azenith.force_sidepanel",
-    "persist.sys.azenithconf.AIenabled",
-    "persist.sys.azenithconf.APreload",
-    "persist.sys.azenithconf.DThermal",
-    "persist.sys.azenithconf.SFL",
-    "persist.sys.azenithconf.bypasschg",
-    "persist.sys.azenithconf.bypasschgthreshold",
-    "persist.sys.azenithconf.renderer",
-    "persist.sys.azenithconf.bypasspath",
-    "persist.sys.azenithconf.clearbg",
-    "persist.sys.azenithconf.cpulimit",
-    "persist.sys.azenithconf.disabletrace",
-    "persist.sys.azenithconf.dnd",
-    "persist.sys.azenithconf.fpsged",
-    "persist.sys.azenithconf.freqoffset",
-    "persist.sys.azenithconf.fstrim",
-    "persist.sys.azenithconf.iosched",
-    "persist.sys.azenithconf.justintime",
-    "persist.sys.azenithconf.litemode",
-    "persist.sys.azenithconf.logd",
-    "persist.sys.azenithconf.malisched",
-    "persist.sys.azenithconf.preloadbudget",
-    "persist.sys.azenithconf.schedtunes",
-    "persist.sys.azenithconf.schemeconfig",
-    "persist.sys.azenithconf.showtoast",
-    "persist.sys.azenithconf.thermalcore",
-    "persist.sys.azenithconf.usefpsgo",
-    "persist.sys.azenithconf.walttunes",
-    "persist.sys.azenithdebug.soctype",
+const VALID_DARKNIUSX_PROPS: [&str; 48] = [
+    "persist.sys.darkniusx.custom_default_balanced_IO",
+    "persist.sys.darkniusx.custom_default_cpu_gov",
+    "persist.sys.darkniusx.custom_default_maligpu_gov",
+    "persist.sys.darkniusx.custom_performance_IO",
+    "persist.sys.darkniusx.custom_performance_cpu_gov",
+    "persist.sys.darkniusx.custom_performance_maligpu_gov",
+    "persist.sys.darkniusx.custom_powersave_IO",
+    "persist.sys.darkniusx.custom_powersave_cpu_gov",
+    "persist.sys.darkniusx.custom_powersave_maligpu_gov",
+    "persist.sys.darkniusx.debugmode",
+    "persist.sys.darkniusx.default_balanced_IO",
+    "persist.sys.darkniusx.default_cpu_gov",
+    "persist.sys.darkniusx.default_maligpu_gov",
+    "persist.sys.darkniusx.disabletweak",
+    "persist.sys.darkniusx.service",
+    "persist.sys.darkniusx.soctype",
+    "persist.sys.darkniusx.state",
+    "persist.sys.darkniusx.profilenotifications",
+    "persist.sys.darkniusx.dropforeground",
+    "persist.sys.darkniusx.force_sidepanel",
+    "persist.sys.darkniusxconf.AIenabled",
+    "persist.sys.darkniusxconf.APreload",
+    "persist.sys.darkniusxconf.DThermal",
+    "persist.sys.darkniusxconf.SFL",
+    "persist.sys.darkniusxconf.bypasschg",
+    "persist.sys.darkniusxconf.bypasschgthreshold",
+    "persist.sys.darkniusxconf.renderer",
+    "persist.sys.darkniusxconf.bypasspath",
+    "persist.sys.darkniusxconf.clearbg",
+    "persist.sys.darkniusxconf.cpulimit",
+    "persist.sys.darkniusxconf.disabletrace",
+    "persist.sys.darkniusxconf.dnd",
+    "persist.sys.darkniusxconf.fpsged",
+    "persist.sys.darkniusxconf.freqoffset",
+    "persist.sys.darkniusxconf.fstrim",
+    "persist.sys.darkniusxconf.iosched",
+    "persist.sys.darkniusxconf.justintime",
+    "persist.sys.darkniusxconf.litemode",
+    "persist.sys.darkniusxconf.logd",
+    "persist.sys.darkniusxconf.malisched",
+    "persist.sys.darkniusxconf.preloadbudget",
+    "persist.sys.darkniusxconf.schedtunes",
+    "persist.sys.darkniusxconf.schemeconfig",
+    "persist.sys.darkniusxconf.showtoast",
+    "persist.sys.darkniusxconf.thermalcore",
+    "persist.sys.darkniusxconf.usefpsgo",
+    "persist.sys.darkniusxconf.walttunes",
+    "persist.sys.darkniusxdebug.soctype",
 ];
 
 const LEGACY_STALE_PROPS: [&str; 2] = [
@@ -96,7 +97,7 @@ const LEGACY_STALE_PROPS: [&str; 2] = [
     "persist.sys.rianixia.thermalcore-bigdata.path",
 ];
 
-extern "C" fn collect_all_azenith_props_read_cb(
+extern "C" fn collect_all_darkniusx_props_read_cb(
     cookie: *mut c_void,
     name: *const c_char,
     value: *const c_char,
@@ -107,7 +108,7 @@ extern "C" fn collect_all_azenith_props_read_cb(
     }
     let pending: &mut Vec<(String, String)> = unsafe { &mut *(cookie as *mut Vec<(String, String)>) };
     let name_str = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    if !name_str.starts_with(AZENITH_PROPERTIES) {
+    if !name_str.starts_with(DARKNIUSX_PROPERTIES) {
         return;
     }
     let val_str = if value.is_null() {
@@ -118,27 +119,27 @@ extern "C" fn collect_all_azenith_props_read_cb(
     pending.push((name_str.into_owned(), val_str));
 }
 
-extern "C" fn collect_all_azenith_props_foreach_cb(pi: *const c_void, cookie: *mut c_void) {
+extern "C" fn collect_all_darkniusx_props_foreach_cb(pi: *const c_void, cookie: *mut c_void) {
     if pi.is_null() || cookie.is_null() {
         return;
     }
     unsafe {
-        system_property_read_callback(pi, collect_all_azenith_props_read_cb as *mut c_void, cookie);
+        system_property_read_callback(pi, collect_all_darkniusx_props_read_cb as *mut c_void, cookie);
     }
 }
 
-/// Migrate all `persist.sys.azenith*` properties and legacy config files
-/// (`freqoffset`, `bypasschgconfig/*`) into `/data/adb/.config/AZenith/config.json`
+/// Migrate all `persist.sys.darkniusx*` properties and legacy config files
+/// (`freqoffset`, `bypasschgconfig/*`) into `/data/adb/.config/DarkniusX/config.json`
 /// if `config.json` does not exist yet.
-/// Also moves runtime props (`state`, `service`, `litemode`) to `sys.azenith.*`
-/// and deletes every `persist.sys.azenith*` property via `resetprop -p --delete`.
+/// Also moves runtime props (`state`, `service`, `litemode`) to `sys.darkniusx.*`
+/// and deletes every `persist.sys.darkniusx*` property via `resetprop -p --delete`.
 pub fn migrate_props_to_json_once() {
     let config_exists = Path::new(CONFIG_PATH).exists();
 
     let mut collected: Vec<(String, String)> = Vec::new();
     let status = unsafe {
         __system_property_foreach(
-            collect_all_azenith_props_foreach_cb as *mut c_void,
+            collect_all_darkniusx_props_foreach_cb as *mut c_void,
             &mut collected as *mut Vec<(String, String)> as *mut c_void,
         )
     };
@@ -146,25 +147,25 @@ pub fn migrate_props_to_json_once() {
         log_warn!("prop", "prop foreach failed during migration status={}", status);
     }
 
-    // Move runtime state/service/litemode from persist.sys.azenith* to sys.azenith.* if present
+    // Move runtime state/service/litemode from persist.sys.darkniusx* to sys.darkniusx.* if present
     for (name, val) in &collected {
         if val.is_empty() {
             continue;
         }
         match name.as_str() {
-            "persist.sys.azenith.state" => {
-                if get("sys.azenith.state").unwrap_or_default().is_empty() {
-                    set("sys.azenith.state", val);
+            "persist.sys.darkniusx.state" => {
+                if get("sys.darkniusx.state").unwrap_or_default().is_empty() {
+                    set("sys.darkniusx.state", val);
                 }
             }
-            "persist.sys.azenith.service" => {
-                if get("sys.azenith.service").unwrap_or_default().is_empty() {
-                    set("sys.azenith.service", val);
+            "persist.sys.darkniusx.service" => {
+                if get("sys.darkniusx.service").unwrap_or_default().is_empty() {
+                    set("sys.darkniusx.service", val);
                 }
             }
-            "persist.sys.azenithconf.litemode" => {
-                if get("sys.azenith.litemode").unwrap_or_default().is_empty() {
-                    set("sys.azenith.litemode", val);
+            "persist.sys.darkniusxconf.litemode" => {
+                if get("sys.darkniusx.litemode").unwrap_or_default().is_empty() {
+                    set("sys.darkniusx.litemode", val);
                 }
             }
             _ => {}
@@ -172,7 +173,7 @@ pub fn migrate_props_to_json_once() {
     }
 
     if !config_exists {
-        let mut cfg = AZenithConfig::default();
+        let mut cfg = DarkniusConfig::default();
         let mut imported_props = 0usize;
 
         for (name, val) in &collected {
@@ -181,8 +182,8 @@ pub fn migrate_props_to_json_once() {
             }
         }
 
-        // Also check direct get() for VALID_AZENITH_PROPS in case foreach missed any
-        for &prop in VALID_AZENITH_PROPS.iter() {
+        // Also check direct get() for VALID_DARKNIUSX_PROPS in case foreach missed any
+        for &prop in VALID_DARKNIUSX_PROPS.iter() {
             if let Some(val) = get(prop) {
                 if !collected.iter().any(|(n, _)| n == prop) && cfg.apply_legacy_prop(prop, &val) {
                     imported_props += 1;
@@ -191,19 +192,19 @@ pub fn migrate_props_to_json_once() {
         }
 
         // Import legacy file configs (authoritative if non-empty)
-        if let Ok(s) = fileops::read_string_result("/data/adb/.config/AZenith/freqoffset") {
+        if let Ok(s) = fileops::read_string_result("/data/adb/.config/DarkniusX/freqoffset") {
             let trimmed = s.trim();
             if !trimmed.is_empty() {
                 cfg.freq_offset = trimmed.to_string();
             }
         }
-        if let Ok(s) = fileops::read_string_result("/data/adb/.config/AZenith/bypasschgconfig/bypasspath") {
+        if let Ok(s) = fileops::read_string_result("/data/adb/.config/DarkniusX/bypasschgconfig/bypasspath") {
             let trimmed = s.trim();
             if !trimmed.is_empty() {
                 cfg.standby_path = trimmed.to_string();
             }
         }
-        if let Ok(s) = fileops::read_string_result("/data/adb/.config/AZenith/bypasschgconfig/bypasschg") {
+        if let Ok(s) = fileops::read_string_result("/data/adb/.config/DarkniusX/bypasschgconfig/bypasschg") {
             let trimmed = s.trim();
             if let Some(b) = parse_bool_flexible(trimmed) {
                 cfg.standby_chg = b;
@@ -225,7 +226,7 @@ pub fn migrate_props_to_json_once() {
         }
     }
 
-    // Delete all persist.sys.azenith* properties once config.json is in place
+    // Delete all persist.sys.darkniusx* properties once config.json is in place
     let mut to_delete: Vec<String> = collected.into_iter().map(|(n, _)| n).collect();
     for &legacy in LEGACY_STALE_PROPS.iter() {
         if get(legacy).is_some() && !to_delete.iter().any(|n| n == legacy) {
@@ -234,7 +235,7 @@ pub fn migrate_props_to_json_once() {
     }
 
     if !to_delete.is_empty() {
-        log_info!("prop", "deleting legacy persist.sys.azenith* props count={}", to_delete.len());
+        log_info!("prop", "deleting legacy persist.sys.darkniusx* props count={}", to_delete.len());
         for name in to_delete {
             let cmd = format!("resetprop -p --delete {}", name);
             let status = systemv(&cmd);
@@ -263,7 +264,7 @@ extern "C" fn validateprop_read_cb(
     let c_name = unsafe { CStr::from_ptr(name) };
     let name_str = c_name.to_string_lossy();
 
-    if !is_stale_azenith_prop(&name_str) {
+    if !is_stale_darkniusx_prop(&name_str) {
         return;
     }
     pending.push(name_str.into_owned());
@@ -335,8 +336,8 @@ pub fn wait_for_java_companion(ctx: &mut DaemonContext) {
         if java_check_retries > MAX_JAVA_RETRIES {
             log_fatal!("startup", "java companion absent retries={}", MAX_JAVA_RETRIES);
             notify("Daemon Error", "Java companion daemon crashed or failed to start.", false, 0, None);
-            set("sys.azenith.service", "");
-            set("sys.azenith.state", "stopped");
+            set("sys.darkniusx.service", "");
+            set("sys.darkniusx.state", "stopped");
             std::process::exit(1);
         }
         if java_check_retries <= 1 {
@@ -371,8 +372,8 @@ pub fn load_initial_config_files(ctx: &mut DaemonContext) {
     );
 }
 
-fn is_stale_azenith_prop(name: &str) -> bool {
-    name.starts_with(AZENITH_PROPERTIES)
-        && !VALID_AZENITH_PROPS.iter().any(|&p| name == p)
+fn is_stale_darkniusx_prop(name: &str) -> bool {
+    name.starts_with(DARKNIUSX_PROPERTIES)
+        && !VALID_DARKNIUSX_PROPS.iter().any(|&p| name == p)
 }
 

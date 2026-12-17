@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Utility commands merged from `binutils` (`sys.azenith-utilityconf`).
+//! Utility commands merged from `binutils`.
 
 use crate::utils::logging::{log_debug, log_error, log_info, log_warn};
 use crate::utils::{MY_PATH, cfg, chmod, getprop, resetprop, setprop, systemv};
@@ -117,13 +117,13 @@ pub fn sets_mali_gov(gov: &str) {
 
 pub fn setthermalcore(state: &str) {
     if state == "1" {
-        if systemv("sys.azenith-rianixiathermalcore &") != 0 {
+        if systemv("darkniusx-thermalcore &") != 0 {
             log_error("thermal", "spawn failed");
             return;
         }
         thread::sleep(Duration::from_secs(1));
 
-        if let Some(pid) = execute_command("pgrep -f sys.azenith-rianixiathermalcore") {
+        if let Some(pid) = execute_command("pgrep -f darkniusx-thermalcore") {
             if !pid.is_empty() {
                 log_info("thermal", &format!("started pid={}", pid));
             } else {
@@ -132,7 +132,7 @@ pub fn setthermalcore(state: &str) {
         } else {
             log_error("thermal", "pgrep failed");
         }
-    } else if systemv("pkill -9 -f sys.azenith-rianixiathermalcore") != 0 {
+    } else if systemv("pkill -9 -f darkniusx-thermalcore") != 0 {
         log_error("thermal", "stop failed");
     } else {
         log_info("thermal", "stopped");
@@ -178,7 +178,7 @@ pub fn setrefreshrates(rate: &str) {
     let target_fps = rate.parse::<i32>().unwrap_or(60);
 
     let status = systemv(&format!(
-        "am broadcast -a zx.azenith.SET_FPS -n zx.azenith/.RefreshRateReceiver --ei fps {}",
+        "am broadcast -a zr.darkniusx.SET_FPS -n zr.darkniusx/.RefreshRateReceiver --ei fps {}",
         target_fps
     ));
 
@@ -190,14 +190,13 @@ pub fn setrefreshrates(rate: &str) {
 }
 
 pub fn restartservice() {
-    let _ = systemv("pkill -9 -f sys.azenith-rianixiathermalcore");
-    let _ = systemv("pkill -9 -f sys.azenith-service");
-    let _ = systemv("pkill -9 -f sys.azenith-appmonitoring");
-    let _ = systemv("pkill -9 -f sys.azenith-fpsclient");
+    let _ = systemv("pkill -9 -f darkniusx-thermalcore");
+    let _ = systemv("pkill -9 -f darkniusx-service");
+    let _ = systemv("pkill -9 -f darkniusx-appmonitoring");
 
-    setprop("sys.azenith.state", "stopped");
+    setprop("sys.darkniusx.state", "stopped");
 
-    if systemv("sh /data/adb/modules/AZenith/service.sh &") != 0 {
+    if systemv("sh /data/adb/modules/DarkniusX/service.sh &") != 0 {
         log_error("daemon", "service restart failed");
     } else {
         log_info("daemon", "services restarted");

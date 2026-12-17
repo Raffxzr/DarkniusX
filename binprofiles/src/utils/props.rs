@@ -6,16 +6,16 @@
 
 use crate::android_ffi;
 use crate::utils::logging::log_error;
-use archconfig::AZenithConfig;
+use archconfig::DarkniusConfig;
 use std::fs;
 use std::sync::OnceLock;
 
-pub const CONFIG_PATH: &str = "/data/adb/.config/AZenith";
+pub const CONFIG_PATH: &str = "/data/adb/.config/DarkniusX";
 
-static CACHED_CFG: OnceLock<AZenithConfig> = OnceLock::new();
+static CACHED_CFG: OnceLock<DarkniusConfig> = OnceLock::new();
 
-/// Access the cached `AZenithConfig` loaded once per one-shot invocation.
-pub fn cfg() -> &'static AZenithConfig {
+/// Access the cached `DarkniusConfig` loaded once per one-shot invocation.
+pub fn cfg() -> &'static DarkniusConfig {
     CACHED_CFG.get_or_init(archconfig::load)
 }
 
@@ -83,7 +83,7 @@ pub fn get_clearapps() -> bool {
 }
 
 pub fn get_litemode() -> bool {
-    getprop("sys.azenith.litemode") == "1"
+    getprop("sys.darkniusx.litemode") == "1"
 }
 
 pub fn get_curprofile() -> String {

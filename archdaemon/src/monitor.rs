@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -186,7 +187,7 @@ pub fn reload_gamelist_cache_at(ctx: &mut crate::core::DaemonContext, path: &str
     drop(cache);
     drop(_mutex);
 
-    if path == GAMELIST && std::path::Path::new("/data/data/zx.azenith/API").exists() {
+    if path == GAMELIST && std::path::Path::new("/data/data/zr.darkniusx/API").exists() {
         let tmp = format!("{}.tmp", crate::core::GAMELIST_APP);
         if fs::write(&tmp, &content).is_ok() {
             use std::os::unix::fs::PermissionsExt;
@@ -211,7 +212,7 @@ mod tests {
     fn tmp_file(tag: &str, content: &str) -> std::path::PathBuf {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let p = std::env::temp_dir().join(format!(
-            "azenith_test_{}_{}_{}",
+            "darkniusx_test_{}_{}_{}",
             std::process::id(),
             tag,
             n

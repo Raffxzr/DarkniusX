@@ -14,12 +14,12 @@ plugins {
 
 
 android {
-    namespace = "zx.azenith"
+    namespace = "zr.darkniusx"
     compileSdk = 37
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "zx.azenith"
+        applicationId = "zr.darkniusx"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -33,7 +33,7 @@ android {
 
     signingConfigs {
         create("release") {
-            val ksFile = file("azenith.jks")
+            val ksFile = file("darkniusx.jks")
             val pwd = System.getenv("KS_PWD")
             val alias = System.getenv("KS_ALIAS")
             if (ksFile.exists() && ksFile.length() > 0 &&
@@ -55,7 +55,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             vcsInfo.include = false
-            signingConfig = signingConfigs.getByName("release")
+            val rel = signingConfigs.getByName("release")
+            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
             
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), 

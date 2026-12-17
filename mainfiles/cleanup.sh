@@ -2,6 +2,7 @@
 
 #
 # Copyright (C) 2026-2027 Zexshia
+# Modified by Raffxzr for DarkniusX
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,37 +19,36 @@
 
 cleanup_modules() {
 
-    resetprop | awk -F'[][]' '/persist\.sys\.azenith/ {print $2}' | while read -r prop; do
+    resetprop | awk -F'[][]' '/persist\.sys\.darkniusx/ {print $2}' | while read -r prop; do
         resetprop -p --delete "$prop"
     done
 
-    for prop in sys.azenith.state sys.azenith.service sys.azenith.litemode; do
+    for prop in sys.darkniusx.state sys.darkniusx.service sys.darkniusx.litemode; do
         resetprop --delete "$prop" 2>/dev/null
     done
 
-    for prop in persist.sys.rianixia.learning_enabled persist.sys.rianixia.thermalcore-bigdata.path; do
+    for prop in persist.sys.rynx.learning_enabled persist.sys.rynx.thermalcore-bigdata.path; do
         resetprop -p --delete "$prop"
     done
 
     # Wait for PackageManager before uninstalling
     until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
-    pm uninstall zx.azenith >/dev/null 2>&1
+    pm uninstall zr.darkniusx >/dev/null 2>&1
 
     rm -rf \
-        "/data/adb/.config/AZenith" \
-        "/data/AZenith" \
-        "/data/data/zx.azenith"
+        "/data/adb/.config/DarkniusX" \
+        "/data/data/zr.darkniusx"
 
     for dir in "/data/adb/ap/bin" "/data/adb/ksu/bin"; do
-        rm -rf "$dir/zx"
-        [ -d "$dir" ] && find "$dir" -name "sys.azenith-*" -exec rm -f {} +
+        rm -rf "$dir/dx"
+        [ -d "$dir" ] && find "$dir" -name "darkniusx-*" -exec rm -f {} +
     done
 }
 
-if [ -f /data/adb/modules/AZenith/disable ]; then
-    cat /data/adb/modules/AZenith/module.prop.orig > /data/adb/modules/AZenith/module.prop
-    rm /data/adb/service.d/.azenith_cleanup.sh
-elif [ ! -d /data/adb/modules/AZenith ]; then
+if [ -f /data/adb/modules/DarkniusX/disable ]; then
+    cat /data/adb/modules/DarkniusX/module.prop.orig > /data/adb/modules/DarkniusX/module.prop
+    rm /data/adb/service.d/.darkniusx_cleanup.sh
+elif [ ! -d /data/adb/modules/DarkniusX ]; then
     cleanup_modules
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    rm /data/adb/service.d/.darkniusx_cleanup.sh
 fi

@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,7 +23,7 @@ use std::os::unix::fs::MetadataExt;
 // get_pids_of
 // ---------------------------------------------------------------------------
 pub fn get_pids_of(name: &str, pids: &mut [i32], max_pids: i32) -> i32 {
-    get_pids_of_at(name, "/data/adb/.config/AZenith/background_apps", pids, max_pids)
+    get_pids_of_at(name, "/data/adb/.config/DarkniusX/background_apps", pids, max_pids)
 }
 
 pub fn get_pids_of_at(name: &str, path: &str, pids: &mut [i32], max_pids: i32) -> i32 {
@@ -71,7 +72,7 @@ pub fn uidof(pid: i32) -> i32 {
         return -1;
     }
 
-    let Ok(fp) = std::fs::File::open("/data/adb/.config/AZenith/background_apps") else {
+    let Ok(fp) = std::fs::File::open("/data/adb/.config/DarkniusX/background_apps") else {
         return -1;
     };
 
@@ -94,7 +95,7 @@ pub fn uidof(pid: i32) -> i32 {
 // ---------------------------------------------------------------------------
 pub fn setspid() {
     let pid = std::process::id();
-    let _ = set("sys.azenith.service", &pid.to_string());
+    let _ = set("sys.darkniusx.service", &pid.to_string());
 }
 
 // ---------------------------------------------------------------------------

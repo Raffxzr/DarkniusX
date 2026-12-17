@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -37,10 +38,10 @@ fn line_starts_with(lines: &[String], prefix: &str) -> bool {
 pub fn is_kanged() {
     let lines = read_module_prop_lines();
 
-    if !line_starts_with(&lines, "name=AZenith火") {
+    if !line_starts_with(&lines, "name=DarkniusX") {
         doorprize();
     }
-    if !line_starts_with(&lines, "author=ArchHaven Developers") {
+    if !line_starts_with(&lines, "author=Raffxzr") {
         doorprize();
     }
 }
@@ -48,8 +49,8 @@ pub fn is_kanged() {
 fn doorprize() -> ! {
     log_fatal!("integrity", "module modified by 3rd party path={}", MODULE_PROP);
     notify("Daemon Error", "Trying to rename me?", true, 0, None);
-    set("sys.azenith.service", "");
-    set("sys.azenith.state", "stopped");
+    set("sys.darkniusx.service", "");
+    set("sys.darkniusx.state", "stopped");
     std::process::exit(1);
 }
 
@@ -73,9 +74,9 @@ pub fn check_module_version() {
 
     if !line_starts_with(&lines, &expected) {
         log_fatal!("integrity", "version mismatch expected={} path={}", daemon_version, MODULE_PROP);
-        notify("Daemon Error", "AZenith version mismatch, please reinstall!", true, 0, None);
-        set("sys.azenith.service", "");
-        set("sys.azenith.state", "stopped");
+        notify("Daemon Error", "DarkniusX version mismatch, please reinstall!", true, 0, None);
+        set("sys.darkniusx.service", "");
+        set("sys.darkniusx.state", "stopped");
         std::process::exit(1);
     }
 }

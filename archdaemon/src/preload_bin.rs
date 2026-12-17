@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -51,7 +52,7 @@ fn main() {
         .and_then(|n| n.to_str())
         .unwrap_or("");
 
-    let rc = if matches!(prog, "sys.azenith-preloadbin" | "preloadbin" | "vmtouch") {
+    let rc = if matches!(prog, "sys.darkniusx-preloadbin" | "darkniusx-preloadbin" | "preloadbin" | "vmtouch") {
         cli::run_cli(&args[1..], cli::CliMode::StrictCompat)
     } else if args.get(1).and_then(|s| s.to_str()) == Some("preload") {
         cli::run_cli(&args[2..], cli::CliMode::Subcommand)

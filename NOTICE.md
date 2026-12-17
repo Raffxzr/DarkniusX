@@ -1,11 +1,30 @@
 # Third Party Notices
 
-This project, AZenith, incorporates code and functionality from the following open source projects.
+DarkniusX is licensed under the Apache License, Version 2.0 and is forked from AZenith (https://github.com/Liliya2727/AZenith). It retains upstream notices and incorporates code or references from the projects below.
+
+## DarkniusX (Apache License 2.0)
+
+Copyright (C) 2026 Raffxzr (https://github.com/Raffxzr/DarkniusX)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+---
 
 ## AZenith (Apache License 2.0)
-AZenith is licensed under the Apache License, Version 2.0.
+**Component:** Upstream base project (daemons, Manager APK, module scaffolding)  
+**Source:** https://github.com/Liliya2727/AZenith
 
-Copyright (C) 2025-2026 Zexshia
+Copyright (C) 2025-2026 Zexshia (with collaborators rianixia and kanaochar)
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this project except in compliance with the License.
@@ -21,7 +40,18 @@ limitations under the License.
 
 ---
 
-The following third-party components are used or serve as the basis for this project:
+## DarkniusX Upstream References & Acknowledgements
+
+The DarkniusX feature set draws design and target references from the following community contributors and projects:
+
+- **@WeAreRavenS:** Thermal control, GMS Doze, and Android maintenance references
+- **taamarin/cleaner:** App cache cleaning path patterns and exclusion references
+- **@Skyghost090:** Pixel LOD scaling concept and ANGLE feature override reference
+- **@gloeyisk:** Android module maintenance and system utility references
+
+---
+
+The following third-party components are used or serve as the basis for the underlying AZenith components:
 
 ## Encore Tweaks (Apache License 2.0)
 **Component:** Per-profile tweak reference
@@ -33,7 +63,7 @@ you may not use this project except in compliance with the License.
 You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
-    
+
 ## Rianixia-ThermalCore (Apache License 2.0)
 **Component:** ThermalCore Binary
 
@@ -45,7 +75,7 @@ You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
 
-## VMTouch (BSD 3-Clause Licence)
+## VMTouch (BSD 3-Clause License)
 **Component:** VMT Binary
 
 Copyright 2009-2023 Doug Hoyte and contributors
@@ -58,10 +88,8 @@ Redistribution and use in source and binary forms, with or without modification,
 
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-
-    
 ## KTweak (BSD 2-Clause License)
 **Component:** Base functionality derived from KTweak
 
@@ -116,4 +144,4 @@ SOFTWARE.
 
 ---
 
-This file must be included with all distributions of AZenith.
+This file must be included with all distributions of DarkniusX.

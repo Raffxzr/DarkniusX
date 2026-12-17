@@ -80,17 +80,17 @@ use crate::ndk::{call, class, dump_service, n, service, P, UNKNOWN};
 
 /// "<fps> <epoch_ms>", read by the manager's live monitor. Holds `NO_GAME_MARKER` while the
 /// gate is closed.
-pub(crate) const FPS_FILE: &str = "/data/adb/.config/AZenith/API/current_fps";
+pub(crate) const FPS_FILE: &str = "/data/adb/.config/DarkniusX/API/current_fps";
 /// "<epoch_ms> <gen> <source> <frames> <sum_us> <hist>", cumulative per-frame intervals
 /// for archdaemon. Holds `NO_GAME_MARKER` while the gate is closed (same pattern). The
 /// `windowmanager` source publishes source `none` with empty counters (rate only).
-pub(crate) const FT_FILE: &str = "/data/adb/.config/AZenith/API/current_frametime";
+pub(crate) const FT_FILE: &str = "/data/adb/.config/DarkniusX/API/current_frametime";
 /// Directory `FPS_FILE` lives in; the surfaceflinger source may be the first writer.
-const FPS_DIR: &str = "/data/adb/.config/AZenith/API";
+const FPS_DIR: &str = "/data/adb/.config/DarkniusX/API";
 /// "<package> <pid> <uid>" while a game runs, "NULL 0 0" otherwise. Watched with inotify.
-const GAMEINFO_FILE: &str = "/data/adb/.config/AZenith/API/gameinfo";
+const GAMEINFO_FILE: &str = "/data/adb/.config/DarkniusX/API/gameinfo";
 /// "true" keeps the fps counter on without a game. Watched with inotify.
-const ALWAYS_ON_FLAG: &str = "/data/adb/.config/AZenith/debug/fps_counter_alwayson";
+const ALWAYS_ON_FLAG: &str = "/data/adb/.config/DarkniusX/debug/fps_counter_alwayson";
 /// Content of `FPS_FILE` while no game runs and always-on is off.
 pub(crate) const NO_GAME_MARKER: &str = "NO_ACTIVE_GAME";
 /// Bucket width for the frametime histogram, in microseconds (contract).
@@ -108,7 +108,7 @@ const FT_OVERFLOW_US: u64 = 500_000;
 /// confirms or corrects this value.
 const SF_LATENCY_ACTUAL_COL: usize = 5;
 /// Source pin, see the module docs. Missing or empty means automatic.
-const METHOD_FLAG: &str = "/data/adb/.config/AZenith/debug/explicit_fps_mthd";
+const METHOD_FLAG: &str = "/data/adb/.config/DarkniusX/debug/explicit_fps_mthd";
 
 /// A source has to publish a reading within this window, otherwise it counts as broken and the
 /// fallback takes over.

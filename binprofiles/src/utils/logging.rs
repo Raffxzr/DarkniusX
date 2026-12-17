@@ -1,8 +1,7 @@
 //! Status log writer for the profiler.
 //!
 //! Writes straight into the daemon's rotating log files instead of shelling
-//! out to `sys.azenith-service`, keeping the exact on-disk shape produced by
-//! `archdaemon/jni/src/log/logger.c`:
+//! out to `darkniusx-service`:
 //!
 //! ```text
 //! YYYY-MM-DD HH:MM:SS.mmm LEVEL [component] message
@@ -19,16 +18,16 @@ use std::os::raw::c_int;
 use std::os::unix::io::AsRawFd;
 
 /// Main rotating log — the same file the daemon appends to.
-const LOG_FILE: &str = "/data/adb/.config/AZenith/debug/AZenith.log";
+const LOG_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusX.log";
 /// Verbose log for DEBUG detail.
-const VERBOSE_FILE: &str = "/data/adb/.config/AZenith/debug/AZenithVerbose.log";
-const LOG_DIR: &str = "/data/adb/.config/AZenith/debug";
+const VERBOSE_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusXVerbose.log";
+const LOG_DIR: &str = "/data/adb/.config/DarkniusX/debug";
 
 /// Logcat tag the daemon uses for companion binaries (`LOG_TAG_PROFILE`).
-const LOGCAT_TAG: &str = "AZenith_Profiles";
+const LOGCAT_TAG: &str = "DarkniusX_Profiles";
 
 /// Rotate once a file crosses this size, keeping `<file>.1 .. <file>.N`.
-/// Mirrors `LOG_MAX_BYTES` / `LOG_KEEP_FILES` from `azenith/core.h`.
+/// Mirrors `LOG_MAX_BYTES` / `LOG_KEEP_FILES` from `archdaemon/src/core.rs`.
 const LOG_MAX_BYTES: u64 = 512 * 1024;
 const LOG_KEEP_FILES: usize = 2;
 

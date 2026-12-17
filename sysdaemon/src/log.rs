@@ -16,7 +16,7 @@
 //
 // Everything goes to one file:
 //
-//   /data/adb/.config/AZenith/sysmon.log
+//   /data/adb/.config/DarkniusX/sysmon.log
 //
 //   YYYY-MM-DD HH:MM:SS.mmm LEVEL [component] message
 //
@@ -30,8 +30,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-pub(crate) const LOG_DIR: &str = "/data/adb/.config/AZenith";
-pub(crate) const LOG_FILE: &str = "/data/adb/.config/AZenith/sysmon.log";
+pub(crate) const LOG_DIR: &str = "/data/adb/.config/DarkniusX";
+pub(crate) const LOG_FILE: &str = "/data/adb/.config/DarkniusX/sysmon.log";
 
 /// Component tag bracketed in every line.
 const COMPONENT: &str = "daemon";

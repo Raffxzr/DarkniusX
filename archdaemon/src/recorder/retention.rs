@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn retention_keeps_newest() {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("azenith_ret_test_{}_{}", std::process::id(), n));
+        let dir = std::env::temp_dir().join(format!("darkniusx_ret_test_{}_{}", std::process::id(), n));
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..(RETENTION_MAX_SESSIONS + 5) {
             let base = format!("pkg_{:04}", i);

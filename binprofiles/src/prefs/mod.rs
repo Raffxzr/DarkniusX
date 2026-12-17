@@ -19,7 +19,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 
 /// Keep the preference helpers' original log component inside the merged binary.
-const LOG_COMPONENT: &str = "AZenith_Prefs";
+const LOG_COMPONENT: &str = "DarkniusX_Prefs";
 
 fn log_verbose(message: &str) { log_debug(LOG_COMPONENT, message); }
 fn log_info(message: &str) { bp_log_info(LOG_COMPONENT, message); }

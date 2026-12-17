@@ -23,20 +23,20 @@ need_integrity=(
 	"mainfiles/cleanup.sh"
 	"mainfiles/uninstall.sh"
 	"mainfiles/module.prop"
-    "mainfiles/module.banner.jpg"
-	"mainfiles/azenithApplist.json"
-    "mainfiles/AZenith.apk"
+	"mainfiles/module.banner.jpg"
+	"mainfiles/darkniusxApplist.json"
+	"mainfiles/DarkniusX.apk"
 )
 
 # Version info
 version="$(cat version)"
-version_type="$(cat version_type | tr -d '\n\r ')" # Hapus spasi/newline agar presisi
+version_type="$(cat version_type | tr -d '\n\r ')"
 version_code="$(git rev-list HEAD --count)"
 release_code="$(git rev-list HEAD --count)-$(git rev-parse --short HEAD)-$version_type"
 sed -i "s/version=.*/version=$version ($release_code)/" mainfiles/module.prop
 sed -i "s/versionCode=.*/versionCode=$version_code/" mainfiles/module.prop
 
-# Set Profile Folder untuk Rust berdasarkan version_type
+# Set Rust build profile from version_type
 RUST_PROFILE="release"
 if [ "$version_type" == "experimental" ]; then
     RUST_PROFILE="debug"
@@ -49,19 +49,19 @@ mkdir -p mainfiles/system/bin
 
 [ -d "libs" ] && cp -r libs/* mainfiles/libs/ 2>/dev/null
 
-# Ambil binari Rust berdasarkan RUST_PROFILE (debug / release)
-cp archdaemon/target/aarch64-linux-android/$RUST_PROFILE/azenith-service mainfiles/libs/arm64-v8a/sys.azenith-service 2>/dev/null || true
-cp archdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/azenith-service mainfiles/libs/armeabi-v7a/sys.azenith-service 2>/dev/null || true
-cp thermalcore/target/aarch64-linux-android/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/arm64-v8a/sys.azenith-rianixiathermalcore 2>/dev/null || true
-cp binprofiles/target/aarch64-linux-android/$RUST_PROFILE/azenith-profilesettings mainfiles/libs/arm64-v8a/sys.azenith-profilesettings 2>/dev/null || true
-cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/azenith-appmonitoring mainfiles/libs/arm64-v8a/sys.azenith-appmonitoring 2>/dev/null || true
+# Collect Rust binaries based on RUST_PROFILE (debug / release)
+cp archdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-service mainfiles/libs/arm64-v8a/darkniusx-service 2>/dev/null || true
+cp archdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-service mainfiles/libs/armeabi-v7a/darkniusx-service 2>/dev/null || true
+cp thermalcore/target/aarch64-linux-android/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/arm64-v8a/darkniusx-thermalcore 2>/dev/null || true
+cp binprofiles/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/arm64-v8a/darkniusx-profilesettings 2>/dev/null || true
+cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/arm64-v8a/darkniusx-appmonitoring 2>/dev/null || true
 
-cp thermalcore/target/armv7-linux-androideabi/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/armeabi-v7a/sys.azenith-rianixiathermalcore 2>/dev/null || true
-cp binprofiles/target/armv7-linux-androideabi/$RUST_PROFILE/azenith-profilesettings mainfiles/libs/armeabi-v7a/sys.azenith-profilesettings 2>/dev/null || true
-cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/azenith-appmonitoring mainfiles/libs/armeabi-v7a/sys.azenith-appmonitoring 2>/dev/null || true
+cp thermalcore/target/armv7-linux-androideabi/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/armeabi-v7a/darkniusx-thermalcore 2>/dev/null || true
+cp binprofiles/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/armeabi-v7a/darkniusx-profilesettings 2>/dev/null || true
+cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/armeabi-v7a/darkniusx-appmonitoring 2>/dev/null || true
 
 # Other Files
-cp azenithApplist.json mainfiles/
+cp darkniusxApplist.json mainfiles/
 cp LICENSE mainfiles/ 2>/dev/null
 cp NOTICE.md mainfiles/ 2>/dev/null
 
@@ -69,17 +69,18 @@ cp NOTICE.md mainfiles/ 2>/dev/null
 APK_PATH=$(find manager/app/build/outputs/apk/release -name "*.apk" | head -n 1)
 APK_PATH_DEBUG=$(find manager/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
 if [ -n "$APK_PATH" ]; then
-    cp "$APK_PATH" "mainfiles/AZenith.apk"
+    cp "$APK_PATH" "mainfiles/DarkniusX.apk"
     echo "APK found at $APK_PATH and copied to mainfiles successfully."
 elif [ -n "$APK_PATH_DEBUG" ]; then
-    cp "$APK_PATH_DEBUG" "mainfiles/AZenith.apk"
+    cp "$APK_PATH_DEBUG" "mainfiles/DarkniusX.apk"
     echo "APK found at $APK_PATH_DEBUG and copied to mainfiles successfully."
 else
-    echo "ERROR: No APK found!"
+    echo "ERROR: No APK found!" >&2
+    exit 1
 fi
 
-# Parse version info to module prop
-zipName="AZenith-$version-$release_code.zip"
+# Package output zip name
+zipName="DarkniusX-$version-$release_code.zip"
 echo "zipName=$zipName" >>"$GITHUB_OUTPUT"
 artifactName="${zipName%.zip}"
 echo "artifactName=$artifactName" >>"$GITHUB_OUTPUT"

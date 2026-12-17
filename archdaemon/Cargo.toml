@@ -1,9 +1,9 @@
 [package]
-name = "azenith-service"
+name = "darkniusx-service"
 version = "1.0.0"
 edition = "2024"
-description = "AZenith Core Daemon"
-authors = ["Zexshia"]
+description = "DarkniusX Core Daemon"
+authors = ["Raffxzr", "Zexshia"]
 
 [dependencies]
 archconfig = { path = "../archconfig" }
@@ -20,7 +20,7 @@ panic = "abort"
 strip = true
 
 [[bin]]
-name = "azenith-service"
+name = "darkniusx-service"
 path = "src/main.rs"
 
 [[bin]]

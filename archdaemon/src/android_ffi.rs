@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -110,6 +111,7 @@ pub const CLOCK_MONOTONIC: c_int = 1;
 // ---------------------------------------------------------------------------
 // FFI: liblog
 // ---------------------------------------------------------------------------
+#[cfg(target_os = "android")]
 #[link(name = "log")]
 unsafe extern "C" {
     pub fn __android_log_print(
@@ -123,11 +125,37 @@ unsafe extern "C" {
 // ---------------------------------------------------------------------------
 // FFI: bionic system properties
 // ---------------------------------------------------------------------------
+#[cfg(target_os = "android")]
 #[link(name = "c")]
 unsafe extern "C" {
     pub fn __system_property_get(name: *const c_uchar, value: *mut c_uchar) -> c_int;
     pub fn __system_property_set(name: *const c_char, value: *const c_char) -> c_int;
     pub fn __system_property_foreach(callback: *mut c_void, cookie: *mut c_void) -> c_int;
+}
+
+#[cfg(not(target_os = "android"))]
+pub unsafe fn __android_log_print(
+    _prio: c_int,
+    _tag: *const c_char,
+    _fmt: *const c_char,
+    _msg: *const c_char,
+) -> c_int {
+    0
+}
+
+#[cfg(not(target_os = "android"))]
+pub unsafe fn __system_property_get(_name: *const c_uchar, _value: *mut c_uchar) -> c_int {
+    0
+}
+
+#[cfg(not(target_os = "android"))]
+pub unsafe fn __system_property_set(_name: *const c_char, _value: *const c_char) -> c_int {
+    -1
+}
+
+#[cfg(not(target_os = "android"))]
+pub unsafe fn __system_property_foreach(_callback: *mut c_void, _cookie: *mut c_void) -> c_int {
+    0
 }
 
 /// `__system_property_read_callback` only exists from API 26, so linking it
@@ -251,9 +279,15 @@ unsafe extern "C" {
 // ---------------------------------------------------------------------------
 // errno
 // ---------------------------------------------------------------------------
+#[cfg(target_os = "android")]
 #[link(name = "c")]
 unsafe extern "C" {
     pub fn errno_location() -> *mut c_int;
+}
+
+#[cfg(not(target_os = "android"))]
+pub unsafe fn errno_location() -> *mut c_int {
+    unsafe { libc::__errno_location() }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! AZenith Service Daemon — Rust rewrite of archdaemon.
+//! DarkniusX Service Daemon (Rust archdaemon).
 //! CLI entry point.
 //!
 //! Many functions/constants are part of the public API surface but not
@@ -72,8 +73,8 @@ fn real_main() -> c_int {
         .and_then(|n| n.to_str())
         .unwrap_or("");
 
-    // Multicall compatibility shim for `sys.azenith-preloadbin` / `preloadbin` / `vmtouch`.
-    if matches!(prog, "sys.azenith-preloadbin" | "preloadbin" | "vmtouch") {
+    // Multicall compatibility shim for `sys.darkniusx-preloadbin` / `darkniusx-preloadbin` / `preloadbin` / `vmtouch`.
+    if matches!(prog, "sys.darkniusx-preloadbin" | "darkniusx-preloadbin" | "preloadbin" | "vmtouch") {
         return crate::preload::cli::run_cli(
             &os_args[1..],
             crate::preload::cli::CliMode::StrictCompat,
@@ -196,7 +197,7 @@ fn real_main() -> c_int {
 }
 
 fn open_app_main_activity() {
-    systemv("/system/bin/am start -a android.intent.action.MAIN zx.azenith/.MainActivity");
+    systemv("/system/bin/am start -a android.intent.action.MAIN zr.darkniusx/.MainActivity");
 }
 
 fn main() {

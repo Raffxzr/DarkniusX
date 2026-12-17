@@ -2,8 +2,8 @@
 name = "archconfig"
 version = "1.0.0"
 edition = "2024"
-description = "AZenith shared JSON configuration"
-authors = ["Zexshia"]
+description = "DarkniusX shared JSON configuration"
+authors = ["Raffxzr", "Zexshia"]
 
 [dependencies]
 libc = "0.2"

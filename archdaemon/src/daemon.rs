@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -57,8 +58,8 @@ pub fn main_daemon() -> c_int {
     unsafe {
         if libc::daemon(0, 0) != 0 {
             log_fatal!("daemon", "daemonize failed errno={}", std::io::Error::last_os_error());
-            set("sys.azenith.service", "");
-            set("sys.azenith.state", "stopped");
+            set("sys.darkniusx.service", "");
+            set("sys.darkniusx.state", "stopped");
             return 1;
         }
     }
@@ -114,12 +115,12 @@ pub fn main_daemon() -> c_int {
     // Initiate PID
     log_info!("daemon", "daemon started pid={}", std::process::id());
     set("persist.sys.rynx.learning_enabled", "true");
-    set("persist.sys.rynx.thermalcore-bigdata.path", "/data/adb/.config/AZenith/debug");
-    set("sys.azenith.state", "running");
-    notify("Initializing...", "Starting AZenith service...", false, 0, None);
+    set("persist.sys.rynx.thermalcore-bigdata.path", "/data/adb/.config/DarkniusX/debug");
+    set("sys.darkniusx.state", "running");
+    notify("Initializing...", "Starting DarkniusX service...", false, 0, None);
     setspid();
 
-    // Migrate legacy persist.sys.azenith* props and files to config.json once,
+    // Migrate legacy persist.sys.darkniusx* props and files to config.json once,
     // then load initial config into ctx.config.
     validateprop();
     load_initial_config_files(&mut ctx);
@@ -167,7 +168,7 @@ pub fn main_daemon() -> c_int {
     run_profiler(0, &ctx); // PERFCOMMON
     update_game_info(&ctx);
     update_module_description(std::process::id() as i32);
-    fileops::remove_file_best_effort("/dev/.azenithSingleInstance");
+    fileops::remove_file_best_effort("/dev/.darkniusxSingleInstance");
 
     /* Main Daemon Loop */
     loop {
@@ -231,9 +232,9 @@ pub fn main_daemon() -> c_int {
         if crate::core::java_daemon_died() {
             log_fatal!("daemon", "java companion lock released, stopping daemon");
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
-            notify("Daemon Error", "Java companion daemon crashed. Stopping AZenith.", false, 0, None);
-            set("sys.azenith.service", "");
-            set("sys.azenith.state", "stopped");
+            notify("Daemon Error", "Companion monitor crashed. Stopping DarkniusX.", false, 0, None);
+            set("sys.darkniusx.service", "");
+            set("sys.darkniusx.state", "stopped");
             break;
         }
 
@@ -282,7 +283,7 @@ pub fn main_daemon() -> c_int {
                 in_balance_or_eco
             };
             if should_apply {
-                systemv("sys.azenith-profilesettings applyfreqbalance");
+                systemv("darkniusx-profilesettings applyfreqbalance");
             }
             ctx.last_balance_sig = balance_sig;
         }

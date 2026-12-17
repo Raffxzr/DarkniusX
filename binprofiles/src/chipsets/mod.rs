@@ -1,6 +1,6 @@
 //! Chipset-specific tweaks.
 //!
-//! The chipset is selected through `persist.sys.azenith.soctype`:
+//! The chipset is selected through `persist.sys.darkniusx.soctype`:
 //! `1` MediaTek, `2` Snapdragon, `3` Exynos, `4` UNISOC, `5` Tensor.
 //!
 //! Each chipset has three variants sharing the *same step order* — only the

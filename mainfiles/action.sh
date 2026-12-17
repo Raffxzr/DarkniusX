@@ -2,6 +2,7 @@
 
 #
 # Copyright (C) 2026-2027 Zexshia
+# Modified by Raffxzr for DarkniusX
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,14 +18,14 @@
 #
 
 readonly MODDIR="${0%/*}"
-readonly BIN_SVC="$MODDIR/system/bin/sys.azenith-service"
-readonly APK_COMP="$MODDIR/AZenith.apk"
+readonly BIN_SVC="$MODDIR/system/bin/darkniusx-service"
+readonly APK_COMP="$MODDIR/DarkniusX.apk"
 readonly TMP_DIR="/data/local/tmp"
-readonly TMP_APK="$TMP_DIR/AZenith_install.apk"
+readonly TMP_APK="$TMP_DIR/DarkniusX_install.apk"
 
 # Check if app is installed
 _app_installed() {
-	pm path zx.azenith >/dev/null 2>&1
+	pm path zr.darkniusx >/dev/null 2>&1
 }
 
 # Check if service binary exists
@@ -67,11 +68,11 @@ install_manager() {
 	while kill -0 "$pid" 2>/dev/null; do
 		clear
 		case $((i % 4)) in
-		0) echo "[-] Installing AZenith Manager..." ;;
-		1) echo "[/] Installing AZenith Manager..." ;;
-		2) echo "[|] Installing AZenith Manager..." ;;
-		3) echo "[\] Installing AZenith Manager..." ;;
-		*) echo "[-] Installing AZenith Manager..." ;;
+		0) echo "[-] Installing DarkniusX Manager..." ;;
+		1) echo "[/] Installing DarkniusX Manager..." ;;
+		2) echo "[|] Installing DarkniusX Manager..." ;;
+		3) echo "[\] Installing DarkniusX Manager..." ;;
+		*) echo "[-] Installing DarkniusX Manager..." ;;
 		esac
 		sleep 0.1
 		i=$((i + 1))
@@ -93,22 +94,22 @@ install_manager() {
 	rm -f "$tmp_log"
 
 	if echo "$result" | grep -iq "Success"; then
-		printf "[✓] AZenith Manager installed successfully\n"
+		printf "[+] DarkniusX Manager installed successfully\n"
 
-		pm enable --user 0 zx.azenith/.Launcher >/dev/null 2>&1
+		pm enable --user 0 zr.darkniusx/.Launcher >/dev/null 2>&1
 
 		echo "- Launching manager..."
 		sleep 1
 		return 0
 	else
-		echo "[!] Failed to install AZenith Manager"
+		echo "[!] Failed to install DarkniusX Manager"
 		if echo "$result" | grep -iq "Timeout"; then
 			echo "  Error: Installation failed due to Timeout"
             echo "  Possible reason: Your Rom blocking background install."
 		else
 			echo "  Log: $result"
 		fi
-		echo "  Please install AZenith.apk manually."
+		echo "  Please install DarkniusX.apk manually."
 		sleep 3
 		return 1
 	fi
@@ -141,7 +142,7 @@ if ! _app_installed; then
 	fi
 else
 	if _service_exists; then
-		echo "[*] Launching AZenith Manager..."
+		echo "[*] Launching DarkniusX Manager..."
 		exec "$BIN_SVC" --appactivity >/dev/null 2>&1
 	else
 		echo "[!] Service binary not found at $BIN_SVC" >&2

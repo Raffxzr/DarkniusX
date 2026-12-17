@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,11 +16,11 @@
 //! Hand-written POSIX `getopt`-compatible CLI frontend for `vmtouch` v1.4.1 parity.
 //!
 //! Zero external CLI dependencies. Supports two modes:
-//! - `CliMode::StrictCompat` (`argv[0]` = `sys.azenith-preloadbin` / `preloadbin` / `vmtouch`):
+//! - `CliMode::StrictCompat` (`argv[0]` = `sys.darkniusx-preloadbin` / `darkniusx-preloadbin` / `preloadbin` / `vmtouch`):
 //!   exact original C behavior (`--help` and `-?` exit 1).
-//! - `CliMode::Subcommand` (`sys.azenith-service preload ...`):
+//! - `CliMode::Subcommand` (`darkniusx-service preload ...`):
 //!   `--help` and `-?` print usage to stdout and exit 0, with only the `Usage:`
-//!   line changed to `Usage: sys.azenith-service preload [OPTIONS] ... FILES OR DIRECTORIES ...`.
+//!   line changed to `Usage: darkniusx-service preload [OPTIONS] ... FILES OR DIRECTORIES ...`.
 //!   `-h` is ALWAYS hardlink counting, never help.
 
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -336,7 +337,7 @@ fn print_usage(mode: CliMode) {
     let usage_line = match mode {
         CliMode::StrictCompat => "Usage: vmtouch [OPTIONS] ... FILES OR DIRECTORIES ...",
         CliMode::Subcommand => {
-            "Usage: sys.azenith-service preload [OPTIONS] ... FILES OR DIRECTORIES ..."
+            "Usage: darkniusx-service preload [OPTIONS] ... FILES OR DIRECTORIES ..."
         }
     };
     let mut out = io::stdout().lock();

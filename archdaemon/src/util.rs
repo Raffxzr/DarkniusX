@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -69,7 +70,7 @@ pub fn timern() -> String {
         let mut buf = [0u8; 32];
         let fmt = CString::new("%Y-%m-%d %H:%M:%S").unwrap();
         let written = libc::strftime(
-            buf.as_mut_ptr() ,
+            buf.as_mut_ptr().cast::<libc::c_char>(),
             buf.len(),
             fmt.as_ptr(),
             &mut tm as *mut libc::tm,
@@ -78,7 +79,7 @@ pub fn timern() -> String {
             return String::from("[TimeFormatError]");
         }
 
-        let base = std::ffi::CStr::from_ptr(buf.as_ptr() )
+        let base = std::ffi::CStr::from_ptr(buf.as_ptr().cast::<libc::c_char>())
             .to_string_lossy()
             .into_owned();
         let millis = duration.subsec_millis();
@@ -106,12 +107,12 @@ pub extern "C" fn sighandler(_signal: c_int) {
 // checkstate
 // ---------------------------------------------------------------------------
 pub fn checkstate() {
-    let state = get_or_default("sys.azenith.state", "");
+    let state = get_or_default("sys.darkniusx.state", "");
 
     if state.is_empty() || state == "stopped" {
         log_fatal!("daemon", "service killed reason=state_empty_or_stopped");
-        set("sys.azenith.service", "");
-        set("sys.azenith.state", "stopped");
+        set("sys.darkniusx.service", "");
+        set("sys.darkniusx.state", "stopped");
         std::process::exit(1);
     }
 }
@@ -133,8 +134,8 @@ pub fn notify(title: &str, fmt: &str, chrono: bool, timeout_ms: i32, args: Optio
     let safe_title = escape_shell_string(title);
     let safe_message = escape_shell_string(&message);
 
-    let action = "zx.azenith.ACTION_MANAGE";
-    let component = "zx.azenith/zx.azenith.receiver.ZenithReceiver";
+    let action = "zr.darkniusx.ACTION_MANAGE";
+    let component = "zr.darkniusx/zr.darkniusx.receiver.ZenithReceiver";
     let chrono_str = if chrono { "true" } else { "false" };
 
     let status = if timeout_ms > 0 {
@@ -158,7 +159,7 @@ pub fn toast(message: &str) {
     if archconfig::load().show_toast {
         let safe_message = escape_shell_string(message);
         let exit = systemv(&format!(
-            "su -c \"am broadcast -a zx.azenith.ACTION_MANAGE -n zx.azenith/.receiver.ZenithReceiver --es toasttext '{safe_message}' >/dev/null 2>&1\""
+            "su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --es toasttext '{safe_message}' >/dev/null 2>&1\""
         ));
         if exit != 0 {
             log_warn!("notify", "toast broadcast failed message={message}");
@@ -211,7 +212,7 @@ pub fn update_module_description(pid: i32) {
         .collect();
 
     let new_desc = format!(
-        "description=[\u{2705}AZenith is Alive with PID : {}] One, Two, Three! AZenith has arrived!\n",
+        "description=[Running, PID: {}] DarkniusX performance service active.\n",
         pid
     );
 
@@ -240,8 +241,8 @@ pub fn update_module_description(pid: i32) {
 // ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     if archconfig::load().thermalcore {
-        systemv("sys.azenith-rianixiathermalcore &");
-        let output = crate::shell::execute_command("pidof sys.azenith-rianixiathermalcore");
+        systemv("darkniusx-thermalcore &");
+        let output = crate::shell::execute_command("pidof darkniusx-thermalcore");
 
         if let Some(pid_str) = output {
             // pidof can return multiple PIDs separated by space; take the first like C's atoi

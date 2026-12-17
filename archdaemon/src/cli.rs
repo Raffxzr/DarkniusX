@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -138,9 +139,9 @@ pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
         "1" => {
             log_info!("cli", "profile apply requested profile=performance source=cli");
             if cfg.cpu_limit {
-                set("sys.azenith.litemode", "1");
+                set("sys.darkniusx.litemode", "1");
             } else {
-                set("sys.azenith.litemode", "0");
+                set("sys.darkniusx.litemode", "0");
             }
             // Need DaemonContext for run_profiler - but this is CLI-only
             // For CLI, we call run_profiler with a temporary context
@@ -247,27 +248,27 @@ pub fn printversion() {
 // ---------------------------------------------------------------------------
 pub fn print_help() {
     let ver = crate::module::full_version();
-    println!("AZenith Daemon CLI (by @Zexshia)");
+    println!("DarkniusX Daemon CLI (forked from AZenith by @Zexshia)");
     println!("Version: {}", ver);
     println!();
-    println!("Usage: sys.azenith-service [options]");
+    println!("Usage: darkniusx-service [options]");
     println!();
     println!("Options:");
-    println!("     -r,    --run              Start AZenith daemon service");
+    println!("     -r,    --run              Start DarkniusX daemon service");
     println!();
-    println!("     -p,    --profile <1|2|3>  Apply AZenith profiles via CLI");
+    println!("     -p,    --profile <1|2|3>  Apply DarkniusX profiles via CLI");
     println!("                               1 : Performance");
     println!("                               2 : Balanced");
     println!("                               3 : Eco Mode");
     println!();
     println!("     -l,    --log <TAG> <LVL> <MSG>");
-    println!("                               Write a log message via AZenith logging service");
+    println!("                               Write a log message via DarkniusX logging service");
     println!("                               LEVELs: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR, 4=FATAL");
     println!();
     println!("     -vl,   --verboselog <TAG> <LVL> <MSG>");
-    println!("                               Write a verbose log message via AZenith logging service");
+    println!("                               Write a verbose log message via DarkniusX logging service");
     println!();
-    println!("     -actv, --appactivity      Open AZenith App Main Activity");
+    println!("     -actv, --appactivity      Open DarkniusX App Main Activity");
     println!();
     println!("     -cbc,  --checkbypasschg   Check standby charge compatibility");
     println!("     -tb,   --testbypass <NODE> Test specific standby charge node for 10 seconds");
@@ -282,17 +283,17 @@ pub fn print_help() {
     println!("     -pl,   --prelaunch <PKG>  Apply per-app config before launching a game");
     println!();
     println!("     preload [OPTIONS] <PATHS> Run vmtouch-compatible page-cache preloader");
-    println!("                               Use 'sys.azenith-service preload --help' for options");
+    println!("                               Use 'darkniusx-service preload --help' for options");
     println!();
-    println!("     -V,    --version          Show AZenith current version");
+    println!("     -V,    --version          Show DarkniusX current version");
     println!();
     println!("     -h,    --help             Display this help message and exit");
     println!();
     println!("Examples:");
-    println!("     sys.azenith-service --run");
-    println!("     sys.azenith-service --profile 2");
-    println!("     sys.azenith-service --bypasspathlist");
-    println!("     sys.azenith-service --help");
+    println!("     darkniusx-service --run");
+    println!("     darkniusx-service --profile 2");
+    println!("     darkniusx-service --bypasspathlist");
+    println!("     darkniusx-service --help");
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +304,7 @@ pub fn require_daemon_running() -> bool {
     // i.e. when no daemon holds it (daemon not running). It returns false
     // when the daemon holds the lock (daemon running).
     if check_running_state() {
-        eprintln!("\u{1b}[31mERROR:\u{1b}[0m AZenith daemon is not running.\nRun: sys.azenith-service --run");
+        eprintln!("\u{1b}[31mERROR:\u{1b}[0m DarkniusX daemon is not running.\nRun: darkniusx-service --run");
         return false;
     }
     true
@@ -313,19 +314,19 @@ pub fn require_daemon_running() -> bool {
 // clearlogs
 // ---------------------------------------------------------------------------
 pub fn clearlogs() {
-    // Remove debug log files matching AZenith*.*
-    if let Ok(entries) = std::fs::read_dir("/data/adb/.config/AZenith/debug") {
+    // Remove debug log files matching DarkniusX*.*
+    if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX/debug") {
         for entry in entries.flatten() {
             let path = entry.path();
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.starts_with("AZenith") && name.contains('.') {
+                if name.starts_with("DarkniusX") && name.contains('.') {
                     let _ = std::fs::remove_file(&path);
                 }
             }
         }
     }
     // Remove sysmon files
-    if let Ok(entries) = std::fs::read_dir("/data/adb/.config/AZenith") {
+    if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX") {
         for entry in entries.flatten() {
             let path = entry.path();
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
@@ -336,7 +337,7 @@ pub fn clearlogs() {
         }
     }
     log_info!("cli", "cleared all log files and rotated generations");
-    systemv("su -c \"am broadcast -a zx.azenith.ACTION_MANAGE -n zx.azenith/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
+    systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +348,7 @@ pub fn restart_service() -> c_int {
         log_fatal!("restart", "daemonize failed errno={}", std::io::Error::last_os_error());
         return 1;
     }
-    let status = systemv("/data/adb/modules/AZenith/system/bin/sys.azenith-profilesettings restartservice");
+    let status = systemv("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings restartservice");
     if status != 0 {
         log_error!("restart", "restart command failed exit={status}");
         return status.max(1);
@@ -380,7 +381,7 @@ pub fn shownotifications() {
 // hidenotifications
 // ---------------------------------------------------------------------------
 pub fn hidenotifications() {
-    systemv("su -c \"am broadcast -a zx.azenith.ACTION_MANAGE -n zx.azenith/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
+    systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
 }
 
 // ---------------------------------------------------------------------------
@@ -413,26 +414,26 @@ pub fn expose_telemetry_access() {
         "cur_freq", "max_freq", "min_freq", "load", "utilization",
     ];
 
-    fileops::create_dir_all_best_effort("/data/data/zx.azenith/API");
-    fileops::create_dir_all_best_effort("/data/adb/.config/AZenith/API");
+    fileops::create_dir_all_best_effort("/data/data/zr.darkniusx/API");
+    fileops::create_dir_all_best_effort("/data/adb/.config/DarkniusX/API");
     archconfig::sync_mirror();
     let mirror_pairs = [
-        ("/data/adb/.config/AZenith/API/current_profile", "/data/data/zx.azenith/API/current_profile"),
-        ("/data/adb/.config/AZenith/API/gameinfo", "/data/data/zx.azenith/API/gameinfo"),
-        ("/data/adb/.config/AZenith/API/current_modes", "/data/data/zx.azenith/API/current_modes"),
-        ("/data/adb/.config/AZenith/API/record_state", "/data/data/zx.azenith/API/record_state"),
-        ("/data/adb/.config/AZenith/API/current_fps", "/data/data/zx.azenith/API/current_fps"),
-        ("/data/adb/.config/AZenith/app_status", "/data/data/zx.azenith/API/app_status"),
-        ("/data/adb/.config/AZenith/gamelist/azenithApplist.json", "/data/data/zx.azenith/API/azenithApplist.json"),
+        ("/data/adb/.config/DarkniusX/API/current_profile", "/data/data/zr.darkniusx/API/current_profile"),
+        ("/data/adb/.config/DarkniusX/API/gameinfo", "/data/data/zr.darkniusx/API/gameinfo"),
+        ("/data/adb/.config/DarkniusX/API/current_modes", "/data/data/zr.darkniusx/API/current_modes"),
+        ("/data/adb/.config/DarkniusX/API/record_state", "/data/data/zr.darkniusx/API/record_state"),
+        ("/data/adb/.config/DarkniusX/API/current_fps", "/data/data/zr.darkniusx/API/current_fps"),
+        ("/data/adb/.config/DarkniusX/app_status", "/data/data/zr.darkniusx/API/app_status"),
+        ("/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json", "/data/data/zr.darkniusx/API/darkniusxApplist.json"),
     ];
     for (src, dst) in &mirror_pairs {
         if let Ok(content) = std::fs::read_to_string(src) {
             let _ = crate::io::write2file(dst, false, false, &content);
         }
     }
-    chmod("/data/data/zx.azenith/API", 0o777);
-    chmodg("/data/data/zx.azenith/API/*", 0o644);
-    chmodg("/data/adb/.config/AZenith/API/*", 0o644);
+    chmod("/data/data/zr.darkniusx/API", 0o777);
+    chmodg("/data/data/zr.darkniusx/API/*", 0o644);
+    chmodg("/data/adb/.config/DarkniusX/API/*", 0o644);
 
     for node in &cpu_nodes {
         let path = format!("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/{node}");
@@ -460,30 +461,30 @@ pub fn expose_telemetry_access() {
 // grant_app_permissions
 // ---------------------------------------------------------------------------
 pub fn grant_app_permissions() {
-    systemv("pm grant zx.azenith android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.POST_NOTIFICATIONS >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.READ_MEDIA_IMAGES >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.PACKAGE_USAGE_STATS >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.BATTERY_STATS >/dev/null 2>&1");
-    systemv("pm grant zx.azenith android.permission.DUMP >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.POST_NOTIFICATIONS >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.READ_MEDIA_IMAGES >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.PACKAGE_USAGE_STATS >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.BATTERY_STATS >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.DUMP >/dev/null 2>&1");
 
-    systemv("appops set zx.azenith SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith WRITE_SETTINGS allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith GET_USAGE_STATS allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith RUN_IN_BACKGROUND allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx WRITE_SETTINGS allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx GET_USAGE_STATS allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx RUN_IN_BACKGROUND allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1");
 
-    systemv("pm grant zx.azenith android.permission.QUERY_ALL_PACKAGES >/dev/null 2>&1");
-    systemv("pm grant zx.azenith com.android.permission.GET_INSTALLED_APPS >/dev/null 2>&1");
-    systemv("appops set zx.azenith android:query_all_packages allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith query_all_packages allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith android:get_installed_apps allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith GET_INSTALLED_APPS allow >/dev/null 2>&1");
-    systemv("appops set zx.azenith 10022 allow >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx android.permission.QUERY_ALL_PACKAGES >/dev/null 2>&1");
+    systemv("pm grant zr.darkniusx com.android.permission.GET_INSTALLED_APPS >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx android:query_all_packages allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx query_all_packages allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx android:get_installed_apps allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx GET_INSTALLED_APPS allow >/dev/null 2>&1");
+    systemv("appops set zr.darkniusx 10022 allow >/dev/null 2>&1");
 
-    systemv("dumpsys deviceidle whitelist +zx.azenith >/dev/null 2>&1");
+    systemv("dumpsys deviceidle whitelist +zr.darkniusx >/dev/null 2>&1");
 
     log_info!("cli", "app permissions granted");
 }

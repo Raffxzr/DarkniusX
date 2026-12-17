@@ -24,7 +24,7 @@ use crate::log::{error, info, warn};
 use crate::ndk::{call, call_i32, class, dump_service, n, parcel_words, service, service_try, P};
 use crate::state::{sys_update, write_atomic};
 
-const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
+const RR_MODES_PATH: &str = "/data/adb/.config/DarkniusX/rr_modes.json";
 const RR_MODES_MAX: usize = 32;
 
 // Binder query cycle interval for zen/saver/battery (pure transact, no fork).

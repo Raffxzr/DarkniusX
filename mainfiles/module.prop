@@ -1,8 +1,8 @@
-id=AZenith
-name=AZenith火
+id=DarkniusX
+name=DarkniusX
 version=
 versionCode=
-author=ArchHaven Developers
-description=One, Two, Three! AZenith has arrived!
-updateJson=https://raw.githubusercontent.com/Liliya2727/AZenith/main/update.json
+author=Raffxzr
+description=Android performance and maintenance module based on AZenith
+updateJson=https://raw.githubusercontent.com/Raffxzr/DarkniusX/main/update.json
 banner=module.banner.jpg

@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,7 +15,10 @@
 
 //! Core types shared across the daemon.
 
-use archconfig::AZenithConfig;
+use archconfig::DarkniusConfig;
+pub const CONFIG_ROOT: &str = archconfig::CONFIG_ROOT;
+pub const API_DIR: &str = archconfig::API_DIR;
+pub const TOOLS_DIR: &str = archconfig::TOOLS_DIR;
 use std::os::raw::c_int;
 
 pub const MAX_DATA_LENGTH: usize = 2048;
@@ -25,36 +29,36 @@ pub const MAX_LINE: usize = 512;
 pub const MAX_PACKAGE: usize = 128;
 pub const MAX_GAME_PIDS: usize = 8;
 
-pub const NOTIFY_TITLE: &str = "AZenith";
-pub const LOG_TAG: &str = "AZenith";
-pub const LOG_TAG_PROFILE: &str = "AZenith_Profiles";
+pub const NOTIFY_TITLE: &str = "DarkniusX";
+pub const LOG_TAG: &str = "DarkniusX";
+pub const LOG_TAG_PROFILE: &str = "DarkniusX_Profiles";
 
-pub const LOCK_FILE: &str = "/data/adb/.config/AZenith/API/.lock";
-pub const LOG_FILE: &str = "/data/adb/.config/AZenith/debug/AZenith.log";
-pub const LOG_VFILE: &str = "/data/adb/.config/AZenith/debug/AZenithVerbose.log";
-pub const LOG_FILE_PRELOAD: &str = "/data/adb/.config/AZenith/preload/AZenithPR.log";
+pub const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/API/.lock";
+pub const LOG_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusX.log";
+pub const LOG_VFILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusXVerbose.log";
+pub const LOG_FILE_PRELOAD: &str = "/data/adb/.config/DarkniusX/preload/DarkniusXPR.log";
 
 pub const LOG_MAX_BYTES: usize = 512 * 1024;
 pub const LOG_KEEP_FILES: i32 = 2;
 
-pub const PROFILE_MODE: &str = "/data/adb/.config/AZenith/API/current_profile";
-pub const PROFILE_MODE_APP: &str = "/data/data/zx.azenith/API/current_profile";
-pub const GAME_INFO: &str = "/data/adb/.config/AZenith/API/gameinfo";
-pub const GAME_INFO_APP: &str = "/data/data/zx.azenith/API/gameinfo";
-pub const GAMELIST: &str = "/data/adb/.config/AZenith/gamelist/azenithApplist.json";
-pub const GAMELIST_APP: &str = "/data/data/zx.azenith/API/azenithApplist.json";
-pub const DAEMON_MODES: &str = "/data/adb/.config/AZenith/API/current_modes";
-pub const DAEMON_MODES_APP: &str = "/data/data/zx.azenith/API/current_modes";
-pub const MODULE_PROP: &str = "/data/adb/modules/AZenith/module.prop";
-pub const MODULE_UPDATE: &str = "/data/adb/modules/AZenith/update";
-pub const MODULE_REMOVE: &str = "/data/adb/modules/AZenith/remove";
-pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/AZenith/bypasschgconfig";
-pub const APP_MONITOR_FILE: &str = "/data/adb/.config/AZenith/app_status";
-pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/AZenith/daemon_state";
-pub const JAVA_LOCK_PATH: &str = "/data/adb/.config/AZenith/java.lock";
-pub const PRELAUNCH_FILE: &str = "/data/adb/.config/AZenith/prelaunch";
+pub const PROFILE_MODE: &str = "/data/adb/.config/DarkniusX/API/current_profile";
+pub const PROFILE_MODE_APP: &str = "/data/data/zr.darkniusx/API/current_profile";
+pub const GAME_INFO: &str = "/data/adb/.config/DarkniusX/API/gameinfo";
+pub const GAME_INFO_APP: &str = "/data/data/zr.darkniusx/API/gameinfo";
+pub const GAMELIST: &str = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json";
+pub const GAMELIST_APP: &str = "/data/data/zr.darkniusx/API/darkniusxApplist.json";
+pub const DAEMON_MODES: &str = "/data/adb/.config/DarkniusX/API/current_modes";
+pub const DAEMON_MODES_APP: &str = "/data/data/zr.darkniusx/API/current_modes";
+pub const MODULE_PROP: &str = "/data/adb/modules/DarkniusX/module.prop";
+pub const MODULE_UPDATE: &str = "/data/adb/modules/DarkniusX/update";
+pub const MODULE_REMOVE: &str = "/data/adb/modules/DarkniusX/remove";
+pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/DarkniusX/bypasschgconfig";
+pub const APP_MONITOR_FILE: &str = "/data/adb/.config/DarkniusX/app_status";
+pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/DarkniusX/daemon_state";
+pub const JAVA_LOCK_PATH: &str = "/data/adb/.config/DarkniusX/java.lock";
+pub const PRELAUNCH_FILE: &str = "/data/adb/.config/DarkniusX/prelaunch";
 
-pub const AZENITH_PROPERTIES: &str = "persist.sys.azenith";
+pub const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
 
 pub const MY_PATH: &str =
     "PATH=/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
@@ -387,7 +391,7 @@ pub struct DaemonContext {
     pub need_profile_checkup: bool,
     pub pid_retries: i32,
     pub java_lock_path: String,
-    pub config: AZenithConfig,
+    pub config: DarkniusConfig,
     pub last_freqoffset: [u8; crate::android_ffi::PROP_VALUE_MAX],
     /// Signature of the inputs that dictate whether `applyfreqbalance` must be
     /// re-applied (freqoffset value, screen state, profile mode). Used to turn
@@ -414,7 +418,7 @@ impl DaemonContext {
             need_profile_checkup: false,
             pid_retries: 0,
             java_lock_path: JAVA_LOCK_PATH.to_string(),
-            config: AZenithConfig::default(),
+            config: DarkniusConfig::default(),
             last_freqoffset: [0; crate::android_ffi::PROP_VALUE_MAX],
             last_balance_sig: String::new(),
             prev_ai_state: [0; 16],

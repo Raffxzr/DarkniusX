@@ -21,7 +21,7 @@
 //!
 //! The required order:
 //!
-//! 1. Guard `persist.sys.azenith.disabletweak`
+//! 1. Guard `persist.sys.darkniusx.disabletweak`
 //! 2. Resolve CPU governor, I/O scheduler and Mali GPU from each profile's props
 //! 3. [`apply_custom_governor_io`]
 //! 4. [`apply_cpu_freq`]

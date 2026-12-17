@@ -12,17 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "azenith-service"
-version = "1.0.0"
-dependencies = [
- "archconfig",
- "glob",
- "libc",
- "nix",
- "serde_json",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -39,6 +28,17 @@ name = "cfg_aliases"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd16c4719339c4530435d38e511904438d07cce7950afa3718a84ac36c10e89e"
+
+[[package]]
+name = "darkniusx-service"
+version = "1.0.0"
+dependencies = [
+ "archconfig",
+ "glob",
+ "libc",
+ "nix",
+ "serde_json",
+]
 
 [[package]]
 name = "glob"

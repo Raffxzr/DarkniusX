@@ -1,8 +1,8 @@
 [package]
-name = "azenith-appmonitoring"
+name = "darkniusx-appmonitoring"
 version = "1.0.0"
 edition = "2024"
-description = "AZenith System Monitors"
+description = "DarkniusX System Monitors"
 
 [dependencies]
 archconfig = { path = "../archconfig" }

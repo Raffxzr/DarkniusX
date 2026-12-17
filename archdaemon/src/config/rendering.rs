@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -50,7 +51,7 @@ pub fn apply_smart_renderer(target_type: &str, saved_ref: &mut [u8], saved_sys: 
 
     if current_renderer != target_type {
         log_info!("render", "renderer changed from={} to={}", current_renderer, target_type);
-        systemv(&format!("sys.azenith-profilesettings setrender {target_type}"));
+        systemv(&format!("darkniusx-profilesettings setrender {target_type}"));
         let _ = archconfig::update(|c| c.renderer = target_type.to_string());
         return true;
     }

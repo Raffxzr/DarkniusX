@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
-// AZenith app monitor daemon — pure binder, no shell fork, no profile logic.
+// DarkniusX app monitor daemon (pure binder, no shell fork, no profile logic).
 //
 // This is the native replacement for the Java companion daemon (AppMonitor.kt).
 // It only observes and publishes:
@@ -65,13 +65,13 @@ use crate::state::seed;
 use crate::status::init_status;
 
 /// Configuration directory of the module.
-pub(crate) const CFG_DIR: &str = "/data/adb/.config/AZenith";
+pub(crate) const CFG_DIR: &str = "/data/adb/.config/DarkniusX";
 /// Focused app + system status.
-pub(crate) const STATUS_FILE: &str = "/data/adb/.config/AZenith/app_status";
+pub(crate) const STATUS_FILE: &str = "/data/adb/.config/DarkniusX/app_status";
 /// Recently used user apps and their pids.
-pub(crate) const BACKGROUND_FILE: &str = "/data/adb/.config/AZenith/background_apps";
+pub(crate) const BACKGROUND_FILE: &str = "/data/adb/.config/DarkniusX/background_apps";
 /// Instance lock (java.lock: the same file the Java companion used).
-pub(crate) const LOCK_FILE: &str = "/data/adb/.config/AZenith/java.lock";
+pub(crate) const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/java.lock";
 
 fn main() {
     if unsafe { libc::getuid() } != 0 {

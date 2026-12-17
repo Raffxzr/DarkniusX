@@ -1,4 +1,5 @@
 // Copyright (C) 2026-2027 Zexshia
+// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -51,7 +52,7 @@ struct InotifyEvent {
 struct AlignedBuf([u8; 4096]);
 
 // Deviation from C (deliberate): the C watch set covers the whole
-// `/data/adb/.config/AZenith/API/` directory, which is wrong for us —
+// `/data/adb/.config/DarkniusX/API/` directory, which is wrong for us, because
 // sysdaemon republishes `API/current_fps` every 1s (tmp CREATE + MODIFY +
 // MOVED_TO), so the daemon would wake every iteration for file events it
 // never reads. `current_fps`/`gameinfo` don't matter to the daemon at all.
@@ -90,8 +91,8 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
-const API_PROFILE_PATH: &str = "/data/adb/.config/AZenith/API/current_profile";
-const API_MODES_PATH: &str = "/data/adb/.config/AZenith/API/current_modes";
+const API_PROFILE_PATH: &str = "/data/adb/.config/DarkniusX/API/current_profile";
+const API_MODES_PATH: &str = "/data/adb/.config/DarkniusX/API/current_modes";
 const API_FILE_MASK: u32 = IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_IGNORED;
 
 // ---------------------------------------------------------------------------
@@ -105,9 +106,9 @@ pub fn setup_inotify_watchers() -> i32 {
     }
 
     let targets: &[(&str, u32)] = &[
-        ("/data/adb/.config/AZenith/", IN_MODIFY | IN_CREATE | IN_MOVED_TO),
-        ("/data/adb/.config/AZenith/gamelist/", IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE),
-        ("/data/adb/modules/AZenith/", IN_MODIFY | IN_CREATE | IN_MOVED_TO | IN_DELETE),
+        ("/data/adb/.config/DarkniusX/", IN_MODIFY | IN_CREATE | IN_MOVED_TO),
+        ("/data/adb/.config/DarkniusX/gamelist/", IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE),
+        ("/data/adb/modules/DarkniusX/", IN_MODIFY | IN_CREATE | IN_MOVED_TO | IN_DELETE),
     ];
 
     for (path, mask) in targets {
@@ -402,7 +403,7 @@ fn process_event(
     // Ignore IN_CREATE so an in-place open(O_CREAT|O_TRUNC) does not trigger a
     // read while the file is still 0 bytes. Only arm the debounce when the
     // reload succeeds so a transient empty read never swallows the real write.
-    if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "azenithApplist.json" {
+    if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "darkniusxApplist.json" {
         let now = now_millis();
         if now.saturating_sub(LAST_APPLIST_RELOAD_MS.load(Ordering::Relaxed)) >= APPLIST_RELOAD_DEBOUNCE_MS
             && reload_gamelist_cache(ctx)
@@ -515,8 +516,8 @@ fn process_event(
         "update" => {
             log_info!("inotify", "module update detected action=exit");
             notify("Module Update", "Please reboot your device to complete module update.", false, 0, None);
-            set("sys.azenith.service", "");
-            set("sys.azenith.state", "stopped");
+            set("sys.darkniusx.service", "");
+            set("sys.darkniusx.state", "stopped");
             crate::core::set_java_daemon_died(true);
         }
         "remove" => {
@@ -533,7 +534,7 @@ fn process_event(
             notify("Daemon Info", "Configuration updated. Please reboot your device to take full effect.", false, 0, None);
         }
         "freqoffset" => {
-            let path = "/data/adb/.config/AZenith/freqoffset";
+            let path = "/data/adb/.config/DarkniusX/freqoffset";
             if let Ok(s) = fileops::read_string_result(path) {
                 let trimmed = s.trim().to_string();
                 if !trimmed.is_empty() && ctx.config.freq_offset != trimmed {

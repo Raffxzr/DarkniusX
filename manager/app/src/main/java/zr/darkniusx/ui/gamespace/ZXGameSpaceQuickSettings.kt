@@ -1,0 +1,887 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalSharedTransitionApi::class,
+    ExperimentalFoundationApi::class
+)
+
+package zr.darkniusx.ui.gamespace
+
+import android.app.Activity
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.hardware.input.InputManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.ExperimentalMaterial3Api
+import zr.darkniusx.ui.util.AudioUtil
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.topjohnwu.superuser.Shell
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import zr.darkniusx.R
+import zr.darkniusx.ui.component.BlurCrossfadeText
+import zr.darkniusx.ui.component.GamepadInput
+import zr.darkniusx.ui.component.LocalSharedTransitionScope
+import zr.darkniusx.ui.component.RegisterGamepadActions
+import zr.darkniusx.ui.component.ZenithSlider
+import zr.darkniusx.ui.component.gamepadFocusOutline
+
+/**
+ * Material 3 Expressive Quick Settings panel anchored to the right edge.
+ *
+ * Displays real-time Network and Bluetooth status, dynamic Input Mode hero,
+ * and draggable Media Volume and Screen Brightness sliders.
+ */
+@Composable
+internal fun ZXGameSpaceQuickSettingsOverlay(
+    visible: Boolean,
+    onClose: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val connectivityManager = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
+    val inputManager = remember(context) { context.getSystemService(Context.INPUT_SERVICE) as? InputManager }
+    val bluetoothManager = remember(context) { context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager }
+
+    // Volume control state (0f..1f fraction matching ZenithSlider)
+    val maxVol = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
+    var volFraction by remember(audioManager) {
+        val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
+        mutableFloatStateOf((curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f))
+    }
+
+    // Display brightness control state (0.01f..1f fraction matching ZenithSlider)
+    val activity = context as? Activity
+    var brightnessFraction by remember(activity) {
+        val windowAttr = activity?.window?.attributes?.screenBrightness ?: -1f
+        val currentBrightness = if (windowAttr >= 0f) {
+            windowAttr
+        } else {
+            runCatching {
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+            }.getOrDefault(0.5f)
+        }
+        mutableFloatStateOf(currentBrightness.coerceIn(0.01f, 1f))
+    }
+
+    // Hardware status monitoring
+    val network = rememberQuickNetworkState(connectivityManager)
+    val systemWifiEnabled = rememberQuickWifiEnabled(context, refreshKey = visible)
+    var wifiSsidRefreshTick by remember { mutableIntStateOf(0) }
+    var wifiSsidOverride by remember { mutableStateOf<String?>(null) }
+    val resolvedWifiSsid = rememberQuickWifiSsid(
+        active = visible,
+        isWifiConnected = systemWifiEnabled && network.isWifi,
+        apiLabel = network.label,
+        refreshKey = network.revision + wifiSsidRefreshTick
+    )
+    LaunchedEffect(resolvedWifiSsid, systemWifiEnabled) {
+        if (!systemWifiEnabled) {
+            wifiSsidOverride = null
+        } else if (resolvedWifiSsid != null && resolvedWifiSsid == wifiSsidOverride) {
+            wifiSsidOverride = null
+        }
+    }
+    val activeWifiSsid = wifiSsidOverride ?: resolvedWifiSsid
+    val bluetoothEndpoints = rememberQuickBluetoothEndpoints(audioManager, bluetoothManager)
+    val systemBtEnabled = rememberQuickBluetoothEnabled(context, bluetoothManager)
+    val inputDevices = rememberQuickInputDevices(inputManager)
+
+    // Optimistic toggle overrides so taps feel instant while `svc` updates the system state.
+    var wifiOverride by remember { mutableStateOf<Boolean?>(null) }
+    var btOverride by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(systemWifiEnabled) {
+        if (wifiOverride == systemWifiEnabled) wifiOverride = null
+    }
+    LaunchedEffect(wifiOverride) {
+        if (wifiOverride != null) {
+            delay(3000L)
+            wifiOverride = null
+        }
+    }
+    LaunchedEffect(systemBtEnabled) {
+        if (btOverride == systemBtEnabled) btOverride = null
+    }
+    LaunchedEffect(btOverride) {
+        if (btOverride != null) {
+            delay(3000L)
+            btOverride = null
+        }
+    }
+
+    val isWifiOn = wifiOverride ?: systemWifiEnabled
+    val isBtOn = btOverride ?: (systemBtEnabled || bluetoothEndpoints.isNotEmpty())
+    val connectedBtNames = rememberQuickConnectedBluetoothNames(
+        active = visible,
+        isBtOn = isBtOn,
+        audioEndpoints = bluetoothEndpoints,
+        inputDevices = inputDevices
+    )
+
+    val sharedScope = LocalSharedTransitionScope.current
+    val haptic = LocalHapticFeedback.current
+    val wifiDialogSharedKey = "qs_wifi_dialog"
+    val btDialogSharedKey = "qs_bluetooth_dialog"
+    var showWifiDialog by remember { mutableStateOf(false) }
+    var showBluetoothDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            showWifiDialog = false
+            showBluetoothDialog = false
+        }
+    }
+
+    val setWifiEnabled: (Boolean) -> Unit = { next ->
+        wifiOverride = next
+        Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
+    }
+    val setBluetoothEnabled: (Boolean) -> Unit = { next ->
+        btOverride = next
+        Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
+    }
+
+    val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val endSafePad = maxOf(24.dp, cutoutInsets.calculateEndPadding(layoutDirection))
+
+    GameSpacePopupContainer(
+        visible = visible,
+        name = "QuickSettings",
+        modifier = Modifier.fillMaxSize()
+    ) {
+        // Scrim overlay - dismiss on tap outside
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(animationSpec = motion.defaultEffectsSpec()),
+            exit = fadeOut(animationSpec = motion.defaultEffectsSpec())
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.scrim.copy(alpha = 0.35f))
+                    .focusProperties { canFocus = false }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose
+                    )
+            )
+        }
+
+        // Floating panel sliding in from right side with spring bouncy animation
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(
+                initialOffsetX = { fullWidth -> fullWidth },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(animationSpec = motion.defaultEffectsSpec()),
+            exit = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeOut(animationSpec = motion.defaultEffectsSpec()),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val scrollState = rememberScrollState()
+            RegisterGamepadActions(
+                enabled = visible,
+                columnScrollState = scrollState
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = endSafePad, top = 16.dp, bottom = 16.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = scheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .width(360.dp)
+                        .fillMaxHeight()
+                        .focusProperties { canFocus = false }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {} // Prevent click-through from dismissing panel
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        // Header
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.primaryContainer,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = null,
+                                            tint = scheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.quick_settings_title),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    AudioUtil.playCancel(context)
+                                    onClose()
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .focusProperties { canFocus = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.dialog_cancel),
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Bento Widgets Scrollable Container
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(scrollState),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                        // Bento Row 1: Network (Wi-Fi Toggle / Hold for Dialog) & Bluetooth (BT Toggle / Hold for Dialog)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Wi-Fi / Network Bento Card (tap to toggle Wi-Fi, hold to open Wi-Fi dialog)
+                            val netCategory = when {
+                                isWifiOn -> stringResource(R.string.quick_settings_net_wifi)
+                                network.isCellular -> stringResource(R.string.quick_settings_net_cellular)
+                                else -> stringResource(R.string.quick_settings_net_wifi)
+                            }
+                            val netHeadline = when {
+                                network.isWifi && isWifiOn -> activeWifiSsid ?: network.label
+                                isWifiOn -> stringResource(R.string.quick_settings_value_active)
+                                network.isCellular -> network.label
+                                else -> stringResource(R.string.quick_settings_offline)
+                            }
+                            val toggleWifi = {
+                                val next = !isWifiOn
+                                playGameSpaceToggleSfx(context, next)
+                                setWifiEnabled(next)
+                            }
+                            val openWifiDialog = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AudioUtil.playOk(context)
+                                showWifiDialog = true
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showWifiDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedWifiMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = wifiDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showWifiDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
+
+                                    BentoStatCard(
+                                        icon = when {
+                                            isWifiOn -> Icons.Rounded.Wifi
+                                            network.isCellular -> Icons.Rounded.SignalCellularAlt
+                                            else -> Icons.Rounded.WifiOff
+                                        },
+                                        iconContainerColor = if (isWifiOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                        iconTint = if (isWifiOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        category = netCategory,
+                                        headline = netHeadline,
+                                        active = isWifiOn,
+                                        activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
+                                        onClick = toggleWifi,
+                                        onLongClick = openWifiDialog,
+                                        modifier = Modifier.fillMaxWidth().then(sharedWifiMod)
+                                    )
+                                }
+                            }
+
+                            // Bluetooth Bento Card (tap to toggle Bluetooth, hold to open Bluetooth dialog)
+                            val btHeadline = when {
+                                !isBtOn -> stringResource(R.string.quick_settings_value_none)
+                                connectedBtNames.size == 1 -> connectedBtNames[0]
+                                connectedBtNames.size > 1 -> stringResource(
+                                    R.string.quick_settings_bt_connected_count,
+                                    connectedBtNames.size
+                                )
+                                else -> stringResource(R.string.quick_settings_value_active)
+                            }
+                            val toggleBluetooth = {
+                                val next = !isBtOn
+                                playGameSpaceToggleSfx(context, next)
+                                setBluetoothEnabled(next)
+                            }
+                            val openBluetoothDialog = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AudioUtil.playOk(context)
+                                showBluetoothDialog = true
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showBluetoothDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedBtMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = btDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showBluetoothDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
+
+                                    BentoStatCard(
+                                        icon = when {
+                                            isBtOn && connectedBtNames.isNotEmpty() -> Icons.Rounded.BluetoothConnected
+                                            isBtOn -> Icons.Rounded.Bluetooth
+                                            else -> Icons.Rounded.BluetoothDisabled
+                                        },
+                                        iconContainerColor = if (isBtOn) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                                        iconTint = if (isBtOn) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                        category = stringResource(R.string.quick_settings_bluetooth),
+                                        headline = btHeadline,
+                                        active = isBtOn,
+                                        activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
+                                        onClick = toggleBluetooth,
+                                        onLongClick = openBluetoothDialog,
+                                        modifier = Modifier.fillMaxWidth().then(sharedBtMod)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Bento Row 2: Input Mode Hero Bento Card
+                        val connectedGamepad = inputDevices.firstOrNull {
+                            it.kind == QuickInputKind.Controller
+                        }
+                        val isGamepadActive = GamepadInput.dpadMode || (connectedGamepad != null && GamepadInput.active)
+                        BentoInputHeroCard(
+                            isGamepad = isGamepadActive,
+                            controllerName = connectedGamepad?.name?.takeIf { it.isNotBlank() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Bento Row 3: Media Volume Slider Bento Card
+                        BentoSliderCard(
+                            icon = when {
+                                volFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
+                                volFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            title = stringResource(R.string.quick_settings_volume),
+                            valuePercent = (volFraction * 100).roundToInt(),
+                            accent = scheme.primary,
+                            value = volFraction,
+                            onValueChange = { newFraction ->
+                                volFraction = newFraction
+                                audioManager?.setStreamVolume(
+                                    AudioManager.STREAM_MUSIC,
+                                    (newFraction * maxVol).roundToInt(),
+                                    0
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Bento Row 4: Display Brightness Slider Bento Card
+                        BentoSliderCard(
+                            icon = when {
+                                brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
+                                brightnessFraction < 0.66f -> Icons.Rounded.BrightnessMedium
+                                else -> Icons.Rounded.BrightnessHigh
+                            },
+                            title = stringResource(R.string.quick_settings_brightness),
+                            valuePercent = (brightnessFraction * 100).roundToInt(),
+                            accent = scheme.tertiary,
+                            value = brightnessFraction,
+                            onValueChange = { newFraction ->
+                                brightnessFraction = newFraction
+                                activity?.window?.let { window ->
+                                    val attributes = window.attributes
+                                    attributes.screenBrightness = newFraction.coerceIn(0.01f, 1f)
+                                    window.attributes = attributes
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    QuickSettingsWifiDialog(
+        visible = showWifiDialog,
+        isWifiOn = isWifiOn,
+        connectedSsid = if (isWifiOn && network.isWifi) (activeWifiSsid ?: network.label) else null,
+        onToggleWifi = setWifiEnabled,
+        onWifiConnected = { ssid ->
+            wifiSsidOverride = ssid
+            wifiSsidRefreshTick++
+        },
+        onDismiss = { showWifiDialog = false },
+        sharedKey = wifiDialogSharedKey
+    )
+
+    QuickSettingsBluetoothDialog(
+        visible = showBluetoothDialog,
+        isBtOn = isBtOn,
+        audioEndpoints = bluetoothEndpoints,
+        inputDevices = inputDevices,
+        bluetoothManager = bluetoothManager,
+        onToggleBluetooth = setBluetoothEnabled,
+        onDismiss = { showBluetoothDialog = false },
+        sharedKey = btDialogSharedKey
+    )
+    }
+}
+
+/**
+ * Pure Material 3 Bento Stat Card.
+ * Compact, borderless filled surface with prominent icon container, category label, and headline status.
+ */
+@Composable
+internal fun BentoStatCard(
+    icon: ImageVector,
+    iconContainerColor: Color,
+    iconTint: Color,
+    category: String,
+    headline: String,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(20.dp)
+    val animatedCardColor by animateColorAsState(
+        targetValue = if (active) activeContainerColor else scheme.surfaceContainerHighest,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatCardBg"
+    )
+    val animatedIconBg by animateColorAsState(
+        targetValue = iconContainerColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatIconBg"
+    )
+    val animatedIconTint by animateColorAsState(
+        targetValue = iconTint,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatIconTint"
+    )
+    val interactiveModifier = if (onClick != null || onLongClick != null) {
+        modifier
+            .springPressBounce(pressedScale = 0.96f)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            event.nativeKeyEvent.repeatCount == 0 &&
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_X
+                        ) {
+                            onLongClick()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                } else Modifier
+            )
+            .gamepadFocusOutline(
+                shape = cardShape,
+                register = true,
+                onActivate = onClick ?: onLongClick
+            )
+            .clip(cardShape)
+            .focusProperties { canFocus = false }
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick
+            )
+    } else {
+        modifier
+    }
+
+    Surface(
+        shape = cardShape,
+        color = animatedCardColor,
+        modifier = interactiveModifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = animatedIconBg,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = animatedIconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = category,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(Modifier.height(2.dp))
+
+            BlurCrossfadeText(
+                text = headline,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                blurRadius = 4.dp,
+                durationMillis = 350
+            )
+        }
+    }
+}
+
+/**
+ * Pure Material 3 Input Mode Hero Bento Card.
+ * Expressively morphs between Touch Screen and Gamepad modes upon user input or controller detection.
+ */
+@Composable
+internal fun BentoInputHeroCard(
+    isGamepad: Boolean,
+    controllerName: String?,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surfaceContainerHighest,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (isGamepad) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = isGamepad,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = motion.defaultEffectsSpec()) +
+                                scaleIn(animationSpec = motion.defaultSpatialSpec(), initialScale = 0.8f))
+                                .togetherWith(
+                                    fadeOut(animationSpec = motion.defaultEffectsSpec()) +
+                                        scaleOut(animationSpec = motion.defaultSpatialSpec(), targetScale = 0.8f)
+                                )
+                        },
+                        label = "InputHeroIcon"
+                    ) { gamepadActive ->
+                        Icon(
+                            imageVector = if (gamepadActive) Icons.Rounded.SportsEsports else Icons.Rounded.TouchApp,
+                            contentDescription = null,
+                            tint = if (gamepadActive) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.quick_settings_input_devices),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(2.dp))
+                val inputTitle = if (isGamepad) {
+                    controllerName ?: stringResource(R.string.quick_settings_gamepad)
+                } else {
+                    stringResource(R.string.quick_settings_input_touchscreen)
+                }
+                BlurCrossfadeText(
+                    text = inputTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    blurRadius = 4.dp,
+                    durationMillis = 350
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isGamepad) scheme.secondaryContainer else scheme.surfaceContainerHigh
+            ) {
+                BlurCrossfadeText(
+                    text = if (isGamepad) "GAMEPAD" else "TOUCH",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = if (isGamepad) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    maxLines = 1,
+                    blurRadius = 3.dp,
+                    durationMillis = 300
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Pure Material 3 Slider Bento Card.
+ * Borderless filled container with real-time value percentage and haptic ZenithSlider.
+ */
+@Composable
+internal fun BentoSliderCard(
+    icon: ImageVector,
+    title: String,
+    valuePercent: Int,
+    accent: Color,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onValueChangeFinished: () -> Unit = {},
+    onHeaderClick: (() -> Unit)? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surfaceContainerHighest,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = if (onHeaderClick != null) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onHeaderClick
+                        )
+                    } else Modifier
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface
+                    )
+                }
+                Text(
+                    text = "$valuePercent%",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = accent
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            ZenithSlider(
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                accent = accent,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
