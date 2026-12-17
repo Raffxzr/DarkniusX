@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,8 +119,8 @@ import java.util.Locale
 
 private enum class FlushWhitelistFilter {
     ALL,
-    WHITELISTED,
-    USER_APPS
+    USER_APPS,
+    PROTECTED
 }
 
 @Composable
@@ -138,8 +139,8 @@ fun FlushScreen(navController: NavController) {
     var runningMode by remember { mutableStateOf<String?>(null) }
     var isMutatingWhitelist by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(FlushWhitelistFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeFilter by rememberSaveable { mutableStateOf(FlushWhitelistFilter.ALL) }
 
     suspend fun loadData(initial: Boolean) {
         if (initial) isLoading = true
@@ -220,8 +221,8 @@ fun FlushScreen(navController: NavController) {
                 val isWhitelisted = whitelistSet.contains(app.packageName)
                 val matchesFilter = when (activeFilter) {
                     FlushWhitelistFilter.ALL -> true
-                    FlushWhitelistFilter.WHITELISTED -> isWhitelisted || isProtected
                     FlushWhitelistFilter.USER_APPS -> !app.isSystem
+                    FlushWhitelistFilter.PROTECTED -> isWhitelisted || isProtected
                 }
                 matchesQuery && matchesFilter
             }.sortedWith(
@@ -557,14 +558,14 @@ fun FlushScreen(navController: NavController) {
                             label = { Text(stringResource(R.string.tools_filter_all)) }
                         )
                         FilterChip(
-                            selected = activeFilter == FlushWhitelistFilter.WHITELISTED,
-                            onClick = { activeFilter = FlushWhitelistFilter.WHITELISTED },
-                            label = { Text(stringResource(R.string.flush_filter_whitelisted)) }
-                        )
-                        FilterChip(
                             selected = activeFilter == FlushWhitelistFilter.USER_APPS,
                             onClick = { activeFilter = FlushWhitelistFilter.USER_APPS },
-                            label = { Text(stringResource(R.string.tools_filter_user)) }
+                            label = { Text(stringResource(R.string.flush_filter_user_apps)) }
+                        )
+                        FilterChip(
+                            selected = activeFilter == FlushWhitelistFilter.PROTECTED,
+                            onClick = { activeFilter = FlushWhitelistFilter.PROTECTED },
+                            label = { Text(stringResource(R.string.flush_filter_protected)) }
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))

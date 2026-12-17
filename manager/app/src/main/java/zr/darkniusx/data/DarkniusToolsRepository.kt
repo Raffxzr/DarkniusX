@@ -476,4 +476,30 @@ object DarkniusToolsRepository {
                 )
             }.sortedBy { it.label.lowercase(Locale.getDefault()) }
         }
+
+    suspend fun resolveArchiveLabels(
+        context: Context,
+        entries: List<AppPackageEntry>,
+        knownLabels: Map<String, String>
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val resolved = LinkedHashMap<String, String>()
+        for (entry in entries) {
+            if (knownLabels.containsKey(entry.packageName)) continue
+            val apkPath = entry.apkPath?.takeIf { it.isNotBlank() } ?: continue
+            val label = runCatching {
+                @Suppress("DEPRECATION")
+                val pkgInfo = pm.getPackageArchiveInfo(apkPath, 0) ?: return@runCatching null
+                val appInfo = pkgInfo.applicationInfo ?: return@runCatching null
+                appInfo.packageName = entry.packageName
+                appInfo.sourceDir = apkPath
+                appInfo.publicSourceDir = apkPath
+                appInfo.loadLabel(pm).toString().trim().takeIf { it.isNotEmpty() }
+            }.getOrNull()
+            if (!label.isNullOrBlank()) {
+                resolved[entry.packageName] = label
+            }
+        }
+        resolved
+    }
 }

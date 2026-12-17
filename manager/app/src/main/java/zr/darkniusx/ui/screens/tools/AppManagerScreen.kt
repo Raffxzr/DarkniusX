@@ -63,6 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +71,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +118,7 @@ import zr.darkniusx.ui.screens.ToolSubTopAppBar
 import zr.darkniusx.ui.screens.formatRootManagerName
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.util.RebootManager
 import java.util.Locale
 
 private enum class AppManagerFilter {
@@ -143,18 +146,20 @@ fun AppManagerScreen(navController: NavController) {
     val cornerMul = currentPersonalization().cornerMultiplier
 
     var users by remember { mutableStateOf<List<AndroidUserInfo>>(emptyList()) }
-    var selectedUserId by remember { mutableIntStateOf(0) }
+    var selectedUserId by rememberSaveable { mutableIntStateOf(-1) }
     var appsResponse by remember { mutableStateOf<AppsListResponse?>(null) }
     val cachedLabels = remember { mutableStateMapOf<String, String>() }
 
     var isLoading by remember { mutableStateOf(true) }
     var activePkgMutation by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var rebootRequired by remember { mutableStateOf(false) }
+    val pendingReboot by RebootManager.pendingReboot.collectAsState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(AppManagerFilter.ALL) }
-    var pendingDebloatTarget by remember { mutableStateOf<ManagedAppRow?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeFilter by rememberSaveable { mutableStateOf(AppManagerFilter.ALL) }
+    var pendingDebloatPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDebloatLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDebloatUserId by rememberSaveable { mutableIntStateOf(0) }
 
     val rebootConfirmDialog = rememberConfirmDialog(
         onConfirm = { Shell.cmd("svc power reboot || reboot").submit() }
@@ -181,6 +186,14 @@ fun AppManagerScreen(navController: NavController) {
 
             listRes.fold(
                 onSuccess = { response ->
+                    val archiveLabels = DarkniusToolsRepository.resolveArchiveLabels(
+                        context = context,
+                        entries = response.packages,
+                        knownLabels = cachedLabels
+                    )
+                    if (archiveLabels.isNotEmpty()) {
+                        cachedLabels.putAll(archiveLabels)
+                    }
                     appsResponse = response
                     selectedUserId = response.userId
                 },
@@ -201,10 +214,10 @@ fun AppManagerScreen(navController: NavController) {
                     listOf(AndroidUserInfo(id = 0, name = "Owner", running = true))
                 }
                 users = list
-                val targetUid = if (initial) {
-                    list.firstOrNull { it.running }?.id ?: list.first().id
+                val targetUid = if (selectedUserId >= 0 && list.any { it.id == selectedUserId }) {
+                    selectedUserId
                 } else {
-                    selectedUserId.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+                    list.firstOrNull { it.running }?.id ?: list.first().id
                 }
                 loadAppsForUser(targetUid, refreshLabels = initial)
             },
@@ -215,17 +228,18 @@ fun AppManagerScreen(navController: NavController) {
         isLoading = false
     }
 
-    fun executeDebloat(row: ManagedAppRow) {
+    fun executeDebloat(userId: Int, pkg: String, label: String) {
         if (activePkgMutation != null) return
-        val pkg = row.entry.packageName
         scope.launch {
             activePkgMutation = pkg
-            DarkniusToolsRepository.appsDebloat(selectedUserId, pkg).fold(
+            DarkniusToolsRepository.appsDebloat(userId, pkg).fold(
                 onSuccess = { res ->
-                    if (res.rebootRequired) rebootRequired = true
-                    loadAppsForUser(selectedUserId, refreshLabels = false)
+                    if (res.rebootRequired) {
+                        RebootManager.markRebootRequired("tools_apps_mask")
+                    }
+                    loadAppsForUser(userId, refreshLabels = false)
                     snackbarHostState.showSnackbar(
-                        context.getString(R.string.apps_debloated_snackbar, row.label)
+                        context.getString(R.string.apps_debloated_snackbar, label)
                     )
                 },
                 onFailure = { err ->
@@ -240,16 +254,24 @@ fun AppManagerScreen(navController: NavController) {
 
     val debloatConfirmDialog = rememberConfirmDialog(
         onConfirm = {
-            pendingDebloatTarget?.let { target ->
-                executeDebloat(target)
-                pendingDebloatTarget = null
+            val targetPkg = pendingDebloatPkg
+            val targetLabel = pendingDebloatLabel ?: targetPkg
+            val targetUid = pendingDebloatUserId
+            pendingDebloatPkg = null
+            pendingDebloatLabel = null
+            if (targetPkg != null && targetLabel != null) {
+                executeDebloat(targetUid, targetPkg, targetLabel)
             }
         },
-        onDismiss = { pendingDebloatTarget = null }
+        onDismiss = {
+            pendingDebloatPkg = null
+            pendingDebloatLabel = null
+        }
     )
     ConfirmDialogHost(handle = debloatConfirmDialog)
 
     LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
         loadInitial(initial = true)
     }
 
@@ -341,7 +363,9 @@ fun AppManagerScreen(navController: NavController) {
             activePkgMutation = pkg
             DarkniusToolsRepository.appsRestore(selectedUserId, pkg).fold(
                 onSuccess = { res ->
-                    if (res.rebootRequired) rebootRequired = true
+                    if (res.rebootRequired) {
+                        RebootManager.markRebootRequired("tools_apps_mask")
+                    }
                     loadAppsForUser(selectedUserId, refreshLabels = false)
                     snackbarHostState.showSnackbar(
                         context.getString(R.string.apps_restored_snackbar, row.label)
@@ -423,7 +447,7 @@ fun AppManagerScreen(navController: NavController) {
                 }
             }
 
-            if (rebootRequired) {
+            if (pendingReboot) {
                 item {
                     ToolRebootBanner(
                         onRebootClick = {
@@ -554,7 +578,8 @@ fun AppManagerScreen(navController: NavController) {
                                     PackageIconImage(
                                         packageName = row.entry.packageName,
                                         contentDescription = row.label,
-                                        size = 44.dp
+                                        size = 44.dp,
+                                        apkPath = row.entry.apkPath
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -564,13 +589,15 @@ fun AppManagerScreen(navController: NavController) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = row.entry.packageName,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colorScheme.outline,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        if (row.label != row.entry.packageName) {
+                                            Text(
+                                                text = row.entry.packageName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colorScheme.outline,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         Row(
                                             modifier = Modifier.padding(top = 6.dp),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -679,7 +706,9 @@ fun AppManagerScreen(navController: NavController) {
                                             }
                                             OutlinedButton(
                                                 onClick = {
-                                                    pendingDebloatTarget = row
+                                                    pendingDebloatPkg = row.entry.packageName
+                                                    pendingDebloatLabel = row.label
+                                                    pendingDebloatUserId = selectedUserId
                                                     val body = if (row.entry.isSystem) {
                                                         context.getString(
                                                             R.string.apps_debloat_confirm_body_system,

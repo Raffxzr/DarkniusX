@@ -149,7 +149,8 @@ private data class ToolsHubState(
     val fstrim: FstrimStatus? = null,
     val doze: DozeStatus? = null,
     val apps: AppsListResponse? = null,
-    val error: String? = null
+    val error: String? = null,
+    val isPartialError: Boolean = false
 )
 
 @Composable
@@ -163,35 +164,43 @@ fun ToolsScreen(navController: NavController) {
     val colorScheme = MaterialTheme.colorScheme
     val scaffoldColor = ScaffoldContainerColor(colorScheme.surface)
 
+    val isCurrentPage = LocalIsCurrentPagerPage.current
+    val isPagerActive = LocalMainPagerActive.current
+    val pageIndex = LocalPagerPageIndex.current
+
     var hubState by remember { mutableStateOf(ToolsHubState()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var hasLoadedOnce by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     suspend fun refreshStatus(initial: Boolean) {
+        if (isLoading || isRefreshing) return
         if (initial) isLoading = true else isRefreshing = true
-        val loaded = loadAllToolSummaries()
-        hubState = loaded
-        isLoading = false
-        isRefreshing = false
+        try {
+            val loaded = loadAllToolSummaries()
+            hubState = loaded
+            hasLoadedOnce = true
+        } finally {
+            isLoading = false
+            isRefreshing = false
+        }
     }
 
-    LaunchedEffect(Unit) {
-        refreshStatus(initial = true)
+    LaunchedEffect(isCurrentPage) {
+        if (isCurrentPage) {
+            refreshStatus(initial = !hasLoadedOnce)
+        }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, isCurrentPage) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && !isLoading) {
+            if (event == Lifecycle.Event.ON_RESUME && isCurrentPage && hasLoadedOnce && !isLoading && !isRefreshing) {
                 scope.launch { refreshStatus(initial = false) }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    val isCurrentPage = LocalIsCurrentPagerPage.current
-    val isPagerActive = LocalMainPagerActive.current
-    val pageIndex = LocalPagerPageIndex.current
 
     RegisterGamepadActions(
         enabled = isCurrentPage && isPagerActive,
@@ -251,7 +260,7 @@ fun ToolsScreen(navController: NavController) {
                 )
             )
         ) {
-            if (isLoading) {
+            if (isLoading || !hasLoadedOnce) {
                 item {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
@@ -269,8 +278,12 @@ fun ToolsScreen(navController: NavController) {
                 item {
                     Spacer(modifier = Modifier.height(12.dp))
                     ToolErrorCard(
+                        title = stringResource(
+                            if (hubState.isPartialError) R.string.tools_partial_error_title
+                            else R.string.tools_error_title
+                        ),
                         message = errMsg,
-                        onRetry = { scope.launch { refreshStatus(initial = true) } }
+                        onRetry = { scope.launch { refreshStatus(initial = false) } }
                     )
                 }
             }
@@ -434,12 +447,12 @@ private suspend fun loadAllToolSummaries(): ToolsHubState = coroutineScope {
     val apps = appsDef.await()
 
     val errors = listOfNotNull(
-        lod.exceptionOrNull()?.message,
-        flush.exceptionOrNull()?.message,
-        cleaner.exceptionOrNull()?.message,
-        fstrim.exceptionOrNull()?.message,
-        doze.exceptionOrNull()?.message,
-        apps.exceptionOrNull()?.message
+        lod.exceptionOrNull()?.message?.let { "Pixel LOD Scaler: $it" },
+        flush.exceptionOrNull()?.message?.let { "RAM Flush: $it" },
+        cleaner.exceptionOrNull()?.message?.let { "Cache Cleaner: $it" },
+        fstrim.exceptionOrNull()?.message?.let { "Storage Fstrim: $it" },
+        doze.exceptionOrNull()?.message?.let { "GMS Doze & Deep Sleep: $it" },
+        apps.exceptionOrNull()?.message?.let { "App Control: $it" }
     )
 
     val allFailed = lod.isFailure && flush.isFailure && cleaner.isFailure &&
@@ -452,7 +465,8 @@ private suspend fun loadAllToolSummaries(): ToolsHubState = coroutineScope {
         fstrim = fstrim.getOrNull(),
         doze = doze.getOrNull(),
         apps = apps.getOrNull(),
-        error = if (allFailed) errors.firstOrNull() else null
+        error = errors.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+        isPartialError = errors.isNotEmpty() && !allFailed
     )
 }
 
@@ -539,7 +553,7 @@ internal fun formatRootManagerName(raw: String): String {
 }
 
 private fun formatAppsSummary(context: Context, status: AppsListResponse?): String {
-    if (status == null) return context.getString(R.string.tools_item_apps_desc)
+    if (status == null) return context.getString(R.string.tools_status_unknown)
     val frozenCount = status.packages.count { it.frozen }
     val debloatedCount = status.packages.count { it.debloated }
     return context.getString(
@@ -671,7 +685,8 @@ fun ToolSectionTitle(text: String) {
 fun ToolErrorCard(
     message: String,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.tools_error_title)
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
@@ -694,7 +709,7 @@ fun ToolErrorCard(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = stringResource(R.string.tools_error_title),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )

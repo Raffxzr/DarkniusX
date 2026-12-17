@@ -148,7 +148,8 @@ fun AppIconImage(
 fun PackageIconImage(
     packageName: String,
     contentDescription: String? = null,
-    size: Dp = 48.dp
+    size: Dp = 48.dp,
+    apkPath: String? = null
 ) {
     val context = LocalContext.current
     val pm = context.packageManager
@@ -160,17 +161,27 @@ fun PackageIconImage(
     var appBitmap by remember(packageName) {
         mutableStateOf(AppIconCache.get(packageName))
     }
-    var loadFailed by remember(packageName) { mutableStateOf(false) }
+    var loadFailed by remember(packageName, apkPath) { mutableStateOf(false) }
 
-    LaunchedEffect(packageName, targetSizePx) {
+    LaunchedEffect(packageName, apkPath, targetSizePx) {
         if (appBitmap == null && !loadFailed) {
             val loaded = withContext(Dispatchers.IO) {
-                try {
+                val installedIcon = runCatching {
                     val appInfo = pm.getApplicationInfo(packageName, 0)
                     AppIconCache.loadIcon(pm, appInfo, targetSizePx)
-                } catch (_: Exception) {
-                    null
-                }
+                }.getOrNull()
+                if (installedIcon != null) return@withContext installedIcon
+
+                val archivePath = apkPath?.takeIf { it.isNotBlank() } ?: return@withContext null
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val pkgInfo = pm.getPackageArchiveInfo(archivePath, 0) ?: return@runCatching null
+                    val appInfo = pkgInfo.applicationInfo ?: return@runCatching null
+                    appInfo.packageName = packageName
+                    appInfo.sourceDir = archivePath
+                    appInfo.publicSourceDir = archivePath
+                    AppIconCache.loadIcon(pm, appInfo, targetSizePx)
+                }.getOrNull()
             }
             if (loaded != null) {
                 appBitmap = loaded

@@ -663,6 +663,7 @@ fun MainScreen(fromTileType: String? = null) {
     
     LaunchedEffect(rootStatus) {
         if (rootStatus) {
+            RebootManager.refreshModuleFlag()
             val moduleVC = RootUtils.getModuleVersionCode()
             val appVC = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
@@ -1838,7 +1839,7 @@ private fun NavPill(
             modifier = modifier
                 .scale(scale * selectionScale)
                 .height((56.dp + 8.dp * stackedAmount) * sizeScale)
-                .defaultMinSize(minWidth = 44.dp * sizeScale)
+                .defaultMinSize(minWidth = 48.dp * sizeScale)
                 .clip(shape)
                 .background(bgColor)
                 .focusProperties { canFocus = false }
@@ -1886,7 +1887,7 @@ private fun NavPill(
             modifier = modifier
                 .scale(scale * selectionScale)
                 .height((if (isPinned) 56.dp else 48.dp) * sizeScale)
-                .defaultMinSize(minWidth = 44.dp * sizeScale)
+                .defaultMinSize(minWidth = 48.dp * sizeScale)
                 .clip(shape)
                 .background(bgColor)
                 .focusProperties { canFocus = false }
@@ -1966,9 +1967,9 @@ private fun Color.darken(amount: Float): Color {
 private const val NAV_BAR_DARKEN = 0.72f
 
 /** Screen margin a floating bar keeps either side, whatever its content. */
-private val NAV_FLOATING_MIN_MARGIN = 10.dp
+private val NAV_FLOATING_MIN_MARGIN = 8.dp
 /** Horizontal inner padding for the floating bar in Always label mode. */
-private val NAV_FLOATING_ALWAYS_MIN_MARGIN = 12.dp
+private val NAV_FLOATING_ALWAYS_MIN_MARGIN = 10.dp
 /** Gap between two pills. */
 private val NAV_PILL_GAP = 4.dp
 
@@ -1984,4 +1985,4 @@ private val NAV_FLOATING_OUTER_PAD = 20.dp
 private val NAV_PILL_PAD_X = 4.dp
 
 /** Horizontal padding inside an inline pill, wide enough for the open label. */
-private val NAV_PILL_PAD_INLINE_X = 10.dp
+private val NAV_PILL_PAD_INLINE_X = 8.dp

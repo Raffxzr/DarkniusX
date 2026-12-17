@@ -55,6 +55,12 @@ object RebootManager {
         _pendingReboot.value = dirtyKeys.isNotEmpty() || moduleFlag
     }
 
+    suspend fun markRebootRequired(key: String) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            markDirtyLocked(key)
+        }
+    }
+
     suspend fun refreshModuleFlag() = withContext(Dispatchers.IO) {
         val result = RootUtils.rootFileExists(FLAG_PATH)
         synchronized(lock) {

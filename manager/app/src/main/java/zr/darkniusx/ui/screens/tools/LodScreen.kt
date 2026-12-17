@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,8 +131,8 @@ fun LodScreen(navController: NavController) {
     var isLoading by remember { mutableStateOf(true) }
     var isBusy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(LodAppFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeFilter by rememberSaveable { mutableStateOf(LodAppFilter.ALL) }
 
     suspend fun loadData(initial: Boolean) {
         if (initial) isLoading = true
@@ -347,6 +348,7 @@ fun LodScreen(navController: NavController) {
                                             index = index,
                                             count = levelOptions.size
                                         ),
+                                        icon = {},
                                         label = {
                                             Text(
                                                 text = label,

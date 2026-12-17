@@ -892,6 +892,7 @@
     <string name="tools_loading">Reading tool state from DarkniusX service…</string>
     <string name="tools_retry">Retry</string>
     <string name="tools_error_title">Could not reach darkniusx-service</string>
+    <string name="tools_partial_error_title">Some tool status could not be loaded</string>
     <string name="tools_section_graphics_memory">Graphics &amp; Memory</string>
     <string name="tools_section_maintenance">Device Maintenance</string>
     <string name="tools_section_apps">App Control</string>
@@ -978,9 +979,10 @@
     <string name="flush_last_force_stopped_list">Force-stopped: %1$s</string>
     <string name="flush_yes">Yes</string>
     <string name="flush_no">No</string>
-    <string name="flush_whitelist_section">Protected Whitelist (%1$d user-added)</string>
-    <string name="flush_whitelist_note">DarkniusX, system UIDs, the foreground app, your default launcher, and the active keyboard are always protected automatically.</string>
-    <string name="flush_filter_whitelisted">Whitelisted</string>
+    <string name="flush_whitelist_section">Protected Apps (%1$d user-added)</string>
+    <string name="flush_whitelist_note">DarkniusX, system UIDs, the foreground app, your default launcher, and the active keyboard have built-in protection. Toggle any additional apps below.</string>
+    <string name="flush_filter_user_apps">User Apps</string>
+    <string name="flush_filter_protected">Protected</string>
     <string name="flush_badge_builtin">Built-in protected</string>
     <string name="flush_badge_whitelisted">Whitelisted</string>
     <string name="flush_empty_whitelist">No apps match the current search or whitelist filter.</string>

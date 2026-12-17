@@ -63,6 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -119,6 +120,7 @@ import zr.darkniusx.ui.screens.ToolSubTopAppBar
 import zr.darkniusx.ui.screens.cleanerIntervalLabel
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.util.RebootManager
 import java.util.Locale
 
 private val CLEANER_INTERVAL_PRESETS_MIN = listOf(0L, 60L, 180L, 360L, 720L, 1440L)
@@ -147,7 +149,8 @@ fun MaintenanceScreen(
     var isRunningFstrim by remember { mutableStateOf(false) }
     var isMutating by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var rebootBannerVisible by remember { mutableStateOf(false) }
+    var isPartialError by remember { mutableStateOf(false) }
+    val pendingReboot by RebootManager.pendingReboot.collectAsState()
 
     var showExcludedSheet by remember { mutableStateOf(false) }
     var excludedSearch by remember { mutableStateOf("") }
@@ -161,6 +164,7 @@ fun MaintenanceScreen(
     suspend fun loadData(initial: Boolean) {
         if (initial) isLoading = true
         errorMsg = null
+        isPartialError = false
         coroutineScope {
             val cleanerDef = async(Dispatchers.IO) { DarkniusToolsRepository.cleanerStatus() }
             val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
@@ -178,28 +182,28 @@ fun MaintenanceScreen(
             fstrimRes.onSuccess { fstrimStatus = it }
             dozeRes.onSuccess { dozeStatus = it }
 
-            val firstErr = listOfNotNull(
-                cleanerRes.exceptionOrNull()?.message,
-                fstrimRes.exceptionOrNull()?.message,
-                dozeRes.exceptionOrNull()?.message
-            ).firstOrNull()
-            if (cleanerRes.isFailure && fstrimRes.isFailure && dozeRes.isFailure) {
-                errorMsg = firstErr ?: context.getString(R.string.tools_status_unknown)
-            } else if (firstErr != null && initial) {
-                errorMsg = firstErr
+            val taggedErrors = listOfNotNull(
+                cleanerRes.exceptionOrNull()?.message?.let { "Cache Cleaner: $it" },
+                fstrimRes.exceptionOrNull()?.message?.let { "Storage Fstrim: $it" },
+                dozeRes.exceptionOrNull()?.message?.let { "GMS Doze & Deep Sleep: $it" }
+            )
+            if (taggedErrors.isNotEmpty()) {
+                errorMsg = taggedErrors.joinToString("\n")
+                isPartialError = !(cleanerRes.isFailure && fstrimRes.isFailure && dozeRes.isFailure)
             }
         }
         isLoading = false
     }
 
     LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
         loadData(initial = true)
     }
 
     LaunchedEffect(isLoading, initialSection) {
         if (!isLoading && !scrolledToInitial && initialSection != null) {
             scrolledToInitial = true
-            val headerOffset = (if (errorMsg != null) 1 else 0) + (if (rebootBannerVisible) 1 else 0)
+            val headerOffset = (if (errorMsg != null) 1 else 0) + (if (pendingReboot) 1 else 0)
             val sectionOffset = when (initialSection.lowercase(Locale.US)) {
                 "cleaner" -> 0
                 "fstrim" -> if (cleanerStatus != null) 1 else 0
@@ -284,14 +288,18 @@ fun MaintenanceScreen(
             errorMsg?.let { err ->
                 item {
                     ToolErrorCard(
+                        title = stringResource(
+                            if (isPartialError) R.string.tools_partial_error_title
+                            else R.string.tools_error_title
+                        ),
                         message = err,
-                        onRetry = { scope.launch { loadData(initial = true) } }
+                        onRetry = { scope.launch { loadData(initial = false) } }
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 
-            if (rebootBannerVisible) {
+            if (pendingReboot) {
                 item {
                     ToolRebootBanner(
                         onRebootClick = {
@@ -619,7 +627,7 @@ fun MaintenanceScreen(
                                             DarkniusToolsRepository.dozeSetGms(checked).fold(
                                                 onSuccess = {
                                                     dozeStatus = it
-                                                    rebootBannerVisible = true
+                                                    RebootManager.markRebootRequired("tools_doze_overlay")
                                                 },
                                                 onFailure = { err ->
                                                     snackbarHostState.showSnackbar(
@@ -724,7 +732,7 @@ fun MaintenanceScreen(
                                         DarkniusToolsRepository.dozeReplayOverlay().fold(
                                             onSuccess = { updated ->
                                                 dozeStatus = updated
-                                                rebootBannerVisible = true
+                                                RebootManager.markRebootRequired("tools_doze_overlay")
                                                 snackbarHostState.showSnackbar(
                                                     context.getString(
                                                         R.string.doze_replayed_snackbar,
