@@ -1060,6 +1060,7 @@
     <string name="apps_action_restore">Restore</string>
     <string name="apps_protected_hint">Core package is locked to prevent bootloops.</string>
     <string name="apps_debloated_hint">Debloated via systemless %1$s mask.</string>
+    <string name="apps_uninstalled_hint">Removed for this user without a systemless mask.</string>
     <string name="apps_debloat_confirm_title">Debloat %1$s?</string>
     <string name="apps_debloat_confirm_body_system">Package %1$s (User %2$d) will be uninstalled for this user and systemlessly masked with %3$s inside the DarkniusX module. You can restore it later, and removing or applying the system mask takes full effect after a reboot.</string>
     <string name="apps_debloat_confirm_body_user">Package %1$s (User %2$d) will be uninstalled for this user. Because it is a user app, re-installing it later requires its APK or backup.</string>
@@ -1069,4 +1070,5 @@
     <string name="apps_unfrozen_snackbar">%1$s unfrozen</string>
     <string name="apps_debloated_snackbar">%1$s debloated</string>
     <string name="apps_restored_snackbar">%1$s restored</string>
+    <string name="apps_orphan_removed_snackbar">App APK is no longer on device. Removed from list.</string>
 </resources>

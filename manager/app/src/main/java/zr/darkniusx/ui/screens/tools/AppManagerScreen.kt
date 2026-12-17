@@ -367,9 +367,12 @@ fun AppManagerScreen(navController: NavController) {
                         RebootManager.markRebootRequired("tools_apps_mask")
                     }
                     loadAppsForUser(selectedUserId, refreshLabels = false)
-                    snackbarHostState.showSnackbar(
+                    val message = if (!res.restored && res.removedOrphanEntry) {
+                        context.getString(R.string.apps_orphan_removed_snackbar)
+                    } else {
                         context.getString(R.string.apps_restored_snackbar, row.label)
-                    )
+                    }
+                    snackbarHostState.showSnackbar(message)
                 },
                 onFailure = { err ->
                     snackbarHostState.showSnackbar(
@@ -668,7 +671,11 @@ fun AppManagerScreen(navController: NavController) {
                                 } else {
                                     if (row.entry.debloated) {
                                         Text(
-                                            text = stringResource(R.string.apps_debloated_hint, rootManagerLabel),
+                                            text = if (row.entry.masked) {
+                                                stringResource(R.string.apps_debloated_hint, rootManagerLabel)
+                                            } else {
+                                                stringResource(R.string.apps_uninstalled_hint)
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colorScheme.onSurfaceVariant
                                         )

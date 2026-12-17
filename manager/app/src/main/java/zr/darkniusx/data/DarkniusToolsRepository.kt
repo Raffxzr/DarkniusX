@@ -162,6 +162,7 @@ data class AppPackageEntry(
     @SerialName("is_system") val isSystem: Boolean = false,
     val frozen: Boolean = false,
     val debloated: Boolean = false,
+    val masked: Boolean = false,
     @SerialName("apk_path") val apkPath: String? = null
 )
 
@@ -195,7 +196,8 @@ data class RestoreResponse(
     @SerialName("user_id") val userId: Int = 0,
     val restored: Boolean = false,
     @SerialName("mask_removed") val maskRemoved: Boolean = false,
-    @SerialName("reboot_required") val rebootRequired: Boolean = false
+    @SerialName("reboot_required") val rebootRequired: Boolean = false,
+    @SerialName("removed_orphan_entry") val removedOrphanEntry: Boolean = false
 )
 
 data class InstalledAppMeta(

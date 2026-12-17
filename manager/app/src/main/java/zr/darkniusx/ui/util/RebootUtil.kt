@@ -1,6 +1,5 @@
 package zr.darkniusx.ui.util
 
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +14,8 @@ object RebootManager {
     val pendingReboot: StateFlow<Boolean> = _pendingReboot.asStateFlow()
 
     private const val FLAG_PATH = "/data/adb/modules/DarkniusX/reboot"
-    private var moduleFlag = false
+    private val persistentKeys = mutableSetOf<String>()
+    private var persistentModuleFlag = false
 
     fun captureBaselineOnce(key: String, value: Boolean) = synchronized(lock) {
         baselineValues.putIfAbsent(key, value)
@@ -44,7 +44,7 @@ object RebootManager {
     }
 
     private fun persistFlagLocked() {
-        if (dirtyKeys.isNotEmpty()) {
+        if (dirtyKeys.isNotEmpty() || persistentModuleFlag) {
             RootUtils.touchRootFile(FLAG_PATH)
         } else {
             RootUtils.deleteRootFile(FLAG_PATH)
@@ -52,26 +52,37 @@ object RebootManager {
     }
 
     private fun recomputeLocked() {
-        _pendingReboot.value = dirtyKeys.isNotEmpty() || moduleFlag
+        _pendingReboot.value = dirtyKeys.isNotEmpty() || persistentModuleFlag
     }
 
     suspend fun markRebootRequired(key: String) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            markDirtyLocked(key)
+            persistentKeys.add(key)
+            persistentModuleFlag = true
+            persistFlagLocked()
+            recomputeLocked()
         }
     }
 
     suspend fun refreshModuleFlag() = withContext(Dispatchers.IO) {
         val result = RootUtils.rootFileExists(FLAG_PATH)
         synchronized(lock) {
-            moduleFlag = result
+            if (!result) {
+                persistentModuleFlag = false
+                persistentKeys.clear()
+            } else if (dirtyKeys.isEmpty()) {
+                // Only promote an existing disk flag when no reversible tweak toggle wrote it.
+                persistentModuleFlag = true
+            }
             recomputeLocked()
         }
     }
 
     fun resetAll() = synchronized(lock) {
         dirtyKeys.clear()
+        persistentKeys.clear()
         baselineValues.clear()
+        persistentModuleFlag = false
         RootUtils.deleteRootFile(FLAG_PATH)
         recomputeLocked()
     }

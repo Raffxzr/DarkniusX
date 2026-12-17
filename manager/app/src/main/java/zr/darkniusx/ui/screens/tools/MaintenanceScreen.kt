@@ -622,12 +622,15 @@ fun MaintenanceScreen(
                                     enabled = !anyBusy,
                                     onCheckedChange = { checked ->
                                         if (anyBusy) return@ExpressiveSwitchItem
+                                        val hadOverlays = (dozeStatus?.patchedCount ?: 0) > 0
                                         scope.launch {
                                             isMutating = true
                                             DarkniusToolsRepository.dozeSetGms(checked).fold(
-                                                onSuccess = {
-                                                    dozeStatus = it
-                                                    RebootManager.markRebootRequired("tools_doze_overlay")
+                                                onSuccess = { updated ->
+                                                    dozeStatus = updated
+                                                    if (hadOverlays || updated.patchedCount > 0) {
+                                                        RebootManager.markRebootRequired("tools_doze_overlay")
+                                                    }
                                                 },
                                                 onFailure = { err ->
                                                     snackbarHostState.showSnackbar(
@@ -732,7 +735,9 @@ fun MaintenanceScreen(
                                         DarkniusToolsRepository.dozeReplayOverlay().fold(
                                             onSuccess = { updated ->
                                                 dozeStatus = updated
-                                                RebootManager.markRebootRequired("tools_doze_overlay")
+                                                if (updated.patchedCount > 0) {
+                                                    RebootManager.markRebootRequired("tools_doze_overlay")
+                                                }
                                                 snackbarHostState.showSnackbar(
                                                     context.getString(
                                                         R.string.doze_replayed_snackbar,

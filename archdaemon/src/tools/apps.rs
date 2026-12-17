@@ -97,6 +97,7 @@ pub struct AppPackageInfo {
     pub is_system: bool,
     pub frozen: bool,
     pub debloated: bool,
+    pub masked: bool,
     pub apk_path: Option<String>,
 }
 
@@ -136,6 +137,7 @@ pub struct RestoreResponse {
     pub restored: bool,
     pub mask_removed: bool,
     pub reboot_required: bool,
+    pub removed_orphan_entry: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -153,6 +155,8 @@ trait AppsPlatform {
     fn list_system_packages_raw(&self, uid: u32) -> Result<String, String>;
     fn dumpsys_packages_raw(&self) -> Option<String>;
     fn resolve_pm_path(&self, uid: u32, pkg: &str) -> Result<String, String>;
+    fn resolve_hidden_system_code_path(&self, pkg: &str) -> Option<PathBuf>;
+    fn package_has_any_apk(&self, uid: u32, pkg: &str) -> bool;
     fn suspend_package(&mut self, uid: u32, pkg: &str) -> Result<(), String>;
     fn unsuspend_package(&mut self, uid: u32, pkg: &str) -> Result<(), String>;
     fn uninstall_for_user(&mut self, uid: u32, pkg: &str) -> Result<(), String>;
@@ -188,6 +192,44 @@ impl AppsPlatform for LiveAppsPlatform {
     fn resolve_pm_path(&self, uid: u32, pkg: &str) -> Result<String, String> {
         let uid_str = uid.to_string();
         run_stdout("pm", &["path", "--user", &uid_str, pkg])
+    }
+
+    fn resolve_hidden_system_code_path(&self, pkg: &str) -> Option<PathBuf> {
+        let raw = run_stdout("dumpsys", &["package", pkg]).ok()?;
+        parse_hidden_system_code_path(&raw, pkg)
+    }
+
+    fn package_has_any_apk(&self, uid: u32, pkg: &str) -> bool {
+        if self
+            .resolve_pm_path(uid, pkg)
+            .ok()
+            .and_then(|raw| parse_pm_path_first_apk(&raw))
+            .is_some()
+        {
+            return true;
+        }
+        if run_stdout("pm", &["path", pkg])
+            .ok()
+            .and_then(|raw| parse_pm_path_first_apk(&raw))
+            .is_some()
+        {
+            return true;
+        }
+        if let Ok(users_raw) = self.list_users_raw() {
+            for user in parse_pm_list_users(&users_raw) {
+                if user.id != uid
+                    && user.id != 0
+                    && self
+                        .resolve_pm_path(user.id, pkg)
+                        .ok()
+                        .and_then(|raw| parse_pm_path_first_apk(&raw))
+                        .is_some()
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn suspend_package(&mut self, uid: u32, pkg: &str) -> Result<(), String> {
@@ -499,6 +541,100 @@ fn parse_pm_path_first_apk(raw: &str) -> Option<(String, String)> {
     None
 }
 
+fn normalize_maskable_system_apk_dir(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if compute_mask_action(RootManager::KernelSu, Path::new(DEFAULT_MODULE_ROOT), path).is_some() {
+        return Some(path.to_path_buf());
+    }
+    if trimmed.ends_with(".apk")
+        && let Some(parent) = path.parent()
+        && compute_mask_action(RootManager::KernelSu, Path::new(DEFAULT_MODULE_ROOT), parent)
+            .is_some()
+    {
+        return Some(parent.to_path_buf());
+    }
+    None
+}
+
+/// Extract the original system APK directory for a Play-updated system app from
+/// the `Hidden system packages:` section of `dumpsys package <pkg>`.
+pub fn parse_hidden_system_code_path(dumpsys_output: &str, pkg: &str) -> Option<PathBuf> {
+    if !is_valid_package_name(pkg) {
+        return None;
+    }
+
+    let mut in_hidden_section = false;
+    let mut in_target_pkg = false;
+    let mut code_path_candidate: Option<PathBuf> = None;
+    let mut resource_path_candidate: Option<PathBuf> = None;
+
+    for line in dumpsys_output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "Hidden system packages:" {
+            in_hidden_section = true;
+            in_target_pkg = false;
+            continue;
+        }
+        if !line.starts_with(char::is_whitespace) {
+            in_hidden_section = false;
+            in_target_pkg = false;
+            continue;
+        }
+        if !in_hidden_section {
+            continue;
+        }
+
+        if let Some(after_prefix) = trimmed.strip_prefix("Package [") {
+            if in_target_pkg && (code_path_candidate.is_some() || resource_path_candidate.is_some()) {
+                break;
+            }
+            let block_pkg = after_prefix.find(']').map(|end| after_prefix[..end].trim());
+            in_target_pkg = block_pkg == Some(pkg);
+            continue;
+        }
+
+        if !in_target_pkg {
+            continue;
+        }
+
+        if let Some(raw_path) = trimmed.strip_prefix("codePath=") {
+            if code_path_candidate.is_none() {
+                code_path_candidate = normalize_maskable_system_apk_dir(raw_path);
+            }
+        } else if let Some(raw_path) = trimmed.strip_prefix("resourcePath=")
+            && resource_path_candidate.is_none()
+        {
+            resource_path_candidate = normalize_maskable_system_apk_dir(raw_path);
+        }
+    }
+
+    code_path_candidate.or(resource_path_candidate)
+}
+
+fn find_apk_in_dir(dir: &Path) -> Option<String> {
+    let entries = fs::read_dir(dir).ok()?;
+    let mut apks: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("apk"))
+        })
+        .collect();
+    apks.sort();
+    apks.into_iter()
+        .next()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 fn is_system_apk_path(path: &str) -> bool {
     const SYSTEM_PREFIXES: [&str; 6] = [
         "/system/",
@@ -688,6 +824,7 @@ fn handle_list(uid_raw: &str, config_path: &Path, platform: &dyn AppsPlatform) -
                 is_system,
                 frozen,
                 debloated: false,
+                masked: false,
                 apk_path: Some(apk_path),
             },
         );
@@ -700,6 +837,10 @@ fn handle_list(uid_raw: &str, config_path: &Path, platform: &dyn AppsPlatform) -
         }
         if let Some(existing) = packages.get_mut(&entry.package) {
             existing.debloated = true;
+            existing.masked = entry.masked;
+            if entry.masked {
+                existing.is_system = true;
+            }
             if existing.apk_path.is_none() {
                 existing.apk_path = entry.apk_path.or_else(|| {
                     (!entry.apk_dir.is_empty()).then_some(entry.apk_dir.clone())
@@ -717,6 +858,7 @@ fn handle_list(uid_raw: &str, config_path: &Path, platform: &dyn AppsPlatform) -
                     is_system,
                     frozen: false,
                     debloated: true,
+                    masked: entry.masked,
                     apk_path,
                 },
             );
@@ -785,7 +927,7 @@ fn handle_debloat(
     let mut cfg = load_debloat_config(config_path);
     let root_mgr = platform.detect_root_manager();
 
-    let (apk_path, apk_dir) = match platform
+    let (mut apk_path, mut apk_dir) = match platform
         .resolve_pm_path(uid, pkg)
         .ok()
         .and_then(|raw| parse_pm_path_first_apk(&raw))
@@ -803,6 +945,18 @@ fn handle_debloat(
             }
         }
     };
+
+    // Play-updated system apps resolve pm path under /data/app; fall back to
+    // the underlying hidden system partition directory so masking still applies.
+    if compute_mask_action(root_mgr, module_root, Path::new(&apk_dir)).is_none()
+        && let Some(hidden_dir) = platform.resolve_hidden_system_code_path(pkg)
+        && compute_mask_action(root_mgr, module_root, &hidden_dir).is_some()
+    {
+        apk_dir = hidden_dir.to_string_lossy().into_owned();
+        if let Some(system_apk) = find_apk_in_dir(&hidden_dir) {
+            apk_path = Some(system_apk);
+        }
+    }
 
     let had_existing_mask = cfg
         .entries
@@ -871,7 +1025,9 @@ fn handle_restore(
         .cloned();
 
     let mut mask_removed = false;
-    if let Some(entry) = &existing {
+    if let Some(entry) = &existing
+        && entry.masked
+    {
         let still_shared = cfg.entries.iter().any(|other| {
             (other.user_id, other.package.as_str()) != (uid, pkg)
                 && other.masked
@@ -887,9 +1043,16 @@ fn handle_restore(
 
     let install_res = platform.install_existing_for_user(uid, pkg);
     let restored = install_res.is_ok();
+    let mut removed_orphan_entry = false;
 
     if !restored && !mask_removed {
-        if let Err(err) = install_res {
+        // Single-user uninstall removes /data/app entirely; clear the stale entry
+        // once no APK remains anywhere on the device.
+        let is_unmasked_orphan = existing.as_ref().is_some_and(|entry| !entry.masked)
+            && !platform.package_has_any_apk(uid, pkg);
+        if is_unmasked_orphan {
+            removed_orphan_entry = true;
+        } else if let Err(err) = install_res {
             return ToolResponse::err(err);
         }
     }
@@ -908,7 +1071,8 @@ fn handle_restore(
         user_id: uid,
         restored,
         mask_removed,
-        reboot_required: mask_removed || !restored,
+        reboot_required: mask_removed || (!restored && !removed_orphan_entry),
+        removed_orphan_entry,
     })
 }
 
@@ -1056,6 +1220,7 @@ mod tests {
         packages_s: HashMap<u32, String>,
         dumpsys_raw: Option<String>,
         pm_paths: HashMap<(u32, String), String>,
+        package_dumpsys: HashMap<String, String>,
         calls: Vec<String>,
         whiteouts_created: Vec<PathBuf>,
         fail_uninstall: bool,
@@ -1071,6 +1236,7 @@ mod tests {
                 packages_s: HashMap::new(),
                 dumpsys_raw: None,
                 pm_paths: HashMap::new(),
+                package_dumpsys: HashMap::new(),
                 calls: Vec::new(),
                 whiteouts_created: Vec::new(),
                 fail_uninstall: false,
@@ -1105,6 +1271,26 @@ mod tests {
                 .get(&(uid, pkg.to_string()))
                 .cloned()
                 .ok_or_else(|| format!("package {pkg} not found for user {uid}"))
+        }
+
+        fn resolve_hidden_system_code_path(&self, pkg: &str) -> Option<PathBuf> {
+            self.package_dumpsys
+                .get(pkg)
+                .and_then(|raw| parse_hidden_system_code_path(raw, pkg))
+        }
+
+        fn package_has_any_apk(&self, uid: u32, pkg: &str) -> bool {
+            if self
+                .resolve_pm_path(uid, pkg)
+                .ok()
+                .and_then(|raw| parse_pm_path_first_apk(&raw))
+                .is_some()
+            {
+                return true;
+            }
+            self.pm_paths
+                .iter()
+                .any(|((_, p), raw)| p == pkg && parse_pm_path_first_apk(raw).is_some())
         }
 
         fn suspend_package(&mut self, uid: u32, pkg: &str) -> Result<(), String> {
@@ -1431,12 +1617,15 @@ mod tests {
         assert_eq!(pkgs.len(), 3);
         assert_eq!(pkgs[0]["package"], "com.bloat.app");
         assert_eq!(pkgs[0]["debloated"], true);
+        assert_eq!(pkgs[0]["masked"], true);
         assert_eq!(pkgs[0]["is_system"], true);
         assert_eq!(pkgs[1]["package"], "com.sys.keep");
         assert_eq!(pkgs[1]["is_system"], true);
+        assert_eq!(pkgs[1]["masked"], false);
         assert_eq!(pkgs[1]["frozen"], false);
         assert_eq!(pkgs[2]["package"], "com.user.app");
         assert_eq!(pkgs[2]["is_system"], false);
+        assert_eq!(pkgs[2]["masked"], false);
         assert_eq!(pkgs[2]["frozen"], true);
 
         let _ = fs::remove_dir_all(&dir);
@@ -1665,6 +1854,191 @@ mod tests {
         assert_eq!(saved.entries[0].user_id, 0);
         assert_eq!(saved.entries[0].package, "com.bloat.app");
         assert!(saved.entries[0].masked);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_hidden_system_code_path_and_ignores_active_data_app() {
+        let dumpsys = "\
+Packages:
+  Package [com.bloat.app] (abcdef1):
+    codePath=/data/app/~~abc==/com.bloat.app-xyz==
+    resourcePath=/data/app/~~abc==/com.bloat.app-xyz==
+
+Hidden system packages:
+  Package [com.other.app] (1111111):
+    codePath=/system/app/OtherApp
+  Package [com.bloat.app] (2222222):
+    codePath=/product/priv-app/BloatApp
+    resourcePath=/product/priv-app/BloatApp
+
+Shared users:
+  SharedUser [android.uid.system] (3333333):
+    codePath=/system/framework
+";
+        assert_eq!(
+            parse_hidden_system_code_path(dumpsys, "com.bloat.app"),
+            Some(PathBuf::from("/product/priv-app/BloatApp"))
+        );
+
+        let resource_fallback = "\
+Hidden system packages:
+  Package [com.bloat.app] (2222222):
+    codePath=/data/app/~~stale==/com.bloat.app-xyz==
+    resourcePath=/system/system_ext/app/ExtPreload/ExtPreload.apk
+";
+        assert_eq!(
+            parse_hidden_system_code_path(resource_fallback, "com.bloat.app"),
+            Some(PathBuf::from("/system/system_ext/app/ExtPreload"))
+        );
+
+        let only_active = "\
+Packages:
+  Package [com.user.app] (abcdef1):
+    codePath=/data/app/~~abc==/com.user.app-xyz==
+";
+        assert_eq!(
+            parse_hidden_system_code_path(only_active, "com.user.app"),
+            None
+        );
+
+        let traversal = "\
+Hidden system packages:
+  Package [com.evil.app] (4444444):
+    codePath=/product/priv-app/../bin/evil
+";
+        assert_eq!(
+            parse_hidden_system_code_path(traversal, "com.evil.app"),
+            None
+        );
+    }
+
+    #[test]
+    fn debloat_play_updated_system_app_masks_hidden_system_dir_and_lists_masked() {
+        let dir = temp_test_dir("play_updated_system");
+        let cfg_path = dir.join("debloat.json");
+        let mod_root = dir.join("mod");
+        let mut platform = MockAppsPlatform::new(RootManager::KernelSu);
+        platform.pm_paths.insert(
+            (0, "com.bloat.app".to_string()),
+            "package:/data/app/~~abc==/com.bloat.app-xyz==/base.apk\n".to_string(),
+        );
+        platform.package_dumpsys.insert(
+            "com.bloat.app".to_string(),
+            "\
+Packages:
+  Package [com.bloat.app] (abcdef1):
+    codePath=/data/app/~~abc==/com.bloat.app-xyz==
+
+Hidden system packages:
+  Package [com.bloat.app] (1234567):
+    codePath=/product/priv-app/BloatApp
+    resourcePath=/product/priv-app/BloatApp
+"
+            .to_string(),
+        );
+
+        let deb = handle_cli_with(
+            &["debloat".into(), "0".into(), "com.bloat.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(deb.ok);
+        assert_eq!(deb.data["masked"], true);
+        assert_eq!(deb.data["reboot_required"], true);
+        assert_eq!(deb.data["apk_dir"], "/product/priv-app/BloatApp");
+        assert_eq!(
+            platform.whiteouts_created,
+            vec![mod_root.join("system/product/priv-app/BloatApp")]
+        );
+
+        let list_resp = handle_cli_with(
+            &["list".into(), "0".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(list_resp.ok);
+        let pkgs = list_resp.data["packages"].as_array().unwrap();
+        assert_eq!(pkgs.len(), 1);
+        assert_eq!(pkgs[0]["package"], "com.bloat.app");
+        assert_eq!(pkgs[0]["is_system"], true);
+        assert_eq!(pkgs[0]["debloated"], true);
+        assert_eq!(pkgs[0]["masked"], true);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_unmasked_user_app_removes_orphan_when_apk_gone_but_errors_when_apk_exists() {
+        let dir = temp_test_dir("orphan_user_restore");
+        let cfg_path = dir.join("debloat.json");
+        let mod_root = dir.join("mod");
+        let mut platform = MockAppsPlatform::new(RootManager::KernelSu);
+        platform.pm_paths.insert(
+            (0, "com.user.app".to_string()),
+            "package:/data/app/~~abc==/com.user.app-xyz==/base.apk\n".to_string(),
+        );
+
+        let deb = handle_cli_with(
+            &["debloat".into(), "0".into(), "com.user.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(deb.ok);
+        assert_eq!(deb.data["masked"], false);
+        assert_eq!(deb.data["reboot_required"], false);
+
+        let list_resp = handle_cli_with(
+            &["list".into(), "0".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(list_resp.ok);
+        let pkgs = list_resp.data["packages"].as_array().unwrap();
+        assert_eq!(pkgs.len(), 1);
+        assert_eq!(pkgs[0]["package"], "com.user.app");
+        assert_eq!(pkgs[0]["is_system"], false);
+        assert_eq!(pkgs[0]["debloated"], true);
+        assert_eq!(pkgs[0]["masked"], false);
+
+        // When an APK still exists (e.g. another user holds it) and install-existing fails,
+        // surface the error and retain the entry.
+        platform.pm_paths.remove(&(0, "com.user.app".to_string()));
+        platform.pm_paths.insert(
+            (10, "com.user.app".to_string()),
+            "package:/data/app/~~abc==/com.user.app-xyz==/base.apk\n".to_string(),
+        );
+        platform.fail_install_existing = true;
+
+        let err_restore = handle_cli_with(
+            &["restore".into(), "0".into(), "com.user.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(!err_restore.ok);
+        assert_eq!(load_debloat_config(&cfg_path).entries.len(), 1);
+
+        // Once the APK is completely gone from the device, restore clears the orphaned entry.
+        platform.pm_paths.remove(&(10, "com.user.app".to_string()));
+
+        let orphan_restore = handle_cli_with(
+            &["restore".into(), "0".into(), "com.user.app".into()],
+            &cfg_path,
+            &mod_root,
+            &mut platform,
+        );
+        assert!(orphan_restore.ok);
+        assert_eq!(orphan_restore.data["restored"], false);
+        assert_eq!(orphan_restore.data["mask_removed"], false);
+        assert_eq!(orphan_restore.data["reboot_required"], false);
+        assert_eq!(orphan_restore.data["removed_orphan_entry"], true);
+        assert!(load_debloat_config(&cfg_path).entries.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }
