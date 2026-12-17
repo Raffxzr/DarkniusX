@@ -1,0 +1,479 @@
+/*
+ * Copyright (C) 2026 Raffxzr
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package zr.darkniusx.data
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.serializer
+import zr.darkniusx.ui.util.RootUtils
+import java.util.Locale
+
+class ToolCommandException(message: String) : Exception(message)
+
+@Serializable
+data class ToolEnvelope(
+    val ok: Boolean = false,
+    val data: JsonElement? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class LodStatus(
+    val level: Int = 0,
+    val scope: String = "selected",
+    val packages: List<String> = emptyList(),
+    @SerialName("active_flag") val activeFlag: String? = null,
+    @SerialName("effective_active") val effectiveActive: Boolean = false
+)
+
+@Serializable
+data class FlushResult(
+    val mode: String = "safe",
+    @SerialName("before_available_kb") val beforeAvailableKb: Long = 0L,
+    @SerialName("after_available_kb") val afterAvailableKb: Long = 0L,
+    @SerialName("reclaimed_kb") val reclaimedKb: Long = 0L,
+    @SerialName("before_available_mb") val beforeAvailableMb: Long = 0L,
+    @SerialName("after_available_mb") val afterAvailableMb: Long = 0L,
+    @SerialName("reclaimed_mb") val reclaimedMb: Long = 0L,
+    @SerialName("mem_total_mb") val memTotalMb: Long = 0L,
+    @SerialName("killed_processes") val killedProcesses: Int = 0,
+    @SerialName("force_stopped_packages") val forceStoppedPackages: List<String> = emptyList(),
+    @SerialName("skipped_protected") val skippedProtected: Int = 0,
+    @SerialName("drop_caches_ok") val dropCachesOk: Boolean = false,
+    @SerialName("compact_memory_ok") val compactMemoryOk: Boolean = false,
+    @SerialName("notification_posted") val notificationPosted: Boolean = false,
+    val timestamp: String = ""
+)
+
+@Serializable
+data class FlushStatus(
+    @SerialName("mem_total_kb") val memTotalKb: Long = 0L,
+    @SerialName("mem_available_kb") val memAvailableKb: Long = 0L,
+    @SerialName("mem_used_kb") val memUsedKb: Long = 0L,
+    @SerialName("mem_total_mb") val memTotalMb: Long = 0L,
+    @SerialName("mem_available_mb") val memAvailableMb: Long = 0L,
+    @SerialName("mem_used_mb") val memUsedMb: Long = 0L,
+    @SerialName("whitelist_count") val whitelistCount: Int = 0,
+    val whitelist: List<String> = emptyList(),
+    @SerialName("last_flush") val lastFlush: FlushResult? = null
+)
+
+@Serializable
+data class FlushWhitelistListResponse(
+    val packages: List<String> = emptyList(),
+    val count: Int = 0
+)
+
+@Serializable
+data class FlushWhitelistToggleResponse(
+    @SerialName("package") val packageName: String = "",
+    val whitelisted: Boolean = false,
+    val packages: List<String> = emptyList(),
+    val count: Int = 0
+)
+
+@Serializable
+data class CleanerLastRun(
+    val timestamp: String = "",
+    @SerialName("files_removed") val filesRemoved: Long = 0L,
+    @SerialName("bytes_reclaimed") val bytesReclaimed: Long = 0L,
+    val trigger: String = "manual"
+)
+
+@Serializable
+data class CleanerStatus(
+    @SerialName("interval_minutes") val intervalMinutes: Long = 0L,
+    val enabled: Boolean = false,
+    @SerialName("excluded_packages") val excludedPackages: List<String> = emptyList(),
+    @SerialName("last_run") val lastRun: CleanerLastRun? = null
+)
+
+@Serializable
+data class FstrimPartitionResult(
+    val path: String = "",
+    val status: String = "",
+    @SerialName("trimmed_bytes") val trimmedBytes: Long = 0L,
+    val method: String = "none"
+)
+
+@Serializable
+data class FstrimLastRun(
+    val timestamp: String = "",
+    val ok: Boolean = false,
+    @SerialName("trimmed_bytes") val trimmedBytes: Long = 0L,
+    val partitions: List<FstrimPartitionResult> = emptyList()
+)
+
+@Serializable
+data class FstrimStatus(
+    @SerialName("target_partitions") val targetPartitions: List<String> = emptyList(),
+    @SerialName("writable_mounts") val writableMounts: List<String> = emptyList(),
+    @SerialName("last_run") val lastRun: FstrimLastRun? = null
+)
+
+@Serializable
+data class DozeStatus(
+    @SerialName("gms_doze_enabled") val gmsDozeEnabled: Boolean = false,
+    @SerialName("deep_sleep_enabled") val deepSleepEnabled: Boolean = false,
+    @SerialName("screen_off_delay_secs") val screenOffDelaySecs: Long = 60L,
+    @SerialName("patched_overlays") val patchedOverlays: List<String> = emptyList(),
+    @SerialName("patched_count") val patchedCount: Int = 0,
+    @SerialName("runtime_gms_restricted") val runtimeGmsRestricted: Boolean? = null
+)
+
+@Serializable
+data class AndroidUserInfo(
+    val id: Int = 0,
+    val name: String = "",
+    val running: Boolean = false
+)
+
+@Serializable
+data class UsersListResponse(
+    val users: List<AndroidUserInfo> = emptyList()
+)
+
+@Serializable
+data class AppPackageEntry(
+    @SerialName("package") val packageName: String = "",
+    @SerialName("is_system") val isSystem: Boolean = false,
+    val frozen: Boolean = false,
+    val debloated: Boolean = false,
+    @SerialName("apk_path") val apkPath: String? = null
+)
+
+@Serializable
+data class AppsListResponse(
+    @SerialName("user_id") val userId: Int = 0,
+    @SerialName("root_manager") val rootManager: String = "kernelsu",
+    val packages: List<AppPackageEntry> = emptyList()
+)
+
+@Serializable
+data class FreezeResponse(
+    @SerialName("package") val packageName: String = "",
+    @SerialName("user_id") val userId: Int = 0,
+    val frozen: Boolean = false
+)
+
+@Serializable
+data class DebloatResponse(
+    @SerialName("package") val packageName: String = "",
+    @SerialName("user_id") val userId: Int = 0,
+    @SerialName("root_manager") val rootManager: String = "kernelsu",
+    val masked: Boolean = false,
+    @SerialName("reboot_required") val rebootRequired: Boolean = false,
+    @SerialName("apk_dir") val apkDir: String = ""
+)
+
+@Serializable
+data class RestoreResponse(
+    @SerialName("package") val packageName: String = "",
+    @SerialName("user_id") val userId: Int = 0,
+    val restored: Boolean = false,
+    @SerialName("mask_removed") val maskRemoved: Boolean = false,
+    @SerialName("reboot_required") val rebootRequired: Boolean = false
+)
+
+data class InstalledAppMeta(
+    val packageName: String,
+    val label: String,
+    val isSystem: Boolean,
+    val isGame: Boolean,
+    val uid: Int
+)
+
+object DarkniusToolsRepository {
+    const val MANAGER_PACKAGE = "zr.darkniusx"
+    private const val DAEMON_BIN = "/data/adb/modules/DarkniusX/system/bin/darkniusx-service"
+    private const val ANDROID_USER_STRIDE = 100_000
+    private const val FIRST_APP_UID = 10_000
+    private const val MAX_PACKAGE_LEN = 255
+
+    val CRITICAL_SYSTEM_PACKAGES: Set<String> = setOf(
+        "zr.darkniusx",
+        "android",
+        "com.android.systemui",
+        "com.android.providers.settings"
+    )
+
+    private val dottedPackageRegex = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
+    private val lodPackageRegex = Regex("^[A-Za-z0-9_.]+$")
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+        encodeDefaults = true
+    }
+
+    fun isBuiltInFlushProtected(app: InstalledAppMeta): Boolean {
+        if (app.packageName == MANAGER_PACKAGE) return true
+        return (app.uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
+    }
+
+    fun isValidDottedPackage(pkg: String): Boolean {
+        val trimmed = pkg.trim()
+        return trimmed.isNotEmpty() &&
+            trimmed.length <= MAX_PACKAGE_LEN &&
+            dottedPackageRegex.matches(trimmed)
+    }
+
+    fun isValidLodPackage(pkg: String): Boolean {
+        val trimmed = pkg.trim()
+        return trimmed.isNotEmpty() &&
+            trimmed.length <= MAX_PACKAGE_LEN &&
+            lodPackageRegex.matches(trimmed)
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var index = 0
+        while (value >= 1024.0 && index < units.lastIndex) {
+            value /= 1024.0
+            index++
+        }
+        return if (index == 0) {
+            String.format(Locale.US, "%d %s", bytes, units[0])
+        } else {
+            String.format(Locale.US, "%.1f %s", value, units[index])
+        }
+    }
+
+    private fun escapeShellArg(value: String): String {
+        return "'" + value.replace("'", "'\\''") + "'"
+    }
+
+    private fun buildCommand(args: List<String>): String {
+        val quotedArgs = args.joinToString(" ") { escapeShellArg(it) }
+        val bin = escapeShellArg(DAEMON_BIN)
+        return "if [ -x $bin ]; then $bin tool $quotedArgs; " +
+            "elif command -v darkniusx-service >/dev/null 2>&1; then darkniusx-service tool $quotedArgs; " +
+            "else echo '{\"ok\":false,\"data\":null,\"error\":\"DarkniusX daemon binary was not found. Reinstall or enable the DarkniusX module.\"}'; exit 127; fi"
+    }
+
+    private suspend fun <T> executeWithSerializer(
+        args: List<String>,
+        deserializer: DeserializationStrategy<T>
+    ): Result<T> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!RootUtils.requestRootAccess()) {
+                throw ToolCommandException("Root access is required to run DarkniusX tools.")
+            }
+
+            val cmdResult = Shell.cmd(buildCommand(args)).exec()
+            val jsonLine = cmdResult.out.asReversed()
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("{") && it.endsWith("}") }
+                ?: cmdResult.err.asReversed()
+                    .map { it.trim() }
+                    .firstOrNull { it.startsWith("{") && it.endsWith("}") }
+
+            if (jsonLine == null) {
+                val diagnostic = (cmdResult.err.ifEmpty { cmdResult.out })
+                    .joinToString(" ")
+                    .trim()
+                    .take(160)
+                val suffix = if (diagnostic.isNotBlank()) " ($diagnostic)" else ""
+                throw ToolCommandException("No JSON response from darkniusx-service (exit ${cmdResult.code})$suffix.")
+            }
+
+            val envelope = json.decodeFromString<ToolEnvelope>(jsonLine)
+            if (!envelope.ok) {
+                throw ToolCommandException(
+                    envelope.error?.takeIf { it.isNotBlank() }
+                        ?: "Daemon rejected the tool request."
+                )
+            }
+
+            val payload = envelope.data
+                ?: throw ToolCommandException("Daemon returned an empty payload.")
+            json.decodeFromJsonElement(deserializer, payload)
+        }
+    }
+
+    private suspend inline fun <reified T> executeTool(args: List<String>): Result<T> =
+        executeWithSerializer(args, serializer())
+
+    // Pixel LOD Scaler
+    suspend fun lodStatus(): Result<LodStatus> = executeTool(listOf("lod", "status"))
+
+    suspend fun lodSetLevel(level: Int): Result<LodStatus> {
+        if (level !in 0..4) {
+            return Result.failure(ToolCommandException("LOD level must be between 0 and 4."))
+        }
+        return executeTool(listOf("lod", "set-level", level.toString()))
+    }
+
+    suspend fun lodSetScope(scope: String): Result<LodStatus> {
+        if (scope != "global" && scope != "selected") {
+            return Result.failure(ToolCommandException("LOD scope must be global or selected."))
+        }
+        return executeTool(listOf("lod", "set-scope", scope))
+    }
+
+    suspend fun lodTogglePackage(pkg: String): Result<LodStatus> {
+        val cleanPkg = pkg.trim()
+        if (!isValidLodPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("lod", "toggle-pkg", cleanPkg))
+    }
+
+    suspend fun lodApply(): Result<LodStatus> = executeTool(listOf("lod", "apply"))
+
+    // RAM Flush & Whitelist
+    suspend fun flushStatus(): Result<FlushStatus> = executeTool(listOf("flush", "status"))
+
+    suspend fun flushRun(mode: String): Result<FlushResult> {
+        if (mode != "safe" && mode != "aggressive" && mode != "extreme") {
+            return Result.failure(ToolCommandException("Flush mode must be safe, aggressive, or extreme."))
+        }
+        return executeTool(listOf("flush", "run", mode))
+    }
+
+    suspend fun flushWhitelistList(): Result<FlushWhitelistListResponse> =
+        executeTool(listOf("flush", "whitelist-list"))
+
+    suspend fun flushWhitelistToggle(pkg: String): Result<FlushWhitelistToggleResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("flush", "whitelist-toggle", cleanPkg))
+    }
+
+    // Cache Cleaner
+    suspend fun cleanerStatus(): Result<CleanerStatus> = executeTool(listOf("cleaner", "status"))
+
+    suspend fun cleanerRun(): Result<CleanerLastRun> = executeTool(listOf("cleaner", "run"))
+
+    suspend fun cleanerSetSchedule(minutes: Long): Result<CleanerStatus> {
+        if (minutes < 0L || minutes > 43_200L) {
+            return Result.failure(ToolCommandException("Schedule interval must be between 0 and 43200 minutes."))
+        }
+        return executeTool(listOf("cleaner", "set-schedule", minutes.toString()))
+    }
+
+    suspend fun cleanerExcludeToggle(pkg: String): Result<CleanerStatus> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("cleaner", "exclude-toggle", cleanPkg))
+    }
+
+    // Storage Fstrim
+    suspend fun fstrimStatus(): Result<FstrimStatus> = executeTool(listOf("fstrim", "status"))
+
+    suspend fun fstrimRun(): Result<FstrimLastRun> = executeTool(listOf("fstrim", "run"))
+
+    // GMS Doze & Deep Sleep
+    suspend fun dozeStatus(): Result<DozeStatus> = executeTool(listOf("doze", "status"))
+
+    suspend fun dozeSetGms(enabled: Boolean): Result<DozeStatus> =
+        executeTool(listOf("doze", "set-gms", if (enabled) "true" else "false"))
+
+    suspend fun dozeSetDeepSleep(enabled: Boolean, delaySecs: Long? = null): Result<DozeStatus> {
+        val args = mutableListOf("doze", "set-deep-sleep", if (enabled) "true" else "false")
+        if (delaySecs != null) {
+            if (delaySecs !in 10L..3600L) {
+                return Result.failure(ToolCommandException("Screen-off delay must be between 10 and 3600 seconds."))
+            }
+            args.add(delaySecs.toString())
+        }
+        return executeTool(args)
+    }
+
+    suspend fun dozeReplayOverlay(): Result<DozeStatus> = executeTool(listOf("doze", "replay-overlay"))
+
+    // App Freezer & Systemless Debloater
+    suspend fun appsUsers(): Result<UsersListResponse> = executeTool(listOf("apps", "users"))
+
+    suspend fun appsList(userId: Int): Result<AppsListResponse> =
+        executeTool(listOf("apps", "list", userId.coerceAtLeast(0).toString()))
+
+    suspend fun appsFreeze(userId: Int, pkg: String): Result<FreezeResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("apps", "freeze", userId.coerceAtLeast(0).toString(), cleanPkg))
+    }
+
+    suspend fun appsUnfreeze(userId: Int, pkg: String): Result<FreezeResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("apps", "unfreeze", userId.coerceAtLeast(0).toString(), cleanPkg))
+    }
+
+    suspend fun appsDebloat(userId: Int, pkg: String): Result<DebloatResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("apps", "debloat", userId.coerceAtLeast(0).toString(), cleanPkg))
+    }
+
+    suspend fun appsRestore(userId: Int, pkg: String): Result<RestoreResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("apps", "restore", userId.coerceAtLeast(0).toString(), cleanPkg))
+    }
+
+    suspend fun loadInstalledApps(context: Context): List<InstalledAppMeta> =
+        withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val installed = runCatching {
+                pm.getInstalledPackages(PackageManager.GET_META_DATA)
+            }.getOrDefault(emptyList())
+
+            installed.mapNotNull { pkgInfo ->
+                val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
+                val label = runCatching {
+                    appInfo.loadLabel(pm).toString()
+                }.getOrDefault(pkgInfo.packageName).ifBlank { pkgInfo.packageName }
+                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                    (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                @Suppress("DEPRECATION")
+                val isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME ||
+                    (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                InstalledAppMeta(
+                    packageName = pkgInfo.packageName,
+                    label = label,
+                    isSystem = isSystem,
+                    isGame = isGame,
+                    uid = appInfo.uid
+                )
+            }.sortedBy { it.label.lowercase(Locale.getDefault()) }
+        }
+}

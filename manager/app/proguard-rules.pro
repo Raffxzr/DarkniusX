@@ -23,6 +23,18 @@
 -keep class org.lsposed.hiddenapibypass.** { *; }
 -keep class zr.darkniusx.ui.gamespace.ZXFloatingAppRootService { *; }
 
+# Keep kotlinx.serialization DTOs and generated serializers for DarkniusToolsRepository under R8 minification.
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class zr.darkniusx.data.** {
+    *** Companion;
+}
+-keepclasseswithmembers class zr.darkniusx.data.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class zr.darkniusx.data.**$Companion { *; }
+-keep class zr.darkniusx.data.**$$serializer { *; }
+
 # Strip verbose and debug log calls in release builds to shrink DEX and strings.
 -assumenosideeffects class android.util.Log {
     public static int v(...);

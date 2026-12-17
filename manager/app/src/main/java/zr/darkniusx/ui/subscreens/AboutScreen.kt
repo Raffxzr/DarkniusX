@@ -333,7 +333,7 @@ fun AboutScreen(navController: NavController) {
                         {
                             ExpressiveListItem(
                                 headlineContent = { Text(text = stringResource(R.string.str_liliya), fontWeight = FontWeight.SemiBold) },
-                                supportingContent = { Text("AZenith Creator") },
+                                supportingContent = { Text(stringResource(R.string.str_azenith_creator)) },
                                 leadingContent = {
                                     Image(
                                         painter = painterResource(R.drawable.avatar_liliya),
@@ -439,6 +439,53 @@ fun AboutScreen(navController: NavController) {
                                         }
                                     }
                                 }
+                            )
+                        }
+                    )
+                )
+            }
+
+            item {
+                AboutSectionTitle(stringResource(R.string.str_upstream_credits))
+            }
+            item {
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            ExpressiveListItem(
+                                onClick = { openLink("https://github.com/Liliya2727/AZenith") },
+                                headlineContent = { Text(text = stringResource(R.string.str_azenith_upstream), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_azenith_upstream_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Code) },
+                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                headlineContent = { Text(text = stringResource(R.string.str_credit_weare_ravens), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_credit_weare_ravens_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.BatterySaver) }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                headlineContent = { Text(text = stringResource(R.string.str_credit_taamarin_cleaner), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_credit_taamarin_cleaner_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.CleaningServices) }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                headlineContent = { Text(text = stringResource(R.string.str_credit_skyghost090), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_credit_skyghost090_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Layers) }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                headlineContent = { Text(text = stringResource(R.string.str_credit_gloeyisk), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_credit_gloeyisk_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Build) }
                             )
                         }
                     )

@@ -615,7 +615,7 @@ internal fun SettingsAboutPane(
                         DeveloperCreditCard(
                             avatarRes = R.drawable.avatar_liliya,
                             name = stringResource(R.string.str_liliya),
-                            role = "AZenith Creator",
+                            role = stringResource(R.string.str_azenith_creator),
                             githubUrl = "https://github.com/Liliya2727",
                             telegramUrl = "https://t.me/Zexshia",
                             onOpenUrl = { uriHandler.openUri(it) }
@@ -712,7 +712,7 @@ internal fun SettingsAboutPane(
                         DeveloperCreditCard(
                             avatarRes = R.drawable.avatar_liliya,
                             name = stringResource(R.string.str_liliya),
-                            role = "AZenith Creator",
+                            role = stringResource(R.string.str_azenith_creator),
                             githubUrl = "https://github.com/Liliya2727",
                             telegramUrl = "https://t.me/Zexshia",
                             onOpenUrl = { uriHandler.openUri(it) }

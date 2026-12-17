@@ -120,6 +120,11 @@ import zr.darkniusx.ui.component.GamepadInput
 import zr.darkniusx.ui.component.GamepadKeymap
 import zr.darkniusx.ui.mainscreens.*
 import zr.darkniusx.ui.navigation.safePopBackStack
+import zr.darkniusx.ui.screens.ToolsScreen
+import zr.darkniusx.ui.screens.tools.AppManagerScreen
+import zr.darkniusx.ui.screens.tools.FlushScreen
+import zr.darkniusx.ui.screens.tools.LodScreen
+import zr.darkniusx.ui.screens.tools.MaintenanceScreen
 import zr.darkniusx.ui.subscreens.*
 import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.util.*
@@ -473,7 +478,7 @@ fun MainScreen(fromTileType: String? = null) {
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var useScrollAnimation by remember { mutableStateOf(settingsPrefs.getBoolean("use_scroll_animation", true)) }
     
-    val pagerRoutes = remember { listOf("home", "applist", "tweaks", "settings") }
+    val pagerRoutes = remember { listOf("home", "applist", "tools", "tweaks", "settings") }
     val pagerState = rememberPagerState(initialPage = 0) { pagerRoutes.size }
     
     val bottomBarRoutes = remember { setOf("main") }
@@ -795,7 +800,7 @@ fun MainScreen(fromTileType: String? = null) {
                                 // samples the root NavHost source above.
                                 modifier = Modifier.fillMaxSize(),
                                 // Prefetch all adjacent pages for long jumps.
-                                beyondViewportPageCount = 3
+                                beyondViewportPageCount = 4
                             ) { page ->
                             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                             val absOffset = kotlin.math.abs(pageOffset)
@@ -887,6 +892,13 @@ fun MainScreen(fromTileType: String? = null) {
                                             zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
                                             zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { ApplistScreen(navController) }
+                                    }
+                                    "tools" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
+                                        CompositionLocalProvider(
+                                            LocalAppHazeState provides tabHazeState,
+                                            zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
+                                            zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
+                                        ) { ToolsScreen(navController) }
                                     }
                                     "tweaks" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
@@ -1025,6 +1037,36 @@ fun MainScreen(fromTileType: String? = null) {
                         val pkg = backStackEntry.arguments?.getString("pkg")
                         zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             AppSettingsScreen(navController, pkg)
+                        }
+                    }
+                    composable("tools/lod") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            LodScreen(navController)
+                        }
+                    }
+                    composable("tools/flush") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            FlushScreen(navController)
+                        }
+                    }
+                    composable(
+                        route = "tools/maintenance?section={section}",
+                        arguments = listOf(
+                            navArgument("section") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val section = backStackEntry.arguments?.getString("section")
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            MaintenanceScreen(navController, section)
+                        }
+                    }
+                    composable("tools/apps") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            AppManagerScreen(navController)
                         }
                     }
                 }
@@ -1359,6 +1401,7 @@ fun MainScreen(fromTileType: String? = null) {
 val DARKNIUSX_NAV_ITEMS = listOf(
     NavItem("home", R.string.nav_home, Icons.Rounded.Home),
     NavItem("applist", R.string.nav_applist, Icons.Rounded.Widgets),
+    NavItem("tools", R.string.nav_tools, Icons.Rounded.Build),
     NavItem("tweaks", R.string.nav_tweaks, Icons.Rounded.SettingsInputComponent),
     NavItem("settings", R.string.nav_settings, Icons.Rounded.Settings)
 )
@@ -1795,7 +1838,7 @@ private fun NavPill(
             modifier = modifier
                 .scale(scale * selectionScale)
                 .height((56.dp + 8.dp * stackedAmount) * sizeScale)
-                .defaultMinSize(minWidth = 48.dp * sizeScale)
+                .defaultMinSize(minWidth = 44.dp * sizeScale)
                 .clip(shape)
                 .background(bgColor)
                 .focusProperties { canFocus = false }
@@ -1843,7 +1886,7 @@ private fun NavPill(
             modifier = modifier
                 .scale(scale * selectionScale)
                 .height((if (isPinned) 56.dp else 48.dp) * sizeScale)
-                .defaultMinSize(minWidth = 48.dp * sizeScale)
+                .defaultMinSize(minWidth = 44.dp * sizeScale)
                 .clip(shape)
                 .background(bgColor)
                 .focusProperties { canFocus = false }
@@ -1923,11 +1966,11 @@ private fun Color.darken(amount: Float): Color {
 private const val NAV_BAR_DARKEN = 0.72f
 
 /** Screen margin a floating bar keeps either side, whatever its content. */
-private val NAV_FLOATING_MIN_MARGIN = 14.dp
+private val NAV_FLOATING_MIN_MARGIN = 10.dp
 /** Horizontal inner padding for the floating bar in Always label mode. */
-private val NAV_FLOATING_ALWAYS_MIN_MARGIN = 17.dp
+private val NAV_FLOATING_ALWAYS_MIN_MARGIN = 12.dp
 /** Gap between two pills. */
-private val NAV_PILL_GAP = 6.dp
+private val NAV_PILL_GAP = 4.dp
 
 /** Vertical padding the floating bar adds above and below its row. */
 private val NAV_BAR_VERTICAL_PAD = 10.dp
@@ -1941,4 +1984,4 @@ private val NAV_FLOATING_OUTER_PAD = 20.dp
 private val NAV_PILL_PAD_X = 4.dp
 
 /** Horizontal padding inside an inline pill, wide enough for the open label. */
-private val NAV_PILL_PAD_INLINE_X = 12.dp
+private val NAV_PILL_PAD_INLINE_X = 10.dp
