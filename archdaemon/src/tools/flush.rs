@@ -234,8 +234,8 @@ pub fn parse_proc_status_uid(content: &str) -> Option<u32> {
         if let Some(rest) = line.strip_prefix("Uid:") {
             return rest
                 .split_whitespace()
-                .next()
-                .and_then(|s| s.parse::<u32>().ok());
+                .filter_map(|s| s.parse::<u32>().ok())
+                .min();
         }
     }
     None
@@ -412,9 +412,10 @@ fn scan_proc_entries() -> Vec<ProcEntry> {
         };
 
         let proc_dir = entry.path();
-        let Ok(status) = fs::read_to_string(proc_dir.join("status")) else {
+        let Ok(status_bytes) = fs::read(proc_dir.join("status")) else {
             continue;
         };
+        let status = String::from_utf8_lossy(&status_bytes);
         let Some(uid) = parse_proc_status_uid(&status) else {
             continue;
         };
