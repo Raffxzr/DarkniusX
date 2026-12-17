@@ -14,6 +14,8 @@
 
 //! Native tools framework, safe JSON config I/O, CLI dispatcher, and worker reload hooks.
 
+pub mod lod;
+
 #[allow(unused_imports)]
 pub use crate::core::{API_DIR, CONFIG_ROOT, TOOLS_DIR};
 
@@ -243,7 +245,8 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
             "tools": KNOWN_TOOLS,
             "usage": "darkniusx-service tool <subcmd> [args...]"
         })),
-        "lod" | "flush" | "cleaner" | "fstrim" | "doze" | "apps" => {
+        "lod" => lod::handle_cli(&args[1..]),
+        "flush" | "cleaner" | "fstrim" | "doze" | "apps" => {
             ToolResponse::err(format!("tool '{subcmd}' is not registered yet"))
         }
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
@@ -268,6 +271,7 @@ pub fn restore_on_boot() {
             err
         );
     }
+    lod::restore_on_boot();
     crate::log_info!("tools", "tool boot restore completed");
 }
 
