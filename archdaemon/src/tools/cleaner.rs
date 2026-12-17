@@ -113,6 +113,9 @@ impl OwnedDirFd {
             return Vec::new();
         }
         let _stream = OwnedDirStream(dirp);
+        unsafe {
+            libc::rewinddir(dirp);
+        }
 
         let mut names = Vec::new();
         loop {
@@ -367,12 +370,12 @@ impl SchedulerState {
         // cannot starve a running schedule.
         if self.last_interval_mins != Some(interval_minutes) || self.next_run.is_none() {
             self.last_interval_mins = Some(interval_minutes);
-            self.next_run = Some(now + interval);
+            self.next_run = now.checked_add(interval);
         }
 
         let target = self.next_run.unwrap_or(now);
         if now >= target {
-            self.next_run = Some(now + interval);
+            self.next_run = now.checked_add(interval);
             return SchedulerAction::RunNow;
         }
 
