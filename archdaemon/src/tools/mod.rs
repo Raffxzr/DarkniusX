@@ -269,6 +269,23 @@ pub fn dispatch_cli(args: &[String]) -> i32 {
     if response.ok { 0 } else { 1 }
 }
 
+/// Remove `skip_mount` and `skip_mountify` flags so root managers mount systemless overlays.
+pub fn ensure_system_mount_enabled(module_root: &Path) {
+    for flag in ["skip_mount", "skip_mountify"] {
+        let path = module_root.join(flag);
+        if path.exists()
+            && let Err(err) = fs::remove_file(&path)
+        {
+            crate::log_warn!(
+                "tools",
+                "failed to remove mount skip flag path={} err={}",
+                path.display(),
+                err
+            );
+        }
+    }
+}
+
 /// Apply persisted boot-time tool configurations during daemon startup.
 pub fn restore_on_boot() {
     if let Err(err) = fs::create_dir_all(TOOLS_DIR) {

@@ -21,8 +21,6 @@ SKIPUNZIP=1
 
 # Paths
 MODULE_CONFIG="/data/adb/.config/DarkniusX"
-HM_DIR="/data/adb/hybrid-mount"
-HM_CONFIG="$HM_DIR/config.toml"
 API_LEVEL=$(getprop ro.build.version.sdk)
 # shellcheck disable=SC2154
 readonly APK_COMP="$MODPATH/DarkniusX.apk"
@@ -245,40 +243,6 @@ fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
 
-# Skip mountify
-touch "$MODPATH/skip_mountify"
-
-# Skip hybrid mount
-if [ -f "$HM_CONFIG" ]; then
-    echo "- Hybrid Mount detected, configuring rules..."
-
-    HM_BIN=""
-    if [ -x "/data/adb/modules/hybrid_mount/hybrid-mount" ]; then
-        HM_BIN="/data/adb/modules/hybrid_mount/hybrid-mount"
-    elif command -v hybrid-mount >/dev/null 2>&1; then
-        HM_BIN="hybrid-mount"
-    fi
-
-    if [ -n "$HM_BIN" ]; then
-        echo "- Found Hybrid Mount CLI at: $HM_BIN"
-        $HM_BIN api config-patch --patch '{"rules":{"DarkniusX":{"default_mode":"ignore"}}}' --apply-runtime >/dev/null 2>&1
-        echo "- Runtime policy for DarkniusX updated to 'ignore'."
-    else
-        echo "- Warning: CLI binary not found in standard paths. Skipping live patch."
-    fi
-
-    if ! grep -q "\[rules\.DarkniusX\]" "$HM_CONFIG"; then
-        {
-            echo ""
-            echo "[rules.DarkniusX]"
-            echo 'default_mode = "ignore"'
-        } >> "$HM_CONFIG"
-        echo "- Permanent rule added to config.toml."
-    fi
-else
-    echo "- Hybrid Mount is not installed. Skipping configuration."
-fi
-
 # Use Symlink for APatch / KernelSU
 # shellcheck disable=SC2154
 if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
@@ -407,8 +371,16 @@ set_perm_recursive "$MODPATH/system/bin" 0 0 0755 0755
 # Replay GMS Doze overlays into the staged module root before reboot on upgrades.
 # shellcheck disable=SC2154
 if [ -f "$MODULE_CONFIG/tools/doze.json" ] && grep -Eq '"gms_doze_enabled"[[:space:]]*:[[:space:]]*true' "$MODULE_CONFIG/tools/doze.json"; then
-    "$MODPATH/system/bin/darkniusx-service" tool doze replay-overlay --module-root "$MODPATH" >/dev/null 2>&1 \
-        || ui_print "[!] Failed to replay GMS Doze overlay"
+    if "$MODPATH/system/bin/darkniusx-service" tool doze replay-overlay --module-root "$MODPATH" >/dev/null 2>&1; then
+        for sys_sub in etc product/etc system_ext/etc vendor/etc; do
+            if [ -d "$MODPATH/system/$sys_sub/sysconfig" ]; then
+                rm -f "$MODPATH/skip_mount" "$MODPATH/skip_mountify"
+                break
+            fi
+        done
+    else
+        ui_print "[!] Failed to replay GMS Doze overlay"
+    fi
 fi
 
 installation_complete

@@ -86,6 +86,7 @@ trait DozePlatform {
     fn read_screen_awake(&self) -> Option<bool>;
     fn force_idle(&mut self) -> Result<(), String>;
     fn unforce_idle(&mut self) -> Result<(), String>;
+    fn notify_reload(&mut self);
 }
 
 struct LiveDozePlatform;
@@ -137,6 +138,10 @@ impl DozePlatform for LiveDozePlatform {
 
     fn unforce_idle(&mut self) -> Result<(), String> {
         run_argv("dumpsys", &["deviceidle", "unforce"])
+    }
+
+    fn notify_reload(&mut self) {
+        notify_config_reload();
     }
 }
 
@@ -438,13 +443,19 @@ pub fn patch_sysconfig_xml(xml: &str) -> String {
         };
 
         // Strip tag angle brackets inside the comment so both XML pull parsers and substring
-        // checks see the whitelist entry as disabled.
-        let inner = xml[i..span_end]
+        // checks see the whitelist entry as disabled, and eliminate "--" sequences illegal in XML.
+        let mut inner = xml[i..span_end]
             .trim_start_matches('<')
             .trim_end_matches('>')
             .trim_end_matches('/')
             .trim()
-            .replace("--", "- -");
+            .to_string();
+        while inner.contains("--") {
+            inner = inner.replace("--", "- -");
+        }
+        if inner.ends_with('-') {
+            inner.push(' ');
+        }
         out.push_str(&format!("{DARKNIUSX_COMMENT_PREFIX} {inner} -->"));
         i = span_end;
     }
@@ -472,12 +483,22 @@ fn load_overlay_manifest(manifest_path: &Path) -> DozeOverlayManifest {
 }
 
 fn is_safe_relative_overlay(rel: &str) -> bool {
-    let path = Path::new(rel);
-    if path.is_absolute() || !rel.starts_with("system/") {
-        return false;
+    for (_, rel_dir) in SYSCONFIG_SOURCES {
+        let Some(file_name) = rel.strip_prefix(rel_dir).and_then(|s| s.strip_prefix('/')) else {
+            continue;
+        };
+        if file_name.is_empty()
+            || file_name.contains('/')
+            || file_name.contains('\\')
+            || !file_name.ends_with(".xml")
+            || file_name.len() <= 4
+        {
+            return false;
+        }
+        let mut comps = Path::new(file_name).components();
+        return matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none();
     }
-    path.components()
-        .all(|c| matches!(c, Component::Normal(_)))
+    false
 }
 
 fn prune_empty_overlay_dirs(file_path: &Path, module_root: &Path) {
@@ -583,6 +604,10 @@ fn apply_overlays(env: &DozeEnv<'_>, target_module_root: &Path) -> Result<Vec<St
                 prune_empty_overlay_dirs(&stale_path, target_module_root);
             }
         }
+    }
+
+    if !created.is_empty() {
+        crate::tools::ensure_system_mount_enabled(target_module_root);
     }
 
     let new_manifest = DozeOverlayManifest {
@@ -886,7 +911,7 @@ fn handle_cli_with<P: DozePlatform>(
             if let Err(err) = platform.set_gms_restricted(enabled) {
                 return ToolResponse::err(err);
             }
-            notify_config_reload();
+            platform.notify_reload();
             ToolResponse::ok_serialize(&build_status(env, env.default_module_root, platform))
         }
         "set-deep-sleep" => {
@@ -917,7 +942,7 @@ fn handle_cli_with<P: DozePlatform>(
             if let Err(err) = save_json_atomic(env.config_path, &cfg) {
                 return ToolResponse::err(format!("failed to save doze config: {err}"));
             }
-            notify_config_reload();
+            platform.notify_reload();
             ToolResponse::ok_serialize(&build_status(env, env.default_module_root, platform))
         }
         "replay-overlay" => {
@@ -956,6 +981,7 @@ mod tests {
         gms_calls: Vec<bool>,
         force_idle_calls: usize,
         unforce_idle_calls: usize,
+        notify_reload_calls: usize,
     }
 
     impl DozePlatform for MockDozePlatform {
@@ -981,6 +1007,10 @@ mod tests {
         fn unforce_idle(&mut self) -> Result<(), String> {
             self.unforce_idle_calls += 1;
             Ok(())
+        }
+
+        fn notify_reload(&mut self) {
+            self.notify_reload_calls += 1;
         }
     }
 
@@ -1033,6 +1063,47 @@ mod tests {
     }
 
     #[test]
+    fn patch_sysconfig_xml_sanitizes_consecutive_and_trailing_hyphens_in_comments() {
+        let input = concat!(
+            "<config>\n",
+            "    <allow-in-power-save note=\"---\" tail=\"----\" package=\"com.google.android.gms\" flag=\"x-\" />\n",
+            "</config>\n",
+        );
+        let patched = patch_sysconfig_xml(input);
+        assert!(patched.contains("<!-- DarkniusX:"));
+        // Inside the comment body (between "<!--" and "-->"), "--" is forbidden by XML 1.0.
+        let start = patched.find("<!-- DarkniusX:").unwrap() + "<!--".len();
+        let end = patched[start..].find("-->").unwrap() + start;
+        let comment_body = &patched[start..end];
+        assert!(
+            !comment_body.contains("--"),
+            "comment body must not contain '--': {comment_body:?}"
+        );
+        assert!(
+            !comment_body.ends_with('-'),
+            "comment body must not end with '-' before '-->': {comment_body:?}"
+        );
+        assert_eq!(patch_sysconfig_xml(&patched), patched);
+    }
+
+    #[test]
+    fn is_safe_relative_overlay_rejects_non_sysconfig_and_non_xml_paths() {
+        assert!(is_safe_relative_overlay("system/etc/sysconfig/google.xml"));
+        assert!(is_safe_relative_overlay("system/product/etc/sysconfig/nexus.xml"));
+        assert!(is_safe_relative_overlay("system/system_ext/etc/sysconfig/ext.xml"));
+        assert!(is_safe_relative_overlay("system/vendor/etc/sysconfig/vendor.xml"));
+
+        assert!(!is_safe_relative_overlay("system/bin/darkniusx-service"));
+        assert!(!is_safe_relative_overlay("system/"));
+        assert!(!is_safe_relative_overlay("system/etc/sysconfig/"));
+        assert!(!is_safe_relative_overlay("system/etc/sysconfig/.xml"));
+        assert!(!is_safe_relative_overlay("system/etc/sysconfig/sub/google.xml"));
+        assert!(!is_safe_relative_overlay("system/etc/sysconfig/../bin/darkniusx-service"));
+        assert!(!is_safe_relative_overlay("system/etc/sysconfig/google.txt"));
+        assert!(!is_safe_relative_overlay("/system/etc/sysconfig/google.xml"));
+    }
+
+    #[test]
     fn overlay_mapping_and_cleanup_preserves_unrelated_module_files() {
         let base = temp_dir("overlay_mapping");
         let sys_src = base.join("sources/system/etc/sysconfig");
@@ -1073,8 +1144,12 @@ mod tests {
         fs::create_dir_all(mod_root.join("system/bin")).unwrap();
         let unrelated_bin = mod_root.join("system/bin/darkniusx-service");
         let unrelated_prop = mod_root.join("module.prop");
+        let skip_mount = mod_root.join("skip_mount");
+        let skip_mountify = mod_root.join("skip_mountify");
         fs::write(&unrelated_bin, b"elf").unwrap();
         fs::write(&unrelated_prop, b"id=DarkniusX").unwrap();
+        fs::write(&skip_mount, b"").unwrap();
+        fs::write(&skip_mountify, b"").unwrap();
 
         let config_path = base.join("tools/doze.json");
         let manifest_path = base.join("tools/doze_overlays.json");
@@ -1103,11 +1178,16 @@ mod tests {
         assert!(mod_root.join("system/product/etc/sysconfig/nexus.xml").exists());
         assert!(mod_root.join("system/system_ext/etc/sysconfig/ext.xml").exists());
         assert!(mod_root.join("system/vendor/etc/sysconfig/vendor.xml").exists());
+        assert!(!skip_mount.exists(), "skip_mount must be removed when overlays are created");
+        assert!(!skip_mountify.exists(), "skip_mountify must be removed when overlays are created");
 
         // Simulate upgrade staging into $MODPATH while old overlays are mounted over source XMLs.
         let mounted_google = fs::read_to_string(mod_root.join("system/etc/sysconfig/google.xml")).unwrap();
         fs::write(sys_src.join("google.xml"), &mounted_google).unwrap();
         let upgrade_root = base.join("modules_update");
+        fs::create_dir_all(&upgrade_root).unwrap();
+        fs::write(upgrade_root.join("skip_mount"), b"").unwrap();
+        fs::write(upgrade_root.join("skip_mountify"), b"").unwrap();
         let replay = handle_cli_with(
             &[
                 "replay-overlay".into(),
@@ -1119,7 +1199,15 @@ mod tests {
         );
         assert!(replay.ok, "replay-overlay failed: {:?}", replay.error);
         assert!(upgrade_root.join("system/etc/sysconfig/google.xml").exists());
+        assert!(!upgrade_root.join("skip_mount").exists());
+        assert!(!upgrade_root.join("skip_mountify").exists());
         assert_eq!(replay.data["patched_count"], 4);
+
+        // Corrupt manifest injecting unsafe paths must not delete unrelated binaries or fail on dirs.
+        let mut poisoned_manifest: DozeOverlayManifest = load_json_or_default(&manifest_path);
+        poisoned_manifest.overlays.push("system/bin/darkniusx-service".into());
+        poisoned_manifest.overlays.push("system/".into());
+        save_json_atomic(&manifest_path, &poisoned_manifest).unwrap();
 
         let off = handle_cli_with(&["set-gms".into(), "false".into()], &env, &mut platform);
         assert!(off.ok, "set-gms false failed: {:?}", off.error);
@@ -1262,7 +1350,7 @@ mod tests {
     fn deep_sleep_loop_handles_missing_config_and_executes_force_unforce() {
         let base = temp_dir("loop");
         let config_path = base.join("missing_doze.json");
-        let reload = crate::tools::subscribe_reload();
+        let reload = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_clone = stop.clone();
 
@@ -1274,7 +1362,6 @@ mod tests {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(25));
             stop_clone.store(true, Ordering::Release);
-            notify_config_reload();
         });
 
         run_deep_sleep_loop_with(
