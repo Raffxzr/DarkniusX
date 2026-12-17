@@ -283,7 +283,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             if (!isSidepanelEnabled(context) && !isForceSidepanelEnabled()) return
             try {
                 if (!packageName.isNullOrBlank()) {
-                    registerAppOpenedFromAzenith(packageName)
+                    registerAppOpenedFromDarkniusX(packageName)
                 }
                 val intent = Intent(context, ZXSidePanelService::class.java).apply {
                     action = ACTION_SHOW

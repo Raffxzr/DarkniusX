@@ -108,7 +108,7 @@ import coil.compose.AsyncImage
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import kotlinx.coroutines.launch
-import zr.darkniusx.AZENITH_NAV_ITEMS
+import zr.darkniusx.DARKNIUSX_NAV_ITEMS
 import zr.darkniusx.BottomNavBar
 import zr.darkniusx.R
 import zr.darkniusx.ui.theme.CornerStyle
