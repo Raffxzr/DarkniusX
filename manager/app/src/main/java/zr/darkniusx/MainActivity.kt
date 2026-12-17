@@ -1926,22 +1926,19 @@ private fun NavPill(
 }
 
 /**
- * Ceiling on one stacked label, so a long translation cannot push a tab past
- * its quarter of the bar. A quarter plus slack: four tabs share the width
- * evenly.
+ * Ceiling on one stacked label so a long translation cannot crowd neighboring tabs
+ * across the five-tab bar.
  */
 private val NAV_STACKED_MAX_LABEL = 96.dp
 
 /**
  * Bounds on the inline floating bar's width, which follows the selected label.
  *
- * The minimum is what keeps a short label clear of the window edge; the
- * maximum is derived from the screen at the call site so a long translation is
- * capped instead of running off both sides.
+ * The minimum keeps a short label clear of the window edge; the maximum is
+ * derived from the screen width at the call site so long translations stay inside.
  */
-// Sized so the longest shipped label still fits at the floor: 3 icon-only
-// tabs at 48dp + gaps + this pill's own chrome leaves 60dp of label room,
-// which clears "Settings" in English. A tighter floor clipped it to an ellipsis.
+// Sized so the longest shipped label fits alongside 4 icon-only tabs at 48dp plus
+// gaps and pill padding on narrow 360dp viewports.
 /**
  * Darkens [amount] toward black in linear light, so a mid-tone accent shifts
  * perceptually even instead of the muddy result a straight RGB multiply gives.
