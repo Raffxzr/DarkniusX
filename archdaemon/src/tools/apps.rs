@@ -332,9 +332,13 @@ fn detect_root_manager_with(
     ksu_dir_exists: bool,
     ap_dir_exists: bool,
 ) -> RootManager {
-    if ksu_env == Some("true") || ksu_dir_exists {
+    if ksu_env == Some("true") {
         RootManager::KernelSu
-    } else if apatch_env == Some("true") || ap_dir_exists {
+    } else if apatch_env == Some("true") {
+        RootManager::Apatch
+    } else if ksu_dir_exists {
+        RootManager::KernelSu
+    } else if ap_dir_exists {
         RootManager::Apatch
     } else {
         RootManager::Magisk
@@ -387,7 +391,7 @@ pub fn compute_mask_action(
         _ => return None,
     };
 
-    if app_dir.is_empty() || app_dir == "." || app_dir == ".." {
+    if app_dir.is_empty() || app_dir == "." || app_dir == ".." || app_dir == ".replace" {
         return None;
     }
 
@@ -707,6 +711,12 @@ fn apply_mask_action(
             let Some(parent) = path.parent() else {
                 return Err(format!("invalid .replace path: {}", path.display()));
             };
+            // Replace any prior OverlayFS char whiteout node at parent before creating the directory.
+            if let Ok(meta) = fs::symlink_metadata(parent)
+                && !meta.file_type().is_dir()
+            {
+                remove_existing_target(parent)?;
+            }
             fs::create_dir_all(parent).map_err(|err| {
                 format!("failed to create replace parent {}: {err}", parent.display())
             })?;
@@ -1087,7 +1097,7 @@ fn handle_replay_overlay(
     while idx < args.len() {
         match args[idx].as_str() {
             "--module-root" => {
-                let Some(val) = args.get(idx + 1) else {
+                let Some(val) = args.get(idx + 1).filter(|s| !s.trim().is_empty()) else {
                     return ToolResponse::err("missing path after --module-root");
                 };
                 module_root = PathBuf::from(val);
