@@ -23,9 +23,6 @@ use crate::fileops;
 use crate::{IS_FALSE, IS_TRUE, log_error, log_info, log_warn};
 use std::os::raw::c_int;
 
-// ---------------------------------------------------------------------------
-// bypass_list
-// ---------------------------------------------------------------------------
 pub const BYPASS_LIST: [BypassNode; 78] = [
     BypassNode { name: "COMMON_INPUT_SUSPEND", path: "/sys/class/power_supply/battery/input_suspend", on_val: "1", off_val: "0" },
     BypassNode { name: "COMMON_BATT_INPUT_SUSPEND", path: "/sys/class/power_supply/battery/battery_input_suspend", on_val: "1", off_val: "0" },
@@ -120,12 +117,7 @@ pub const BYPASS_LIST: [BypassNode; 78] = [
 #[allow(dead_code)]
 pub const BYPASS_LIST_SIZE: usize = BYPASS_LIST.len();
 
-// ---------------------------------------------------------------------------
-// echo_to_file
-// ---------------------------------------------------------------------------
-
-/// Write a value to a sysfs/proc node the way `echo` does, including the
-/// trailing newline: a few vendor drivers only accept the terminated form.
+/// Append a trailing newline because some vendor sysfs/proc drivers reject unterminated writes.
 fn write_node(path: &str, value: &str) -> std::io::Result<()> {
     let mut payload = String::with_capacity(value.len() + 1);
     payload.push_str(value);
@@ -163,9 +155,6 @@ fn chmod(path: &str, mode: u32) {
     unsafe { libc::chmod(c.as_ptr(), mode as libc::mode_t) };
 }
 
-// ---------------------------------------------------------------------------
-// is_charging
-// ---------------------------------------------------------------------------
 pub fn is_charging() -> i32 {
     let mut status = [0u8; 32];
     let fd = unsafe {
@@ -190,16 +179,13 @@ pub fn is_charging() -> i32 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// parse_atol — mimic C atol(): parse leading numeric prefix, stop at non-digit
-// ---------------------------------------------------------------------------
+/// Parse leading signed integer prefix like C `atol()`, stopping at the first non-digit.
 fn parse_atol(s: &str) -> i64 {
     let trimmed = s.trim();
     let mut result: i64 = 0;
     let mut sign = 1i64;
     let mut chars = trimmed.chars().peekable();
 
-    // Optional sign
     if let Some(&c) = chars.peek() {
         if c == '-' {
             sign = -1;
@@ -209,7 +195,6 @@ fn parse_atol(s: &str) -> i64 {
         }
     }
 
-    // Parse digits
     for c in chars {
         if let Some(d) = c.to_digit(10) {
             result = result * 10 + d as i64;
@@ -221,9 +206,6 @@ fn parse_atol(s: &str) -> i64 {
     sign * result
 }
 
-// ---------------------------------------------------------------------------
-// Battery / charger state
-// ---------------------------------------------------------------------------
 const CHARGER_ONLINE_PATHS: [&str; 5] = [
     "/sys/class/power_supply/charger/online",
     "/sys/class/power_supply/usb/online",
@@ -244,18 +226,12 @@ const INPUT_CURRENT_PATHS: [&str; 3] = [
     "/sys/class/power_supply/dc/current_now",
 ];
 
-/// True when a raw reading can only be microamps.
-///
-/// 10_000 mA (10 A) never flows through a phone battery, while 10_000 uA
-/// (10 mA) is an everyday reading, so the magnitude alone is conclusive.
+/// Threshold >= 10,000 unambiguously identifies uA readings, since 10 A never flows through a phone battery.
 fn unit_from_magnitude(raw_abs: i64) -> bool {
     raw_abs >= 10_000
 }
 
-/// Normalise a raw sysfs current reading to mA with a known unit.
-///
-/// Returns `None` when the content is missing or not numeric, which lets
-/// callers tell "unreadable" apart from a genuine 0 mA reading.
+/// Convert a raw sysfs current reading to mA; returns `None` when unreadable so it is not confused with 0 mA.
 fn parse_current_ma(raw: &str, micro: bool) -> Option<i32> {
     let raw = raw.trim();
     if !raw
@@ -270,19 +246,11 @@ fn parse_current_ma(raw: &str, micro: bool) -> Option<i32> {
     Some(if micro { (val / 1000) as i32 } else { val as i32 })
 }
 
-/// Unit this device reports battery current in, learned once per process.
-///
-/// Judging every sample on its own magnitude breaks exactly the case that
-/// matters: a working bypass reads a few thousand uA, which the ">= 10_000 is
-/// uA" rule would report as thousands of mA. Learning the unit from a known
-/// charging sample keeps small readings small for the rest of the run.
+/// Latched per process once a large sample proves the driver reports uA.
+/// Per-sample detection would misread a low bypass current (a few thousand uA) as mA.
 static CURRENT_IN_MICROAMPS: AtomicBool = AtomicBool::new(false);
 
-/// Read a current value from sysfs and normalise it to mA.
-///
-/// Android exposes `current_now` either in uA or in mA depending on the
-/// driver. The first reading large enough to be unambiguous fixes the unit for
-/// the rest of the process (see `CURRENT_IN_MICROAMPS`).
+/// Read sysfs current in mA, latching `CURRENT_IN_MICROAMPS` on the first unambiguous uA sample.
 pub fn read_ma(path: &str) -> Option<i32> {
     let raw = fileops::read_first_line(path)?;
     if unit_from_magnitude(parse_atol(raw.trim()).abs()) {
@@ -291,7 +259,6 @@ pub fn read_ma(path: &str) -> Option<i32> {
     parse_current_ma(&raw, CURRENT_IN_MICROAMPS.load(Ordering::Relaxed))
 }
 
-/// Unit the driver was last seen reporting, for diagnostics.
 pub fn current_unit_label() -> &'static str {
     if CURRENT_IN_MICROAMPS.load(Ordering::Relaxed) {
         "uA"
@@ -300,12 +267,10 @@ pub fn current_unit_label() -> &'static str {
     }
 }
 
-/// Battery current in mA, or `None` when no path is readable.
 pub fn read_current_ma_checked() -> Option<i32> {
     BATTERY_CURRENT_PATHS.iter().find_map(|p| read_ma(p))
 }
 
-/// Charger input current in mA, or `None` when no path is readable.
 pub fn read_input_current_ma() -> Option<i32> {
     INPUT_CURRENT_PATHS.iter().find_map(|p| read_ma(p))
 }
@@ -321,19 +286,14 @@ pub fn read_battery_status() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// True when the battery is powering the system.
 pub fn is_discharging() -> bool {
     read_battery_status()
         .map(|s| s.eq_ignore_ascii_case("Discharging"))
         .unwrap_or(false)
 }
 
-/// True when a charger is attached.
-///
-/// Kept separate from `is_charging()` on purpose: a phone in bypass reports
-/// "Not charging" (and sometimes "Discharging") while still being plugged in,
-/// and treating that as "no charger" makes callers disable bypass again on the
-/// next tick.
+/// True when a charger is attached, even if status is "Not charging" during bypass.
+/// Kept separate from `is_charging()` so callers do not drop bypass while plugged in.
 pub fn is_plugged() -> bool {
     for path in CHARGER_ONLINE_PATHS {
         if fileops::read_int(path) == Some(1) {
@@ -346,9 +306,7 @@ pub fn is_plugged() -> bool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Crash-safe restore (write-ahead pending restore record)
-// ---------------------------------------------------------------------------
+// Crash-safe write-ahead restore record
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -358,12 +316,8 @@ pub const PENDING_RESTORE_FILE: &str =
 static RESTORE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static TEST_SIGNAL_HANDLERS: Once = Once::new();
 
-/// Write-ahead record of a node that is about to be switched ON.
-///
-/// A `Drop` guard only covers normal returns and panics; it cannot cover
-/// SIGKILL, a revoked root shell or a sudden reboot. The record on disk is the
-/// only thing that survives those, so it is written before the node is touched
-/// and replayed on the next daemon start / diagnosis run.
+/// Write-ahead record written before enabling a node so it can be restored after
+/// `SIGKILL`, a revoked root shell, or reboot (where `Drop` never runs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingRestore {
     name: String,
@@ -453,10 +407,7 @@ fn replay_pending_at(file: &str) -> Result<bool, String> {
     }
 }
 
-/// Restore a node that an interrupted run left ON.
-///
-/// Also used at daemon start and before `-cbc`/`-tb`, because a diagnosis run
-/// must not build on top of a latched node.
+/// Replay any pending restore left by an interrupted run (called at daemon start and before `-cbc`/`-tb`).
 pub fn replay_pending_restore() -> bool {
     match replay_pending_at(PENDING_RESTORE_FILE) {
         Ok(true) => {
@@ -472,11 +423,8 @@ pub fn replay_pending_restore() -> bool {
     }
 }
 
-/// CLI entry point (`-rp`): clean up after an interrupted test.
-///
-/// Deliberately independent of the daemon and of the configured bypass path: it
-/// exists for the case where a root shell was killed between switching a node
-/// ON and restoring it, so the user does not have to reboot.
+/// CLI `-rp` handler: replays the write-ahead record without requiring the daemon
+/// or a configured bypass path.
 pub fn restore_pending() -> i32 {
     if !fileops::exists(PENDING_RESTORE_FILE) {
         println!("\u{1b}[32m[INFO]\u{1b}[0m No interrupted bypass test to clean up.");
@@ -503,12 +451,8 @@ pub struct BypassGuard {
 }
 
 impl BypassGuard {
-    /// Record the restore intent on disk, then switch the node ON.
-    ///
-    /// If the record cannot be written the node is left untouched: a test that
-    /// cannot be undone is worse than no test. An unresolved record from an
-    /// earlier failure is never clobbered, because it is the only way back for
-    /// the node that failed to restore.
+    /// Write the pending restore record before switching the node ON; aborts without
+    /// touching the node if persistence fails or an earlier restore is still unresolved.
     pub fn arm(node: &BypassNode) -> Result<Self, String> {
         if let Err(reason) = replay_pending_at(PENDING_RESTORE_FILE) {
             log_error!(
@@ -596,8 +540,7 @@ fn restore_requested() -> bool {
     RESTORE_REQUESTED.load(Ordering::SeqCst)
 }
 
-/// Sleep that notices a termination signal. Returns true when aborted, so the
-/// caller can restore the node before exiting instead of dying inside a sleep.
+/// Interruptible sleep; returns `true` on termination signal so the caller can restore the node.
 fn sleep_interruptible(ms: u64) -> bool {
     let mut left = ms;
     while left > 0 {
@@ -611,23 +554,18 @@ fn sleep_interruptible(ms: u64) -> bool {
     false
 }
 
-// ---------------------------------------------------------------------------
 // Node testing (shared by -cbc and -tb)
-// ---------------------------------------------------------------------------
 
-/// Seconds the node is held in its ON state before it is restored.
 pub const TEST_DURATION_SECS: u32 = 10;
 const TEST_SAMPLE_MS: u64 = 500;
-/// Seconds ignored after switching the node ON: the charger needs a moment to
-/// renegotiate, and the first samples are the noisiest.
+/// Initial samples ignored while the charger renegotiates after switching ON.
 const TEST_SETTLE_SECS: u32 = 2;
 const RECOVERY_MAX_SECS: u32 = 5;
 const RECOVERY_SAMPLE_MS: u64 = 250;
 
 /// Battery current below this counts as "not charging".
 const LOW_CURRENT_MA: i32 = 50;
-/// How many consecutive low samples prove a drop. One sample can be a charger
-/// pulse or a rounding artefact; a real bypass holds for every sample.
+/// Consecutive low samples required so isolated charger pulses do not pass as bypass.
 const LOW_WINDOW_SAMPLES: usize = 3;
 /// A test is meaningless when the battery already draws less than this.
 const MIN_TESTABLE_CURRENT_MA: i32 = 100;
@@ -686,7 +624,6 @@ pub struct NodeTestOutcome {
     pub samples: usize,
     /// Samples below `LOW_CURRENT_MA` after the settling window.
     pub steady_low: usize,
-    /// Samples taken after the settling window.
     pub settled_samples: usize,
     /// Battery current measured after the restore (0 when never measured).
     pub recovered_ma: i32,
@@ -707,13 +644,7 @@ impl NodeTestOutcome {
     }
 }
 
-/// Rank a passing node with what the test actually measured.
-///
-/// There is no static list of "real bypass" paths that holds across ROMs, so
-/// the order is derived from the run itself: how much of the observation window
-/// stayed at zero current (steadiness) and how much of the charge rate came back
-/// afterwards (clean restore). A node that only pulses the current down scores
-/// lower than one that holds it at zero, and a clean restore breaks ties.
+/// Score a passing node by `(steady_low_pct, recovered_pct)` so sustained zero-current holds beat pulses, with restore rate breaking ties.
 fn node_quality(outcome: &NodeTestOutcome) -> (i32, i32) {
     let steady = if outcome.settled_samples == 0 {
         0
@@ -733,9 +664,7 @@ fn median_ma(values: &mut [i32]) -> i32 {
     values[values.len() / 2]
 }
 
-/// Longest run of consecutive samples below `LOW_CURRENT_MA`, skipping the
-/// settling window. A real bypass holds low for every sample; a charge pulse
-/// only produces isolated zeros.
+/// Longest consecutive run below `LOW_CURRENT_MA` after `skip` settling samples.
 fn longest_low_run(samples: &[i32], skip: usize) -> usize {
     let mut best = 0;
     let mut run = 0;
@@ -762,9 +691,7 @@ fn node_value(node: &BypassNode) -> String {
         .unwrap_or_else(|| "?".to_string())
 }
 
-/// True when the node is readable and has fallen back to its OFF value while
-/// the test was running, i.e. something else (charger HAL, kernel, another
-/// app) reverted our write.
+/// True if the readable node reverted to `off_val` mid-test (overridden by HAL or kernel).
 fn node_fell_back(node: &BypassNode) -> bool {
     match fileops::read_first_line(node.path) {
         Some(v) => {
@@ -775,11 +702,7 @@ fn node_fell_back(node: &BypassNode) -> bool {
     }
 }
 
-/// Pre-flight shared by every node test.
-///
-/// Refuses to test when a result cannot mean anything: no charger, unreadable
-/// current, or a battery that already draws almost nothing (full, or a charge
-/// switch left latched by an earlier run).
+/// Refuse to test unless plugged in with readable current >= `MIN_TESTABLE_CURRENT_MA`.
 pub fn test_preflight() -> Result<i32, String> {
     if !is_plugged() {
         return Err("charger not detected, plug in first".to_string());
@@ -794,23 +717,12 @@ pub fn test_preflight() -> Result<i32, String> {
     Ok(baseline)
 }
 
-/// Current that proves charging resumed.
-///
-/// A latched node leaves the battery at ~0 mA, so any reading near the normal
-/// charge rate is enough. Halving the baseline was too strict: after a bypass
-/// the phone renegotiates the charger contract and often resumes at a third of
-/// the original rate.
+/// Minimum post-restore current; 25% of baseline tolerates slower renegotiated charger contracts.
 fn recovery_target(baseline_ma: i32) -> i32 {
     std::cmp::max(MIN_TESTABLE_CURRENT_MA, baseline_ma / 4)
 }
 
-/// Let the charger settle after the previous node was toggled.
-///
-/// A node test cuts charging for about twelve seconds. When it ends the charger
-/// renegotiates its contract and the current climbs back over several seconds,
-/// so testing again immediately would judge the next node against a battery
-/// that is still recovering (347 mA instead of 2258 mA). Wait a short pause and
-/// then for the current to be readable and steady again.
+/// Wait for charger current to stabilize after a toggle before using it as the next node's baseline.
 fn wait_for_settled_baseline() -> i32 {
     const PAUSE_MS: u64 = 3_000;
     const WAIT_MS: u64 = 15_000;
@@ -836,8 +748,7 @@ fn wait_for_settled_baseline() -> i32 {
     read_current_ma_checked().unwrap_or(-1)
 }
 
-/// Two consecutive readings are settled when both are measurable and within
-/// 15% of each other, i.e. the charger is no longer ramping back up.
+/// Settled when two consecutive measurable readings stay within 15% (no longer ramping up).
 fn reading_is_settled(prev: i32, now: i32) -> bool {
     if prev < MIN_TESTABLE_CURRENT_MA || now < MIN_TESTABLE_CURRENT_MA {
         return false;
@@ -845,9 +756,7 @@ fn reading_is_settled(prev: i32, now: i32) -> bool {
     (now - prev).abs() * 100 <= prev.max(now) * 15
 }
 
-/// After the node is restored, charging must come back. Without this the test
-/// cannot tell "the node controls this current" from "current happened to be
-/// low", and it also catches a restore that silently failed.
+/// Confirm charging resumes after restore to prove node control and detect silent restore failures.
 fn verify_recovery(baseline_ma: i32) -> (NodeVerdict, i32) {
     let target = recovery_target(baseline_ma);
     let mut best = 0;
@@ -865,21 +774,14 @@ fn verify_recovery(baseline_ma: i32) -> (NodeVerdict, i32) {
     (NodeVerdict::NoRecovery { ma: best }, best)
 }
 
-/// Hold a node in its ON state and decide whether it produced a usable bypass.
-///
-/// A node passes only when all of these hold:
-///   1. battery current drops below 50 mA (median of the samples),
-///   2. the charger still feeds the system: input current stays >= 50 mA, or,
-///      when input current is unreadable, the battery is not discharging,
-///   3. current recovers after the node is restored.
+/// Hold a node ON and pass only if battery current drops below `LOW_CURRENT_MA` for
+/// `LOW_WINDOW_SAMPLES`, the charger still powers the device, and current recovers on restore.
 pub fn test_node(node: &BypassNode, verbose: bool) -> NodeTestOutcome {
     install_test_signal_handlers();
     let baseline = read_current_ma_checked();
     let baseline_ma = baseline.unwrap_or(-1);
 
-    // With no charge current there is nothing to drop, so a low reading after
-    // the write proves nothing. Leaving the node untouched keeps a scan from
-    // reporting fake bypasses - and from cutting a charge session for nothing.
+    // Skip touching the node without a measurable charge baseline to avoid false passes.
     if baseline.is_none() {
         return NodeTestOutcome::none(NodeVerdict::UnreadableCurrent, baseline_ma, baseline_ma);
     }
@@ -963,8 +865,7 @@ pub fn test_node(node: &BypassNode, verbose: bool) -> NodeTestOutcome {
     let samples = battery.len();
     let lowest = battery.iter().copied().min().unwrap_or(-1);
     let highest = battery.iter().copied().max().unwrap_or(-1);
-    // Clamp the settling window: if only a few samples arrived (unreadable
-    // node), skipping all of them would make the test impossible to pass.
+    // Clamp settle skip so sparse sample runs still retain at least one evaluated sample.
     let skip = settle_samples.min(samples.saturating_sub(1));
     let low_run = longest_low_run(&battery, skip);
     let needed_low_run = LOW_WINDOW_SAMPLES.min(samples - skip);
@@ -1027,12 +928,8 @@ pub fn test_node(node: &BypassNode, verbose: bool) -> NodeTestOutcome {
     }
 }
 
-// ---------------------------------------------------------------------------
-// disable_bypass
-// ---------------------------------------------------------------------------
 pub fn disable_bypass(ctx: &mut DaemonContext) {
-    // The write-ahead record is authoritative even when no path is configured:
-    // it exists precisely because a node may still be ON.
+    // Always replay any pending record first, even if no bypass path is configured.
     if fileops::exists(PENDING_RESTORE_FILE) {
         let _ = replay_pending_at(PENDING_RESTORE_FILE);
     }
@@ -1053,9 +950,6 @@ pub fn disable_bypass(ctx: &mut DaemonContext) {
     log_warn!("bypass", "disable requested but node={} not in table", path_key);
 }
 
-// ---------------------------------------------------------------------------
-// enable_bypass
-// ---------------------------------------------------------------------------
 pub fn enable_bypass(ctx: &DaemonContext) -> i32 {
     if fileops::exists(PENDING_RESTORE_FILE) {
         log_warn!(
@@ -1084,12 +978,7 @@ pub fn enable_bypass(ctx: &DaemonContext) -> i32 {
     -2
 }
 
-// ---------------------------------------------------------------------------
-// check_bypass_compatibility
-// ---------------------------------------------------------------------------
-
-/// Save the last scan to disk so its result can still be inspected after the
-/// console is gone or the app was closed.
+/// Persist the scan report so results remain readable after the console or app closes.
 fn write_check_report(lines: &[String], result: &str) -> String {
     let path = format!("{}/last_check", crate::core::BYPASSCHG_CONFIG);
     let stamp = std::time::SystemTime::now()
@@ -1154,9 +1043,7 @@ pub fn check_bypass_compatibility() -> i32 {
         available_count, total_nodes
     );
 
-    // Every available node is tested, not just the first one that works: the
-    // ranking below needs a measured comparison, and the per-node verdicts are
-    // what the diagnosis report is for.
+    // Test every present node (not just the first pass) so we can rank candidates and log all verdicts.
     let mut working: Vec<(&BypassNode, NodeTestOutcome)> = Vec::new();
 
     for (index, node) in available.iter().enumerate() {
@@ -1167,8 +1054,6 @@ pub fn check_bypass_compatibility() -> i32 {
             node.name
         );
 
-        // A node that was just restored leaves the charger renegotiating, so
-        // give the charge current time to come back and settle before judging.
         if index > 0 {
             let settled = wait_for_settled_baseline();
             println!(
@@ -1225,9 +1110,7 @@ pub fn check_bypass_compatibility() -> i32 {
     }
 
     if !working.is_empty() {
-        // Best first: steadiest zero-current window, then the cleanest restore.
-        // `sort_by` is stable, so identical scores keep the list order and the
-        // choice stays deterministic across runs.
+        // Stable descending sort keeps equal scores in deterministic table order.
         working.sort_by(|a, b| node_quality(&b.1).cmp(&node_quality(&a.1)));
 
         println!(
@@ -1282,9 +1165,7 @@ pub fn check_bypass_compatibility() -> i32 {
     println!("\n\u{1b}[1;31m[-]\u{1b}[0m Final Result: No compatible standby charge node found.");
     println!("\u{1b}[33m[INFO]\u{1b}[0m Summary: {} Scanned, {} Tested, {} Skipped.\u{1b}[0m", total_nodes, available_count, skipped_count);
 
-    // A scan is a diagnostic, not a decision: leave the stored configuration
-    // alone so the result stays visible and the path remains available for a
-    // later restore.
+    // Scan is diagnostic only; keep the stored bypass path intact for later inspection or restore.
     if let Err(reason) = replay_pending_at(PENDING_RESTORE_FILE) {
         println!("\u{1b}[1;31m[!]\u{1b}[0m {}", reason);
         log_warn!(
@@ -1309,9 +1190,6 @@ pub fn check_bypass_compatibility() -> i32 {
     1
 }
 
-// ---------------------------------------------------------------------------
-// test_bypass_node_by_name
-// ---------------------------------------------------------------------------
 pub fn test_bypass_node_by_name(name: &str) -> i32 {
     if name.is_empty() {
         eprintln!("\u{1b}[31m[ERROR]\u{1b}[0m No bypass node name provided.");
@@ -1388,9 +1266,6 @@ fn test_single_node(node: &BypassNode) -> i32 {
     1
 }
 
-// ---------------------------------------------------------------------------
-// print_bypass_path_list
-// ---------------------------------------------------------------------------
 pub fn print_bypass_path_list() {
     println!("\n\u{1b}[36m[DarkniusX Available Standby Charge Path List]\u{1b}[0m");
     println!("---------------------------------------------------------------------------------------");
@@ -1412,10 +1287,8 @@ pub fn print_bypass_path_list() {
     println!("\u{1b}[36m[SUMMARY]\u{1b}[0m Total Nodes: {} | Available on this device: \u{1b}[1;32m{}\u{1b}[0m\n", BYPASS_LIST.len(), found_count);
 }
 
-/// Returns true when `pid` is still alive in `/proc` and its argv[0] still
-/// belongs to `pkg` (or a `pkg:<proc>` subprocess). Used to avoid treating a
-/// partial `background_apps` snapshot (e.g. when a floating window opens and
-/// `getRecentTasks` temporarily omits the game) as a game exit.
+/// True if `pid` is still alive in `/proc` for `pkg` (or `pkg:*`).
+/// Guards against `getRecentTasks` temporarily omitting the game under floating windows.
 fn is_tracked_game_pid_alive(pid: i32, pkg: &str) -> bool {
     if pid <= 0 {
         return false;
@@ -1430,9 +1303,6 @@ fn is_tracked_game_pid_alive(pid: i32, pkg: &str) -> bool {
     name == pkg || name.starts_with(&format!("{pkg}:"))
 }
 
-// ---------------------------------------------------------------------------
-// handle_background_apps_event
-// ---------------------------------------------------------------------------
 pub fn handle_background_apps_event(ctx: &mut DaemonContext) {
     handle_background_apps_event_at(ctx, "/data/adb/.config/DarkniusX/background_apps")
 }
@@ -1450,17 +1320,13 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
     let new_count = if new_count == 0 && ctx.game.game_pid_count > 0 {
         if let Ok(st) = std::fs::metadata(path) {
             if st.len() == 0 {
-                // C copies the old PIDs so the diff below sees "unchanged".
+                // Keep existing PIDs on an empty snapshot so the diff below treats them as unchanged.
                 for i in 0..ctx.game.game_pid_count as usize {
                     new_pids[i] = ctx.game.game_pids[i];
                 }
                 ctx.game.game_pid_count
             } else {
-                // A floating window / freeform overlay can cause Android's
-                // recents snapshot to drop the game temporarily even though
-                // its process is still running. Keep any tracked PID that is
-                // still alive and matches the game package so we don't exit
-                // performance and immediately reapply it when focus returns.
+                // Retain still-alive game PIDs when overlays cause Android recents to drop the game temporarily.
                 let mut alive_count = 0i32;
                 for i in 0..ctx.game.game_pid_count as usize {
                     let pid = ctx.game.game_pids[i];
@@ -1530,9 +1396,7 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
                     if manual { "manual_close" } else { "exit_performance" }, gamestart);
                 restore_resolution_target(ctx, &gamestart);
                 if manual {
-                    // Manual mode has no auto profile switch to clean up, so
-                    // restore the per-app overrides (refresh rate, DND,
-                    // renderer) directly here.
+                    // Manual mode skips auto profile exit, so restore per-app overrides directly.
                     restore_per_app_overrides(ctx);
                 }
                 ctx.game.gamestart = None;
@@ -1550,13 +1414,9 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// handle_dynamic_bypass
-// ---------------------------------------------------------------------------
 /// Hardcoded minimum battery level below which Standby Charge never pauses charging.
 pub const STANDBY_CHARGE_FLOOR_PCT: i32 = 20;
-/// Hysteresis window (in battery percentage points) below the locked session target
-/// before charging resumes.
+/// Battery percentage drop below the session target required before resuming charge.
 pub const STANDBY_CHARGE_HYSTERESIS_PCT: i32 = 2;
 
 fn standby_charge_allowed_for_session(ctx: &DaemonContext) -> bool {
@@ -1594,7 +1454,6 @@ pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
             let target = ctx.bypass.target_level.max(STANDBY_CHARGE_FLOOR_PCT);
 
             if current_battery < STANDBY_CHARGE_FLOOR_PCT {
-                // Never pause charging below the hardcoded 20% safety floor.
                 if ctx.bypass.bypass_applied {
                     log_info!(
                         "bypass",
@@ -1673,11 +1532,6 @@ mod tests {
         ctx
     }
 
-    // -----------------------------------------------------------------------
-    // current unit normalisation (detection accuracy)
-    // -----------------------------------------------------------------------
-
-    // Drivers disagree on the unit: some report mA, some uA.
     #[test]
     fn read_ma_normalises_milliamp_drivers() {
         assert_eq!(parse_current_ma("2500\n", false), Some(2500));
@@ -1685,8 +1539,6 @@ mod tests {
         assert_eq!(parse_current_ma("0\n", false), Some(0));
     }
 
-    // A bypass on a uA driver reads a few thousand uA. That must stay a few
-    // mA: reporting 3600 mA made a working node look like a failed one.
     #[test]
     fn read_ma_normalises_microamp_drivers() {
         assert_eq!(parse_current_ma("2500000\n", true), Some(2500));
@@ -1696,8 +1548,6 @@ mod tests {
         assert_eq!(parse_current_ma("0\n", true), Some(0));
     }
 
-    // The unit is learned from unambiguous magnitudes only, so a bypass reading
-    // cannot flip an already known uA device back to mA.
     #[test]
     fn current_unit_is_learned_from_large_readings() {
         assert!(unit_from_magnitude(10_000));
@@ -1707,8 +1557,6 @@ mod tests {
         assert!(!unit_from_magnitude(0));
     }
 
-    // Unreadable must stay distinguishable from a real 0 mA reading, otherwise
-    // "cannot read current" is indistinguishable from "bypass works".
     #[test]
     fn read_ma_reports_unreadable_as_none() {
         assert_eq!(parse_current_ma("nonsense\n", false), None);
@@ -1727,8 +1575,6 @@ mod tests {
         assert_eq!(median_ma(&mut b), 20);
     }
 
-    // A bypass makes the charger renegotiate, so recovery often lands well
-    // below the original rate - still far above the ~0 mA of a latched node.
     #[test]
     fn recovery_target_tolerates_renegotiated_rate() {
         assert_eq!(recovery_target(2500), 625);
@@ -1736,8 +1582,6 @@ mod tests {
         assert_eq!(recovery_target(0), MIN_TESTABLE_CURRENT_MA);
     }
 
-    // Between two node tests the charger ramps back up. Only two readings that
-    // are both measurable and close to each other count as settled.
     #[test]
     fn settle_requires_measurable_steady_current() {
         assert!(reading_is_settled(2000, 2100));
@@ -1746,9 +1590,6 @@ mod tests {
         assert!(!reading_is_settled(200, 900));
     }
 
-    // The scan has no static table of "real bypass" paths, so the ranking comes
-    // from the run: a node that holds zero current for the whole window beats
-    // one that only pulses down, and a clean restore breaks ties.
     #[test]
     fn quality_prefers_steady_bypass_and_clean_restore() {
         let steady = |low: usize, settled: usize, recovered: i32| NodeTestOutcome {
@@ -1774,10 +1615,6 @@ mod tests {
         tie.sort_by(|a, b| node_quality(&b.1).cmp(&node_quality(&a.1)));
         assert_eq!(tie[0].0, "first");
     }
-
-    // -----------------------------------------------------------------------
-    // write-ahead restore record
-    // -----------------------------------------------------------------------
 
     fn sample_record(path: &str, off_val: &str) -> PendingRestore {
         PendingRestore {
@@ -1808,7 +1645,6 @@ mod tests {
         assert_eq!(PendingRestore::parse("name=NODE\npid=7\n"), None);
     }
 
-    // Replay must actually write the OFF value, not just delete the record.
     #[test]
     fn replay_restores_node_and_clears_record() {
         let node = tmp_file("node", "0 1");
@@ -1819,14 +1655,11 @@ mod tests {
         assert!(!pending.exists());
     }
 
-    // If the write fails the record has to survive, otherwise the only memory
-    // of what needs restoring is gone.
     #[test]
     fn replay_keeps_record_when_write_fails() {
         use std::os::unix::fs::PermissionsExt;
 
-        // Unwritable target: a directory. It lives in its own subdir because
-        // replay chmods the target, and that must not hit the shared temp dir.
+        // Use a dedicated subdir as an unwritable target because replay calls chmod on it.
         let dir = std::env::temp_dir().join(format!("darkniusx_restore_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pending = tmp_file(
@@ -1854,7 +1687,6 @@ mod tests {
         assert_eq!(replay_pending_at(missing.to_str().unwrap()), Ok(false));
     }
 
-    // A single low sample is a charge pulse; only a window counts as a drop.
     #[test]
     fn longest_low_run_needs_consecutive_samples() {
         assert_eq!(longest_low_run(&[0, 2400, 0, 1200, 0], 0), 1);
@@ -1865,13 +1697,10 @@ mod tests {
 
     #[test]
     fn longest_low_run_skips_settling_samples() {
-        // High current at the start is the charger renegotiating, not a result.
         assert_eq!(longest_low_run(&[3600, 2400, 0, 0, 0], 2), 3);
         assert_eq!(longest_low_run(&[0, 0, 1200, 1200], 2), 0);
     }
 
-    // A verdict must never claim success without the charger still feeding the
-    // system; these are the cases that used to be reported as "working node".
     #[test]
     fn verdicts_describe_the_failure() {
         assert!(NodeVerdict::BatteryDischarging { ma: 0 }.describe().contains("discharging"));
@@ -1885,9 +1714,6 @@ mod tests {
         assert_eq!(NodeVerdict::Pass.describe(), "bypass verified");
     }
 
-    // C copies the old PIDs when the file is empty, so the diff sees
-    // "unchanged" and keeps them. The old Rust skipped the copy and
-    // overwrote the tracked PID with 0.
     #[test]
     fn empty_background_preserves_pids() {
         let mut ctx = ctx_with_game();
@@ -1898,13 +1724,10 @@ mod tests {
         assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
     }
 
-    // Normal case: file lists a different live PID -> tracked PIDs update,
-    // the game is NOT dropped.
     #[test]
     fn background_updates_pids_without_drop() {
         let mut ctx = ctx_with_game();
-        // get_pids_of_at validates the pid against /proc, so use this live
-        // process (with its real uid) instead of an arbitrary number.
+        // Use self PID/UID because get_pids_of_at verifies entries against /proc.
         let pid = std::process::id() as i32;
         let uid = std::fs::metadata("/proc/self").map(|m| m.uid() as i32).unwrap_or(10001);
         let f = tmp_file("bgapps", &format!("com.test.game {pid} {uid}\n"));
@@ -1914,8 +1737,6 @@ mod tests {
         assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
     }
 
-    // Floating window case: background_apps drops the game temporarily, but
-    // the tracked PID is still alive with matching cmdline -> do NOT exit.
     #[test]
     fn partial_background_preserves_live_game_pid() {
         let pid = std::process::id() as i32;
@@ -1937,8 +1758,6 @@ mod tests {
         assert_eq!(ctx.game.gamestart.as_deref(), Some(proc_name.as_str()));
     }
 
-    // Real exit: background_apps drops the game and the tracked PID is gone ->
-    // gamestart is cleared.
     #[test]
     fn dead_game_pid_clears_gamestart() {
         let mut ctx = ctx_with_game();
@@ -1955,7 +1774,6 @@ mod tests {
     fn standby_charge_depends_on_active_app_not_performance_profile() {
         use crate::core::{GameConfig, ProfileMode};
 
-        // Active app + global standby_chg=true works even in Balanced/Eco mode.
         let mut ctx = ctx_with_game();
         ctx.profile.cur_mode = ProfileMode::BalancedProfile;
         ctx.config.standby_chg = true;
@@ -1965,23 +1783,19 @@ mod tests {
         ctx.profile.cur_mode = ProfileMode::EcoMode;
         assert!(standby_charge_allowed_for_session(&ctx));
 
-        // Per-app false overrides global true.
         GameConfig::set_field(&mut ctx.opts.bypass_charging, "false");
         assert!(!standby_charge_allowed_for_session(&ctx));
 
-        // Per-app true overrides global false.
         ctx.config.standby_chg = false;
         GameConfig::set_field(&mut ctx.opts.bypass_charging, "true");
         assert!(standby_charge_allowed_for_session(&ctx));
 
-        // Without an active AZenith app, PerformanceProfile alone does NOT enable it.
         ctx.game.gamestart = None;
         ctx.profile.cur_mode = ProfileMode::PerformanceProfile;
         ctx.config.standby_chg = true;
         GameConfig::set_field(&mut ctx.opts.bypass_charging, "true");
         assert!(!standby_charge_allowed_for_session(&ctx));
 
-        // Screen off (after 10s grace) disables Standby Charge even with an active app.
         let mut ctx = ctx_with_game();
         ctx.config.standby_chg = true;
         GameConfig::set_field(&mut ctx.opts.bypass_charging, "default");
