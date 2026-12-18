@@ -203,13 +203,8 @@ pub fn restartservice() {
     }
 }
 
-/// Resolves a renderer selection into valid AOSP properties:
-/// `(debug.hwui.renderer, debug.renderengine.backend, ro.hwui.use_vulkan)`.
-///
-/// `debug.hwui.renderer` only recognizes `"skiavk"` and `"skiagl"` on Android 10+;
-/// `"skiavkthreaded"` and `"skiaglthreaded"` are SurfaceFlinger RenderEngine
-/// backends introduced in Android 12 (API 31). Legacy saved values (`opengl`,
-/// `openglthreaded`, `gles`, `vulkan`) are mapped to their valid equivalents.
+/// Map a renderer name to `(debug.hwui.renderer, debug.renderengine.backend, ro.hwui.use_vulkan)`.
+/// Android 10+ HWUI only accepts `skiavk`/`skiagl`; threaded RenderEngine backends require API 31+.
 fn resolve_renderer_props(
     renderer: &str,
     sdk: u32,

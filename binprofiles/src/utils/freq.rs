@@ -43,7 +43,6 @@ pub fn which_midfreq(path: &str) -> Option<u64> {
     if freqs.is_empty() {
         return None;
     }
-    // Equivalent to the awk middle-value logic
     Some(freqs[freqs.len() / 2])
 }
 
@@ -59,7 +58,6 @@ pub fn setfreqs(file: &str, target: u64) -> u64 {
         .unwrap_or(&target)
 }
 
-/// Maximum GPU frequency parsed from the MediaTek OPP dump.
 pub fn get_mtk_gpu_max_freq() -> Option<u64> {
     let content = fs::read_to_string("/proc/gpufreq/gpufreq_opp_dump").unwrap_or_default();
     content.lines()
@@ -68,7 +66,6 @@ pub fn get_mtk_gpu_max_freq() -> Option<u64> {
         .max()
 }
 
-/// Re-apply the balanced frequency at runtime
 pub fn applyfreqbalance() {
     if Path::new("/proc/ppm").exists() {
         setfreqppm();
@@ -77,7 +74,6 @@ pub fn applyfreqbalance() {
     }
 }
 
-/// Re-apply the performance frequency at runtime.
 pub fn applyfreqgame() {
     if Path::new("/proc/ppm").exists() {
         setgamefreqppm();
@@ -207,7 +203,6 @@ pub fn setgamefreqppm() {
                 .unwrap_or_default().trim().parse().unwrap_or(0);
             let avail_file = format!("{}/scaling_available_frequencies", p_str);
 
-            // Encore: lite mode => max stays at max, min goes to mid freq
             let cpu_minfreq = if litemode {
                 which_midfreq(&avail_file).unwrap_or(cpu_maxfreq)
             } else {

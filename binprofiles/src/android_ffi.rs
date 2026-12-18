@@ -1,8 +1,5 @@
-//! Android C bindings (liblog + bionic time helpers).
-//!
-//! Declarations only, mirroring `thermalcore/src/android_ffi.rs`. The logging
-//! policy (paths, rotation, line shape) lives in `utils::logging` and follows
-//! `archdaemon/jni/src/log/logger.c`.
+//! Android C bindings (liblog, bionic time, and system properties), mirroring `thermalcore/src/android_ffi.rs`.
+//! Logging policy lives in `utils::logging` and matches `archdaemon/jni/src/log/logger.c`.
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -18,9 +15,8 @@ unsafe extern "C" {
     fn __android_log_print(prio: c_int, tag: *const c_char, fmt: *const c_char, ...) -> c_int;
 }
 
-/// Take/release the exclusive lock around a log file descriptor, matching the
-/// daemon's `write2file(..., use_flock = true, ...)` contract so concurrent
-/// writers can never interleave half a line.
+/// Exclusive `flock` matching the daemon's `write2file` contract so concurrent
+/// writers never interleave partial log lines.
 pub fn lock_fd(fd: c_int) {
     unsafe { libc::flock(fd, libc::LOCK_EX) };
 }
@@ -29,8 +25,7 @@ pub fn unlock_fd(fd: c_int) {
     unsafe { libc::flock(fd, libc::LOCK_UN) };
 }
 
-/// Mirror one line to logcat. The body goes through `%s` so a literal `%`
-/// inside a message can never be treated as a format specifier.
+/// Mirror one line to logcat via `%s` so literal `%` characters are not treated as format specifiers.
 pub fn logcat(prio: c_int, tag: &str, message: &str) {
     let Ok(c_tag) = CString::new(tag.replace('\0', "")) else { return };
     let Ok(c_msg) = CString::new(message.replace('\0', "")) else { return };
@@ -40,9 +35,8 @@ pub fn logcat(prio: c_int, tag: &str, message: &str) {
     }
 }
 
-/// Local timestamp shaped exactly like the daemon's `timern()`:
-/// `YYYY-MM-DD HH:MM:SS.mmm` (the `[TimeError]` / `[TimeFormatError]`
-/// fallbacks match the C code as well).
+/// Local timestamp formatted as `YYYY-MM-DD HH:MM:SS.mmm` to match the daemon's `timern()`,
+/// including its `[TimeError]` and `[TimeFormatError]` fallbacks.
 pub fn timestamp() -> String {
     let mut ts = unsafe { std::mem::zeroed::<libc::timespec>() };
     if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &raw mut ts) } != 0 {
@@ -67,9 +61,8 @@ pub fn timestamp() -> String {
 /// Property value buffer limit from `<sys/system_properties.h>`.
 const PROP_VALUE_MAX: usize = 92;
 
-/// Read a system property through bionic (`__system_property_get` — the same
-/// call the `getprop` binary makes). `None` when the property is unset or
-/// empty, matching what `getprop <key>` prints for a missing property.
+/// Read a system property via bionic `__system_property_get` (same as `getprop`).
+/// Returns `None` when unset or empty.
 pub fn prop_get(name: &str) -> Option<String> {
     let c_name = CString::new(name).ok()?;
     let mut buf = [0 as c_char; PROP_VALUE_MAX];
@@ -80,10 +73,8 @@ pub fn prop_get(name: &str) -> Option<String> {
     Some(unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned())
 }
 
-/// Set a system property through bionic (`__system_property_set` — the same
-/// call the `setprop` binary makes). Returns `true` on success. This cannot
-/// delete a property or override an `ro.*` one; that is what the `resetprop`
-/// binary is for.
+/// Set a system property via bionic `__system_property_set` (returns `true` on success).
+/// Cannot delete properties or override `ro.*` values; use `resetprop` for those.
 pub fn prop_set(name: &str, value: &str) -> bool {
     let Ok(c_name) = CString::new(name) else { return false };
     let Ok(c_value) = CString::new(value) else { return false };

@@ -1,12 +1,9 @@
-//! Background application handling.
-
 use crate::utils::logging::{log_debug, log_info};
 use std::collections::HashSet;
 use std::process::Command;
 
-/// Force-stop every package that is not visible in any window.
+/// Force-stop invisible packages from `dumpsys window displays`, skipping core system apps.
 pub fn clear_background_apps() {
-    // Run dumpsys window displays
     let output = Command::new("dumpsys").args(["window", "displays"]).output();
     let stdout = match output {
         Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -16,10 +13,9 @@ pub fn clear_background_apps() {
     let mut visible_pkgs = HashSet::new();
     let mut invisible_pkgs = HashSet::new();
 
-    // Read the output line by line (same as grep "Task{")
     for line in stdout.lines() {
         if line.contains("Task{") {
-            // Replicates the sed logic: 's/.*A=[0-9]*:\([^ ]*\).*/\1/p'
+            // Extract package name from `A=<uid>:<pkg> ` in dumpsys Task lines.
             if let Some(a_idx) = line.find("A=") {
                 let part = &line[a_idx..];
                 if let Some(colon_idx) = part.find(':') {

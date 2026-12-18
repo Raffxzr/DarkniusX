@@ -1,8 +1,5 @@
-//! System property access and user configuration flags (`config.json` via `archconfig`).
-//!
-//! `getprop` / `setprop` go through bionic directly (see `crate::android_ffi`)
-//! instead of spawning their binaries. `resetprop` still spawns, because only
-//! the Magisk/KSU tool can delete properties and override `ro.*` ones.
+//! System property access and cached `archconfig` flags.
+//! `getprop`/`setprop` call bionic directly; `resetprop` still spawns to delete properties or override `ro.*`.
 
 use crate::android_ffi;
 use crate::utils::logging::log_error;
@@ -44,7 +41,6 @@ pub fn setprop(key: &str, val: &str) {
     }
 }
 
-/// Returns the first non-empty string slice from `values`.
 pub fn first_non_empty<'a>(values: &[&'a str]) -> String {
     values
         .iter()
@@ -54,7 +50,6 @@ pub fn first_non_empty<'a>(values: &[&'a str]) -> String {
         .to_string()
 }
 
-/// Returns the first non-empty string slice from `values`, falling back to `default`.
 pub fn first_or(values: &[&str], default: &str) -> String {
     values
         .iter()
@@ -93,7 +88,6 @@ pub fn get_curprofile() -> String {
         .to_string()
 }
 
-/// Master switch: `disable_tweak = true` disables every tweak.
 pub fn is_tweak_disabled() -> bool {
     cfg().disable_tweak
 }

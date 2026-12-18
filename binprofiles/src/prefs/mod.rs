@@ -29,7 +29,6 @@ fn resetprop(key: &str, val: &str) {
     let _ = Command::new("resetprop").arg("-n").arg(key).arg(val).status();
 }
 
-/// Thin adapter over the profiler's sysfs writer.
 fn write_val(value: &str, path: &str, lock: bool) {
     write_unlock_core(value, path, lock);
 }
@@ -647,7 +646,6 @@ fn apply_disable_thermal() {
     chmod_glob("/sys/devices/virtual/thermal/thermal_zone*/temp", 0o000);
     chmod_glob("/sys/devices/virtual/thermal/thermal_zone*/trip_point_*", 0o000);
 
-    // Qualcomm / Snapdragon msm_thermal & KGSL thermal throttling
     write_val("0", "/sys/module/msm_thermal/core_control/enabled", true);
     write_val("N", "/sys/module/msm_thermal/parameters/enabled", true);
     write_val("0", "/sys/class/kgsl/kgsl-3d0/thermal_pwrlevel", true);
@@ -663,7 +661,7 @@ fn apply_disable_thermal() {
         }
     }
 
-    // MediaTek GPU thermal limit tables (gpufreqv2 & legacy gpufreq)
+    // MediaTek GPU thermal limit tables (gpufreqv2 and legacy gpufreq)
     let gpufreqv2_limit = "/proc/gpufreqv2/limit_table";
     if std::path::Path::new(gpufreqv2_limit).exists() {
         for i in 0..=10 {
@@ -694,7 +692,7 @@ fn apply_disable_thermal() {
         }
     }
 
-    // MediaTek FPSGO thermal, EARA thermal & WMT TX throttling
+    // MediaTek FPSGO, EARA, and WMT TX thermal throttling
     write_val("0", "/sys/kernel/fpsgo/fbt/thrm_enable", true);
     write_val("300000", "/sys/kernel/fpsgo/fbt/thrm_temp_th", true);
     write_val("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu", true);

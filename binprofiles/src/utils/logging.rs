@@ -1,14 +1,5 @@
-//! Status log writer for the profiler.
-//!
-//! Writes straight into the daemon's rotating log files instead of shelling
-//! out to `darkniusx-service`:
-//!
-//! ```text
-//! YYYY-MM-DD HH:MM:SS.mmm LEVEL [component] message
-//! ```
-//!
-//! DEBUG lines go to the verbose log (only when debug mode is on); every other
-//! level goes to the main log. Each line is mirrored to logcat.
+//! Direct file and logcat logger sharing the daemon's rotating log files and line format.
+//! `DEBUG` writes to the verbose log only when debug mode is enabled; other levels write to the main log.
 
 use crate::android_ffi;
 use crate::utils::props::get_debugmode;
@@ -17,22 +8,19 @@ use std::io::Write;
 use std::os::raw::c_int;
 use std::os::unix::io::AsRawFd;
 
-/// Main rotating log — the same file the daemon appends to.
+/// Shared with the daemon's main rotating log.
 const LOG_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusX.log";
-/// Verbose log for DEBUG detail.
 const VERBOSE_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusXVerbose.log";
 const LOG_DIR: &str = "/data/adb/.config/DarkniusX/debug";
 
 /// Logcat tag the daemon uses for companion binaries (`LOG_TAG_PROFILE`).
 const LOGCAT_TAG: &str = "DarkniusX_Profiles";
 
-/// Rotate once a file crosses this size, keeping `<file>.1 .. <file>.N`.
-/// Mirrors `LOG_MAX_BYTES` / `LOG_KEEP_FILES` from `archdaemon/src/core.rs`.
+/// Must match `LOG_MAX_BYTES` / `LOG_KEEP_FILES` in `archdaemon/src/core.rs`.
 const LOG_MAX_BYTES: u64 = 512 * 1024;
 const LOG_KEEP_FILES: usize = 2;
 
-/// Shift <path> -> <path>.1 -> <path>.2 once it exceeds LOG_MAX_BYTES. On any
-/// failure we just keep appending; logging must never take the profiler down.
+/// Ignore rotation errors so logging failures never abort the profiler.
 fn rotate_if_needed(path: &str) {
     let Ok(meta) = fs::metadata(path) else { return };
     if meta.len() < LOG_MAX_BYTES {
@@ -48,8 +36,7 @@ fn rotate_if_needed(path: &str) {
     }
 }
 
-/// Append one pre-formatted line, serialized against concurrent daemon
-/// writers with an exclusive `flock`.
+/// Append one line under an exclusive `flock` shared with the daemon.
 fn append(path: &str, line: &str) {
     rotate_if_needed(path);
 
@@ -60,7 +47,6 @@ fn append(path: &str, line: &str) {
     android_ffi::unlock_fd(fd);
 }
 
-/// Single funnel for every level, so the on-disk shape stays identical.
 fn write_line(level: &str, prio: c_int, verbose: bool, component: &str, message: &str) {
     let _ = fs::create_dir_all(LOG_DIR);
 
@@ -73,25 +59,21 @@ fn write_line(level: &str, prio: c_int, verbose: bool, component: &str, message:
     android_ffi::logcat(prio, LOGCAT_TAG, &format!("[{component}] {message}"));
 }
 
-/// DEBUG detail for an external component. Only emitted when debug mode is on;
-/// routed to the verbose log so the main log stays readable.
+/// Emitted only when debug mode is enabled; written to the verbose log.
 pub fn log_debug(component: &str, message: &str) {
     if get_debugmode() {
         write_line("DEBUG", android_ffi::ANDROID_LOG_DEBUG, true, component, message);
     }
 }
 
-/// A significant, low-frequency event (start/stop/profile change/config reload).
 pub fn log_info(component: &str, message: &str) {
     write_line("INFO", android_ffi::ANDROID_LOG_INFO, false, component, message);
 }
 
-/// An oddity the caller recovered from; execution continues.
 pub fn log_warn(component: &str, message: &str) {
     write_line("WARN", android_ffi::ANDROID_LOG_WARN, false, component, message);
 }
 
-/// An operation failed and needs attention. Include path/value/error context.
 pub fn log_error(component: &str, message: &str) {
     write_line("ERROR", android_ffi::ANDROID_LOG_ERROR, false, component, message);
 }

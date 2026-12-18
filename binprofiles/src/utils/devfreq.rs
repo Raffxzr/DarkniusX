@@ -1,10 +1,10 @@
-//! devfreq helpers: unlock / pin device frequencies (GPU, MIF, etc).
+//! Devfreq frequency pinning and unlocking helpers (GPU, MIF, DRAM).
 
 use crate::utils::freq::{which_maxfreq, which_midfreq, which_minfreq};
 use crate::utils::sysfs::{write_lock, write_unlock};
 use std::path::Path;
 
-/// max = highest frequency, min = lowest frequency (full range, unlocked).
+/// Restore full `[min, max]` frequency range without locking sysfs nodes.
 pub fn devfreq_unlock(path: &str) {
     let avail = format!("{}/available_frequencies", path);
     if !Path::new(&avail).exists() { return; }
@@ -15,7 +15,7 @@ pub fn devfreq_unlock(path: &str) {
     }
 }
 
-/// max = min = highest frequency (locked to max performance).
+/// Pin and lock both `min_freq` and `max_freq` to the highest frequency.
 pub fn devfreq_max_perf(path: &str) {
     let avail = format!("{}/available_frequencies", path);
     if !Path::new(&avail).exists() { return; }
@@ -26,7 +26,7 @@ pub fn devfreq_max_perf(path: &str) {
     }
 }
 
-/// max = highest (locked), min = middle frequency (locked).
+/// Lock `min_freq` to the middle frequency and `max_freq` to the highest.
 pub fn devfreq_mid_perf(path: &str) {
     let avail = format!("{}/available_frequencies", path);
     if !Path::new(&avail).exists() { return; }
@@ -37,7 +37,7 @@ pub fn devfreq_mid_perf(path: &str) {
     }
 }
 
-/// max = min = lowest frequency (locked, power saving mode).
+/// Pin and lock both `min_freq` and `max_freq` to the lowest frequency.
 pub fn devfreq_min_perf(path: &str) {
     let avail = format!("{}/available_frequencies", path);
     if !Path::new(&avail).exists() { return; }

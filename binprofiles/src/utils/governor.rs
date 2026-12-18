@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Governor detection, fallback and installation (CPU, I/O scheduler, Mali GPU)
-//! plus the HWUI renderer. All of it runs during `initialize`.
+//! CPU governor, I/O scheduler, Mali GPU governor, and HWUI renderer setup.
 
 use crate::utils::logging::{log_info, log_warn};
 use crate::utils::props::cfg;
@@ -64,7 +63,6 @@ pub fn sets_mali_gov(gov: &str) {
     }
 }
 
-/// Apply the CPU governor, I/O scheduler and Mali GPU governor together.
 pub fn apply_custom_governor_io(perf_gov: &str, perf_io: &str, mali_gov: &str) {
     setgov(perf_gov);
     log_info("cpu", &format!("applying governor gov={}", perf_gov));
@@ -95,7 +93,6 @@ pub fn init_cpu_governor() {
     let current_cfg = archconfig::load();
     log_info("cpu", &format!("default governor detected gov={}", default_gov));
 
-    // Handle fallback if default is 'performance'
     if default_gov == "performance" && current_cfg.custom_default_cpu_gov.is_empty() {
         log_info("cpu", "default governor is performance, searching fallback");
         let avail_govs = fs::read_to_string(format!("{}/scaling_available_governors", cpu_path)).unwrap_or_default();
@@ -116,7 +113,6 @@ pub fn init_cpu_governor() {
 
     let detected_default_gov = default_gov.clone();
 
-    // Apply custom governor if set
     if !current_cfg.custom_default_cpu_gov.is_empty() {
         default_gov = current_cfg.custom_default_cpu_gov.clone();
     }
@@ -156,7 +152,7 @@ pub fn init_io_scheduler() {
     let sched_file = format!("{}/scheduler", io_path);
     chmod(&sched_file, 0o644);
 
-    // Parse active IO scheduler (the one inside brackets [])
+    // Kernel marks the active I/O scheduler in brackets (e.g. `[mq-deadline]`).
     let mut default_io = String::new();
     let sched_content = fs::read_to_string(&sched_file).unwrap_or_default();
     if let Some(start) = sched_content.find('[') {
@@ -169,7 +165,6 @@ pub fn init_io_scheduler() {
     let detected_default_io = default_io.clone();
     let current_cfg = archconfig::load();
 
-    // Apply custom IO if set
     if !current_cfg.custom_default_io.is_empty() {
         default_io = current_cfg.custom_default_io.clone();
     }
