@@ -87,11 +87,7 @@ import zr.darkniusx.ui.viewmodel.TweakViewModel
 import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.component.gamepadScreenEntry
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline and the rows carry no keys of their
- * own. Sections are in here too -- a heading is a legitimate landing spot.
- */
+// Positional LazyColumn item indices for search jumps (including section headings); rows carry no keys.
 private val GOV_ROW_ITEMS: Map<String, Int> = mapOf(
     "gov.cpu" to 1,
     "gov.cpu_default" to 2,
@@ -124,8 +120,6 @@ fun GovSettings(
         scrollState = listState,
     )
 
-    // Search results land here: entry id -> the LazyColumn item
-    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("gov.") },
         indexOf = { id -> GOV_ROW_ITEMS[id] }

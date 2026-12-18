@@ -92,11 +92,7 @@ import zr.darkniusx.ui.component.*
 import zr.darkniusx.ui.component.GamepadStickScrollEffect
 
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline inside the screen and the rows
- * carry no keys of their own.
- */
+// Positional LazyColumn item indices for search jumps; rows are inline and carry no keys.
 private val ABOUT_ROW_ITEMS: Map<String, Int> = mapOf(
     "about.collaborators" to 5,
     "about.libraries" to 2,
@@ -122,8 +118,6 @@ fun AboutScreen(navController: NavController) {
         },
     )
 
-    // Search results land here: entry id -> the LazyColumn item
-    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("about.") },
         indexOf = { id -> ABOUT_ROW_ITEMS[id] }

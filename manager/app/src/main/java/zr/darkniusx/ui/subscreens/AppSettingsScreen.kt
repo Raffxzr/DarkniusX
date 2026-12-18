@@ -194,7 +194,7 @@ fun AppSettingsScreen(
         else -> 0
     }
     
-    // Removed DisposableEffect calling loadApps onDispose to prevent animation lag.
+    // Avoid refreshing loadApps in onDispose; it causes exit animation lag.
 
 
     val isLandscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -213,9 +213,6 @@ fun AppSettingsScreen(
         scrollState = if (isLandscape) landscapeRightListState else portraitListState,
     )
 
-    // Each region is built once and the layouts only decide where it goes: portrait stacks them
-    // in one column, landscape keeps identity and its switch on the left and the tweaks they
-    // gate on the right.
     val bannerItem: LazyListScope.() -> Unit = {
         item {
             Spacer(modifier = Modifier.height(16.dp))
@@ -237,19 +234,12 @@ fun AppSettingsScreen(
 
     val headerItem: LazyListScope.() -> Unit = {
         item {
-            // The header is the app's icon and name, which are known from the
-            // package manager regardless of how AZenith is configured for it.
-            // It used to be gated on `config != null`, but turning the master
-            // switch off REMOVES the app's entry from the config map, so the
-            // header collapsed into a skeleton for every app AZenith was not
-            // tuned for -- including one the user had just switched off. Only
-            // the rows below depend on the config; those keep their own gate.
+            // Keep header ungated by config: turning master off removes the config entry, while PackageManager data stays valid.
             AppHeader(appDetails, packageName, compact = isLandscape)
         }
     }
 
-    // The switch gates every row under it, so it sits in the panel that holds them rather than
-    // beside the app's name, where a long name used to push it off the first screenful.
+    // Placed in the tweaks pane in landscape so long app names do not push it off-screen.
     val switchItem: LazyListScope.() -> Unit = {
         item {
             ExpressiveList(
@@ -540,8 +530,7 @@ fun AppSettingsScreen(
                         .hazePageSource(),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Left pane: what the app is. It holds no focus target of its own, so the
-                    // d-pad seed stays in the pane below.
+                    // Left pane has no focus targets, so gamepadScreenEntry stays on the right pane.
                     LazyColumn(
                         modifier = Modifier
                             .weight(0.36f)
@@ -555,8 +544,6 @@ fun AppSettingsScreen(
                         headerItem()
                     }
 
-                    // Right pane: the switch that gates the app, and everything DarkniusX does to it
-                    // once that switch is on.
                     LazyColumn(
                         state = landscapeRightListState,
                         modifier = Modifier
@@ -623,8 +610,7 @@ fun AppHeader(
     val density = LocalDensity.current
     
 
-    // A landscape side pane gives the same header a fraction of the height, so the tile and the
-    // 32dp of breathing room that read as generous in portrait push the version chip off the pane.
+    // Compact sizing prevents the header from pushing the version chip off the shorter landscape pane.
     val tileSize = if (compact) 68.dp else 100.dp
     val targetSizePx = remember(tileSize, density) {
         with(density) { tileSize.roundToPx() }

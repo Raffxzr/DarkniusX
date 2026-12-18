@@ -86,11 +86,7 @@ import zr.darkniusx.ui.util.RebootManager
 import zr.darkniusx.ui.util.getChipsetVendor
 
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline inside the screen and the rows
- * carry no keys of their own.
- */
+// Positional LazyColumn item indices for search jumps; rows are inline and carry no keys.
 private val PREFS_ROW_ITEMS: Map<String, Int> = mapOf(
     "prefs.gpu_mali" to 2,
     "prefs.jit" to 2,
@@ -116,8 +112,6 @@ fun PreferenceTweakScreen(navController: NavController) {
         scrollState = listState,
     )
 
-    // Search results land here: entry id -> the LazyColumn item
-    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("prefs.") },
         indexOf = { id -> PREFS_ROW_ITEMS[id] }
@@ -136,7 +130,6 @@ fun PreferenceTweakScreen(navController: NavController) {
     var dlogcat by remember { mutableStateOf<Boolean?>(null) }
     var distherm by remember { mutableStateOf<Boolean?>(null) }
 
-    // Load all properties asynchronously - skeleton shows immediately while loading
     LaunchedEffect(Unit) {
         isFullModeEnabled = DebugUtils.isFullModeEnabled()
         val (loadedVendor, cfg) = withContext(Dispatchers.IO) {
@@ -152,7 +145,6 @@ fun PreferenceTweakScreen(navController: NavController) {
         dlogcat = cfg.killLogd
         distherm = cfg.disableThermal
 
-        // Capture baselines after all values are loaded
         if (socType != null && schedTunes != null && sflstate != null && jitstate != null && 
             malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null && distherm != null) {
             RebootManager.captureBaselineOnce("pref_schedtunes", schedTunes!!)
@@ -166,7 +158,6 @@ fun PreferenceTweakScreen(navController: NavController) {
         }
     }
 
-    // --- Reboot confirm dialog plumbing ---
     var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
     val rebootDialog = rememberConfirmDialog(
         onConfirm = {
@@ -189,7 +180,6 @@ fun PreferenceTweakScreen(navController: NavController) {
             apply()
         }
     }
-    // ---------------------------------------
 
 
     Scaffold(

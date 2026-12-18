@@ -614,7 +614,6 @@ private fun TelemetryHeroCard(
     val timestamp = FpsTelemetryRepo.formatTimestamp(session.startEpochSec)
     val smoothnessPct = remember(session, samples) { computeSmoothnessPct(session, samples) }
 
-    // Pick up to 3 non-empty headline KPIs for the bottom strip
     val kpiItems = buildList {
         session.primaryFpsAvg?.let { add(TelemetryMetricRow("Avg FPS", "$it")) }
         session.fpsLow1?.let { add(TelemetryMetricRow("1% Low", String.format(Locale.US, "%.1f", it))) }
@@ -1157,7 +1156,6 @@ private fun TelemetryTimelineCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header row: metric selector pill (opens AZenithSheet) + scrub time / peak readout
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1457,7 +1455,6 @@ private fun TelemetryTimelineCard(
                         }
                     }
 
-                    // X-axis time bounds
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1478,7 +1475,6 @@ private fun TelemetryTimelineCard(
                 }
             }
 
-            // Legend with smooth crossfade + height animation (both growing and shrinking)
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {

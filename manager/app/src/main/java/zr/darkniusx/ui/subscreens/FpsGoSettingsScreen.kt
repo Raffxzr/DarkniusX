@@ -82,11 +82,7 @@ import zr.darkniusx.ui.component.*
 import zr.darkniusx.ui.util.ConfigUtils
 
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline inside the screen and the rows
- * carry no keys of their own.
- */
+// Positional LazyColumn item indices for search jumps; rows are inline and carry no keys.
 private val FPSGO_ROW_ITEMS: Map<String, Int> = mapOf(
     "fpsgo.enable" to 1,
     "fpsgo.ged" to 3,)
@@ -105,8 +101,6 @@ fun FpsGoSettings(navController: NavController) {
         scrollState = listState,
     )
 
-    // Search results land here: entry id -> the LazyColumn item
-    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("fpsgo.") },
         indexOf = { id -> FPSGO_ROW_ITEMS[id] }
@@ -118,9 +112,6 @@ fun FpsGoSettings(navController: NavController) {
     val fpsgostate = remember { mutableStateOf<Boolean?>(null) }
     val fpsgogedstate = remember { mutableStateOf<Boolean?>(null) }
 
-    // One-shot read of the two props; the toggles assign back into these
-    // holders so the switch tracks the tap immediately rather than only
-    // after the screen is torn down and rebuilt.
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val cfg = ConfigUtils.load()

@@ -59,9 +59,6 @@ import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.theme.azShape
 
-/**
- * Experimental switches placeholder.
- */
 @Composable
 fun ExperimentalScreen(navController: NavController) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
