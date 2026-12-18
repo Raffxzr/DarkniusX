@@ -619,7 +619,7 @@ internal suspend fun loadBondedBluetoothDevices(
 ): List<BondedBtDevice> = withContext(Dispatchers.IO) {
     val byMac = LinkedHashMap<String, BondedBtDevice>()
 
-    // 1. Parse Bluedroid bt_config.conf (works without runtime BT permission; includes offline devices).
+    // Parse bt_config.conf first so offline devices work without runtime Bluetooth permission.
     for (path in BT_CONFIG_PATHS) {
         val parsed = runCatching {
             SuFileInputStream.open(path).bufferedReader().useLines { lines ->
@@ -679,7 +679,7 @@ internal suspend fun loadBondedBluetoothDevices(
         }
     }
 
-    // 2. Enrich custom aliases from Android BluetoothAdapter.bondedDevices (API 30+ device.alias).
+    // Enrich custom aliases from BluetoothAdapter.bondedDevices (API 30+ alias).
     runCatching {
         bluetoothManager?.adapter?.bondedDevices?.forEach { dev ->
             val mac = dev.address?.uppercase(Locale.US) ?: return@forEach
@@ -701,7 +701,7 @@ internal suspend fun loadBondedBluetoothDevices(
         }
     }
 
-    // 3. Enrich / fallback from `dumpsys bluetooth_manager` (Bonded devices + Alias lines).
+    // Fall back to dumpsys bluetooth_manager for missing bonded entries or aliases.
     val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
     val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
     val aliasLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}).*?(?:alias|Alias)\\s*[:=]\\s*\"?([^\",}\\]]+)\"?")
@@ -805,7 +805,7 @@ internal fun rememberQuickConnectedBluetoothNames(
         if (!isBtOn) return@remember emptyList()
         val resolved = LinkedHashSet<String>()
 
-        // 1. Active Bluetooth audio endpoints first (Android API 30+ productName carries custom alias).
+        // Active Bluetooth audio endpoints first; API 30+ productName carries custom aliases.
         for (ep in audioEndpoints) {
             val rawName = ep.name.trim()
             if (rawName.isBlank() || rawName == "Bluetooth Audio") continue
@@ -813,7 +813,7 @@ internal fun rememberQuickConnectedBluetoothNames(
             resolved.add(matched?.customAlias?.takeIf { it.isNotBlank() } ?: rawName)
         }
 
-        // 2. Connected MACs from dumpsys -> prefer custom alias; avoid duplicating an audio endpoint.
+        // Add connected dumpsys MACs without duplicating entries already reported by audio.
         for (dev in bondedDevices) {
             if (connectedMacs.contains(dev.mac)) {
                 val alreadyAddedByAudio = audioEndpoints.any { dev.matchesName(it.name) }
@@ -823,7 +823,7 @@ internal fun rememberQuickConnectedBluetoothNames(
             }
         }
 
-        // 3. Connected input devices (e.g. Bluetooth gamepads/keyboards/mice) that match a bonded BT device.
+        // Include connected HID devices (gamepads, keyboards, mice) that match a bonded entry.
         for (input in inputDevices) {
             val matched = bondedDevices.firstOrNull { it.matchesName(input.name) }
             if (matched != null) {

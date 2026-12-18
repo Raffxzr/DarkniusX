@@ -60,9 +60,8 @@ private const val VEIL_COLS = 72
 private const val VEIL_ROWS = 28
 
 /**
- * Single high-resolution zero-allocation 3D translucent Fresnel silk sheet evaluated in one
- * cache-friendly pass using exact analytic surface derivatives `dP/dx x dP/dz0` (no discrete
- * neighbor faceting). Submitted in one GPU `drawVertices(TRIANGLES)` call.
+ * Pre-allocated 3D Fresnel silk mesh using analytic normals (`dP/dx x dP/dz0`) to avoid faceting.
+ * Rendered in a single `drawVertices(TRIANGLES)` call with no per-frame allocations.
  */
 private class SilkSheetLayer(
     private val cols: Int,
@@ -254,10 +253,6 @@ private class SilkSheetLayer(
     }
 }
 
-/**
- * Dual-layer HD 3D Fresnel silk renderer (96x40 primary sheet + 72x28 counter-phase gossamer veil)
- * with anti-aliased dithering and exact analytic normals.
- */
 private class Ps3SilkWaveMesh {
     private val primaryLayer = SilkSheetLayer(PRIMARY_COLS, PRIMARY_ROWS)
     private val veilLayer = SilkSheetLayer(VEIL_COLS, VEIL_ROWS)
@@ -279,7 +274,6 @@ private class Ps3SilkWaveMesh {
         val hm = hubMorph.coerceIn(0f, 1f)
         val flowT = timeSec * 0.52f
 
-        // Secondary gossamer veil slightly offset in phase & depth for lush liquid-silk layering
         veilLayer.updateAndDraw(
             canvas = canvas,
             paint = paint,
@@ -297,7 +291,6 @@ private class Ps3SilkWaveMesh {
             opacityScale = 0.52f
         )
 
-        // Primary HD 96x40 silk sheet
         primaryLayer.updateAndDraw(
             canvas = canvas,
             paint = paint,
@@ -319,13 +312,7 @@ private class Ps3SilkWaveMesh {
 
 private fun fract(v: Float): Float = v - floor(v)
 
-/**
- * Per-particle seed combining `PlayStation-3-XMB` (`particles.js`) with real `lines.qrc`
- * `PARTICLES.mnu` physics:
- * - [flowDir]: ~17.4% counter-flow (`emit neg prob = 0.1739`) vs forward drift.
- * - [isFarBokeh]: rare soft far-plane bokeh orbs (`size far = 0.874`) vs sharp micro-sparks (`size middle`).
- * - [seedZ]: `pow(rand, 8) + 0.1` power-law size distribution.
- */
+/** Per-particle seeds modeled on PS3 XMB `PARTICLES.mnu` distribution and counter-flow ratios. */
 private data class WaveParticle(
     val seedX: Float,
     val seedY: Float,
@@ -362,11 +349,8 @@ private fun buildWaveParticles(count: Int): List<WaveParticle> {
 }
 
 /**
- * Reusable PS3 XMB-inspired true 3D Fresnel silk mesh ribbon (`drawVertices`) with additive
- * sparkle particles.
- *
- * State channels ([waveTime], [waveAlpha], [particleScatter], [hubMorph]) are read inside the
- * `Canvas` draw lambda so callers can animate at full frame rate with zero per-frame recomposition.
+ * PS3 XMB-style 3D Fresnel silk wave with optional additive particles.
+ * Animation lambdas are read inside `Canvas` draw to avoid per-frame recomposition.
  */
 @Composable
 fun ZXGameSpaceWaves(
@@ -410,9 +394,6 @@ fun ZXGameSpaceWaves(
 
         if (!showParticles || particles.isEmpty()) return@Canvas
 
-        // PS3 XMB sparkle particles (`particles.js` + `PARTICLES.mnu`):
-        // bidirectional wrap flow (17.4% counter-flow), vertical sine spread + subtle buoyancy,
-        // dual-frequency quadratic shimmer, DoF bokeh mix, and additive glow.
         val scatter = particleScatter().coerceIn(0f, 1f)
         val scatterFade = (1f - scatter).coerceIn(0f, 1f)
         val baseVis = if (scatter > 0.001f) {
@@ -511,10 +492,7 @@ fun ZXGameSpaceWaves(
 }
 
 /**
- * PlayStation 3 XMB-inspired smoothstep angled Material color gradient background.
- * Mirrors `ps3xmbwave/spline.js` (`g = u * u * (3 - 2 * u)` along an angled axis) using
- * the active Material 3 color scheme so it adapts automatically to Dynamic Color, Light,
- * Dark, and AMOLED themes.
+ * Smoothstep angled gradient background derived from the active Material 3 color scheme.
  */
 @Composable
 fun ZXGameSpaceWavesGradientBackground(
@@ -575,10 +553,7 @@ fun ZXGameSpaceWavesGradientBackground(
     }
 }
 
-/**
- * Self-animated continuous PS3 XMB Waves stage suitable for use as a live wallpaper option
- * in `ZXGameSpaceBackdrop`.
- */
+/** Self-animated [ZXGameSpaceWaves] driven by frame clock for use as a live backdrop. */
 @Composable
 fun ZXGameSpaceWavesWallpaper(
     modifier: Modifier = Modifier,

@@ -193,10 +193,6 @@ import zr.darkniusx.ui.util.setHomeWallpaperEnabled
 import zr.darkniusx.ui.viewmodel.AppSettingsViewModel
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 
-/**
- * Game Space App Tuning Sheet: slides up from below with Material 3 bouncy expressive physics over
- * a Haze-blurred backdrop, styled natively in the two-pane Game Space layout.
- */
 @Composable
 internal fun ZXGameSpaceAppSettingsOverlay(
     visible: Boolean,
@@ -244,7 +240,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
         modifier = Modifier.fillMaxSize(),
         firstFocusRequester = masterRequester
     ) {
-    // Edge-to-edge stationary scrim: smoothly dims and blurs underlying UI and prevents tap-through
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = motion.defaultEffectsSpec()),
@@ -416,7 +411,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Left GameSpace Identity Sidebar
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = scheme.surfaceContainerLow.copy(alpha = 0.90f),
@@ -522,7 +516,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                     }
                                 }
 
-                                // App identity card
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = scheme.surfaceContainerHigh,
@@ -611,7 +604,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                     }
                                 }
 
-                                // Master Switch Card
                                 val masterShape = RoundedCornerShape(18.dp)
                                 val toggleMaster = {
                                     val next = !localMasterOn
@@ -684,7 +676,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 }
                             }
 
-                            // Bottom Quick Actions: Launch & System Info (touch + START/SELECT only, not gamepad-focusable)
+                            // Touch + START/SELECT only: keep Launch and App Info out of D-pad focus.
                             val showPadGlyphs = zr.darkniusx.ui.component.GamepadInput.controllerConnected ||
                                 zr.darkniusx.ui.component.GamepadInput.dpadMode
                             Row(
@@ -759,7 +751,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                         }
                     }
 
-                    // Right GameSpace Tuning Stage
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = scheme.surfaceContainerLow.copy(alpha = 0.85f),
@@ -1129,8 +1120,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                             }
                                         )
                                     }
-                                // Hoisted out of the LazyColumn: an in-window overlay inside a
-                                // lazy item is clipped to the list viewport.
+                                // Hoisted outside the scrolling column so dropdown overlays are not clipped to the viewport.
                                 @Composable
                                 fun boolMenu(
                                     state: ZXDropDownState,
@@ -1201,11 +1191,6 @@ internal fun ZXGameSpaceAppSettingsOverlay(
     }
 }
 
-/**
- * Game Space Wallpaper Personalization Sheet: slides up from below with Material 3 bouncy expressive
- * physics over a Haze-blurred backdrop, styled natively in the two-pane Game Space layout matching
- * [ZXGameSpaceAppSettingsOverlay].
- */
 @Composable
 internal fun ZXGameSpaceWallpaperOverlay(
     visible: Boolean,
@@ -1248,7 +1233,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
         modifier = Modifier.fillMaxSize(),
         firstFocusRequester = wpFirstRequester
     ) {
-    // Edge-to-edge stationary scrim: smoothly dims and blurs underlying UI and prevents tap-through
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = motion.defaultEffectsSpec()),
@@ -1427,7 +1411,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Left GameSpace Identity Sidebar
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = scheme.surfaceContainerLow.copy(alpha = 0.90f),
@@ -1539,7 +1522,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     }
                                 }
 
-                                // App / Home Identity card
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
                                     color = scheme.surfaceContainerHigh,
@@ -1642,7 +1624,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                 }
 
                                 if (!isHome) {
-                                    // Custom Stage Switch Card
                                     val masterShape = RoundedCornerShape(18.dp)
                                     val toggleCustomStage = {
                                         val nextActive = !isOverrideActive
@@ -1788,7 +1769,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                 }
                             }
 
-                            // Bottom Quick Actions: Launch & System Info (only for apps; touch + START/SELECT only, not gamepad-focusable)
+                            // Touch + START/SELECT only: keep Launch and App Info out of D-pad focus.
                             if (!isHome) {
                                 val showPadGlyphs = zr.darkniusx.ui.component.GamepadInput.controllerConnected ||
                                     zr.darkniusx.ui.component.GamepadInput.dpadMode
@@ -1866,7 +1847,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                         }
                     }
 
-                    // Right GameSpace Wallpaper Stage
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = scheme.surfaceContainerLow.copy(alpha = 0.85f),
@@ -1956,7 +1936,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                // Visual Preview Box (118.dp height)
                                                 Surface(
                                                     shape = RoundedCornerShape(16.dp),
                                                     color = scheme.surfaceContainerLowest,
@@ -2040,7 +2019,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                     }
                                                 }
 
-                                                // Symmetrical Action Buttons Column
                                                 Column(
                                                     modifier = Modifier
                                                         .weight(0.52f)
@@ -2156,7 +2134,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 }
                                             }
 
-                                            // Slider 1: Dimming Intensity Layer
                                             val isFollowSystem = !isHome && wallpaperDim < 0
                                             Column(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -2249,7 +2226,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 }
                                             }
 
-                                            // Slider 2: Wallpaper Blur
                                             Column(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp)

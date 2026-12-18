@@ -163,9 +163,6 @@ import zr.darkniusx.ui.util.BgmRepeatMode
 import zr.darkniusx.ui.util.BgmTrack
 import zr.darkniusx.ui.util.fireTapHaptic
 
-/**
- * Adaptive layout modes for the NowPlaying dialog depending on available vertical height.
- */
 private enum class NowPlayingLayoutMode {
     LARGE,
     EXPANDED,
@@ -173,9 +170,6 @@ private enum class NowPlayingLayoutMode {
     ULTRA_COMPACT
 }
 
-/**
- * Now Playing dot indicator for the Game Space status bar.
- */
 @Composable
 internal fun NowPlayingDot(
     visible: Boolean = true,
@@ -248,7 +242,7 @@ internal fun NowPlayingDot(
         prevVisible = visible
 
         if (visible) {
-            // Emergence: morph like a fallen water drop separating from status capsule
+            // Emerge from the status capsule with a droplet stretch.
             isPresent = true
             isExpanded = false
             dropletAlpha.snapTo(1f)
@@ -258,7 +252,6 @@ internal fun NowPlayingDot(
             slotWidthDp.snapTo(0f)
             gapWidthDp.snapTo(0f)
 
-            // Step 1: Open slot and animate droplet out of capsule
             launch {
                 gapWidthDp.animateTo(
                     targetValue = 8f,
@@ -287,7 +280,6 @@ internal fun NowPlayingDot(
                 )
             }
 
-            // Step 2: Liquid stretch & snap squash wobble
             launch {
                 dropletScaleX.animateTo(1.15f, tween(75, easing = FastOutSlowInEasing))
                 onEmergenceImpulse()
@@ -310,16 +302,14 @@ internal fun NowPlayingDot(
                 )
             }
 
-            // Always emerge cleanly as a compact dot on first opening or toggle
             isExpanded = false
         } else {
-            // Dismissal: morph like two water droplets merging into one
+            // Collapse back into the status capsule and trigger merge impact.
             if (isExpanded) {
                 isExpanded = false
                 delay(140L)
             }
 
-            // Move into capsule and collapse slot & gap
             launch {
                 gapWidthDp.animateTo(
                     targetValue = 0f,
@@ -543,7 +533,7 @@ internal fun NowPlayingDot(
                     }
                 }
         ) {
-            // Liquid bridge drawn between status capsule and emerging/merging droplet
+            // Draw metaball bridge connecting the capsule and droplet during emerge/merge.
             val bridgeAlpha = dropletAlpha.value
             if (bridgeAlpha > 0.01f && slotWidthDp.value < 37.5f) {
                 Canvas(
@@ -660,8 +650,7 @@ internal fun NowPlayingDot(
                                 onOpenPanel()
                             }
                     } else if (!isPanelOpen) {
-                        // Top-bar now-playing chip: tap via pointerInput so it
-                        // never becomes a focus target at all.
+                        // Use pointerInput so the top-bar chip never becomes a focus target.
                         Modifier.pointerInput(onOpenPanel) {
                             detectTapGestures {
                                 AudioUtil.playOk(context)
@@ -821,10 +810,7 @@ internal fun NowPlayingDot(
 }
 
 /**
- * Floating morphing dialog for Now Playing.
- * Morphs smoothly from the status dot using an overshoot spring animation.
- * Adaptively fits and re-layouts dynamically based on screen scale and height.
- * The playlist opens UPWARDS covering controls, preserving vertical space.
+ * Floating Now Playing panel anchored to the status bar dot, adapting layout to available height.
  */
 @Composable
 internal fun NowPlayingPanelOverlay(
@@ -884,7 +870,6 @@ internal fun NowPlayingPanelOverlay(
         val dialogTop = (dotTopDp + 8.dp).coerceIn(8.dp, screenHeight - 120.dp)
         val availableHeight = (screenHeight - dialogTop - margin).coerceAtLeast(100.dp)
 
-        // Select adaptive layout mode strictly based on available height in Compose DP
         val layoutMode = when {
             availableHeight < 150.dp -> NowPlayingLayoutMode.ULTRA_COMPACT
             availableHeight < 240.dp -> NowPlayingLayoutMode.COMPACT
@@ -903,13 +888,12 @@ internal fun NowPlayingPanelOverlay(
         val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
         val dialogLeft = clampedRight - dialogWidth
 
-        // Morphing scale and translation origin pivoted at dot
         val tipFractionX = ((dotCenterXDp - dialogLeft) / dialogWidth).coerceIn(0.1f, 0.9f)
         val scale = (0.15f + 0.85f * progress).coerceAtLeast(0.01f)
         val translationY = (1f - progress) * -20f * density.density
         val contentAlpha = (progress / 0.25f).coerceIn(0f, 1f)
 
-        // Fully transparent dismiss layer: Outside click closes the modal without darkening the screen
+        // Transparent dismiss backdrop so outside taps close the panel without dimming.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -957,9 +941,6 @@ internal fun NowPlayingPanelOverlay(
     }
 }
 
-/**
- * Manages the player content and the pull-up playlist sheet that opens UPWARDS.
- */
 @Composable
 private fun NowPlayingDialogWindow(
     layoutMode: NowPlayingLayoutMode,
@@ -985,7 +966,7 @@ private fun NowPlayingDialogWindow(
     val durationMs = track.durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
 
-    // Pull-up playlist progress (0f = collapsed at bottom, 1f = fully covering dialog)
+    // 0f = collapsed at bottom, 1f = expanded over the player controls.
     val playlistProgress = remember { Animatable(0f) }
 
     val collapsedHeight = when (layoutMode) {
@@ -1013,7 +994,6 @@ private fun NowPlayingDialogWindow(
             .height(currentCardHeight)
             .clip(RoundedCornerShape(28.dp))
     ) {
-        // LAYER 1: Player controls underneath
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1067,7 +1047,6 @@ private fun NowPlayingDialogWindow(
             }
         }
 
-        // LAYER 2: Draggable pull-up Playlist Sheet (opens UPWARDS, covering seekbar & controls)
         val currentSheetOffsetY = (totalTravelPx * (1f - playlistProgress.value)).roundToInt()
         val togglePlaylist: () -> Unit = {
             coroutineScope.launch {
@@ -1102,7 +1081,6 @@ private fun NowPlayingDialogWindow(
                 .offset { IntOffset(0, currentSheetOffsetY) }
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header & Drag Handle (44 dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1169,7 +1147,6 @@ private fun NowPlayingDialogWindow(
 
                     Spacer(Modifier.weight(1f))
 
-                    // Center subtle drag handle pill
                     Box(
                         modifier = Modifier
                             .width(36.dp)
@@ -1180,7 +1157,6 @@ private fun NowPlayingDialogWindow(
 
                     Spacer(Modifier.weight(1f))
 
-                    // Right trigger action indicator
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1210,7 +1186,6 @@ private fun NowPlayingDialogWindow(
                     }
                 }
 
-                // Playlist Track List (visible as sheet is pulled up)
                 if (playlistProgress.value > 0.05f) {
                     val listAlpha = ((playlistProgress.value - 0.1f) / 0.9f).coerceIn(0f, 1f)
                     LazyColumn(
@@ -1229,7 +1204,6 @@ private fun NowPlayingDialogWindow(
                             val selectTrack: () -> Unit = {
                                 AudioUtil.playOk(context)
                                 BgmManager.selectTrack(context, item)
-                                // Collapse sheet back down to reveal player controls
                                 coroutineScope.launch {
                                     playlistProgress.animateTo(
                                         targetValue = 0f,
@@ -1319,10 +1293,6 @@ private fun NowPlayingDialogWindow(
     }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Player Contents (Large, Expanded, Compact, Ultra-Compact)
-// ──────────────────────────────────────────────────────────────────────────────
-
 @Composable
 private fun LargePlayerContent(
     track: BgmTrack,
@@ -1348,7 +1318,6 @@ private fun LargePlayerContent(
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Hero Album Cover Art
         ExpressiveJacket(
             art = albumArt,
             track = track,
@@ -1359,7 +1328,6 @@ private fun LargePlayerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        // Title & Artist
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1398,7 +1366,6 @@ private fun LargePlayerContent(
 
         Spacer(Modifier.height(6.dp))
 
-        // Squiggly seekbar with timestamps
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1446,7 +1413,6 @@ private fun LargePlayerContent(
 
         Spacer(Modifier.height(6.dp))
 
-        // 5-button transport controls
         val repeatIcon = if (repeatMode == BgmRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
         Row(
             modifier = Modifier
@@ -1559,7 +1525,6 @@ private fun ExpandedPlayerContent(
             .fillMaxSize()
             .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 4.dp)
     ) {
-        // Header: Album cover + title + artist (NO X close button)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1609,7 +1574,6 @@ private fun ExpandedPlayerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        // Squiggly seekbar with timestamps
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1657,7 +1621,6 @@ private fun ExpandedPlayerContent(
 
         Spacer(Modifier.height(6.dp))
 
-        // 5-button transport controls
         val repeatIcon = if (repeatMode == BgmRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
         Row(
             modifier = Modifier
@@ -1767,7 +1730,6 @@ private fun CompactPlayerContent(
             .fillMaxSize()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
     ) {
-        // One-line title + artist on left, huge Pause + Next on right (NO X close button)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1805,7 +1767,6 @@ private fun CompactPlayerContent(
 
             Spacer(Modifier.width(10.dp))
 
-            // Pause button on the right
             ExpressivePlayPauseButton(
                 isPlaying = isPlaying,
                 tint = scheme.onPrimary,
@@ -1822,7 +1783,6 @@ private fun CompactPlayerContent(
 
             Spacer(Modifier.width(6.dp))
 
-            // Next button
             ExpressiveNudgeButton(
                 icon = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.bgm_now_playing_next),
@@ -1842,7 +1802,6 @@ private fun CompactPlayerContent(
 
         Spacer(Modifier.height(5.dp))
 
-        // Seekbar below this one-line layout
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1966,10 +1925,6 @@ private fun UltraCompactPlayerContent(
         )
     }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Expressive Atoms
-// ──────────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun ExpressiveJacket(
@@ -2144,7 +2099,6 @@ private fun ExpressiveSquigglySeekbar(
         val usableWidth = (size.width - thumbWidthPx).coerceAtLeast(1f)
         val thumbCenterX = (thumbWidthPx / 2f) + (usableWidth * currentFraction)
 
-        // Active squiggly wave (left of vertical-bar thumb)
         val activeEndX = (thumbCenterX - thumbWidthPx / 2f - gapPx).coerceAtLeast(0f)
         if (activeEndX > 0f) {
             val wavePath = Path()
@@ -2163,7 +2117,6 @@ private fun ExpressiveSquigglySeekbar(
             )
         }
 
-        // Inactive flat track + end-stop dot (right of vertical-bar thumb)
         val inactiveStartX = (thumbCenterX + thumbWidthPx / 2f + gapPx).coerceAtMost(size.width)
         val trackEndX = size.width - (strokeWidthPx / 2f)
         if (inactiveStartX < trackEndX) {
@@ -2181,7 +2134,6 @@ private fun ExpressiveSquigglySeekbar(
             )
         }
 
-        // Vertical bar thumb
         drawRect(
             color = activeColor,
             topLeft = Offset(

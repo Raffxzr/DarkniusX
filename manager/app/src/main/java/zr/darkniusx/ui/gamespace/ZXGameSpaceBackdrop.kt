@@ -83,10 +83,6 @@ import zr.darkniusx.ui.util.getGameWallpaperUri
 import zr.darkniusx.ui.theme.ColorMode
 import zr.darkniusx.ui.util.getGameSpaceHomeWallpaper
 
-/**
- * Full-screen atmospheric background that crossfades between the ZXGameSpace contour/symbol wave
- * and a rich game artwork stage with Material 3 tonal scrims.
- */
 @Composable
 internal fun ZXGameSpaceStageBackdrop(
     entry: RibbonEntry,
@@ -130,9 +126,7 @@ internal fun ZXGameSpaceStageBackdrop(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (dynamicWavesOnly) {
-            // Dynamic Waves Only mode: PS3 XMB smoothstep Material color gradient + continuous
-            // silk waves & particles. On intro -> UI transition, the wave gently pulls back
-            // (1.12x -> 1.00x, +14dp Y) so it always stays edge-to-edge with zero side gaps.
+            // Dynamic Waves Only pulls back from 1.12x to 1.00x during intro reveal so edges never gap.
             ZXGameSpaceWavesGradientBackground(
                 modifier = Modifier.fillMaxSize(),
                 isAmoled = isAmoled
@@ -341,8 +335,7 @@ internal fun ZXGameSpaceStageBackdrop(
                 val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
                 val dimScale = (effectiveDim / 75f).coerceIn(0.15f, 1.45f)
 
-                // Left-to-right dimming gradient: hidden during intro so the wallpaper stays
-                // full-bright, then fades in smoothly starting at 4800ms (scrimProgress 0 -> 1).
+                // Dimming scrims stay hidden during intro so the wallpaper renders full-bright until scrimProgress rises.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -390,8 +383,7 @@ internal fun ZXGameSpaceStageBackdrop(
         }
         }
 
-        // Keep floating shapes outside Crossfade so scrolling across ribbon entries never
-        // duplicates or interrupts their idle drift.
+        // Placed outside Crossfade so switching ribbon entries does not duplicate or reset shape drift.
         val showFloatingShapes = !dynamicWavesOnly && floatingShapesEnabled &&
             (entry == RibbonEntry.Welcome || entry is RibbonEntry.Game)
         val shapesLayerAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -412,9 +404,6 @@ internal fun ZXGameSpaceStageBackdrop(
     }
 }
 
-/**
- * Sweeping topographic contour curves across the stage.
- */
 @Composable
 internal fun ZXGameSpaceContourCanvas(outlineColor: Color) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -549,12 +538,8 @@ private val FLOATING_MORPH_SHAPES: List<RoundedPolygon> by lazy {
 }
 
 /**
- * Ambient Material 3 shapes floating and morphing across the homescreen stage.
- *
- * Every value here is a function of one stepped clock. A Compose animation would hold the
- * frame clock at the panel rate, and a frame on this backdrop costs ~4 ms of CPU on the
- * target device: five shapes at 120 fps measured 102% of a core, at 12 fps they are ~12%.
- * The drift is ~5 dp/s, so 80 ms steps are invisible.
+ * Driven by a single stepped clock so idle shapes do not pin Compose to panel refresh rate
+ * (120 fps saturated a core on this backdrop, whereas stepped updates stay low-cost).
  */
 @Composable
 internal fun ZXGameSpaceFloatingShapes(
@@ -589,7 +574,7 @@ internal fun ZXGameSpaceFloatingShapes(
 
 private const val SHAPE_MORPH_MS = 1600f
 
-/** 0 -> 1 -> 0 over [durationMs] -- the reverse-repeat ramp the old infinite tweens had. */
+/** Triangle wave 0 -> 1 -> 0 over [durationMs]. */
 private fun reverseRamp(seconds: Float, durationMs: Int): Float {
     val u = (seconds * 1000f / durationMs) % 2f
     return if (u <= 1f) u else 2f - u
@@ -693,9 +678,6 @@ private fun FloatingShapeItem(
     )
 }
 
-/**
- * Dual-tone split badge mirroring the compact platform tag pill.
- */
 @Composable
 internal fun ZXGameSpaceDualBadge(left: String, right: String) {
     val scheme = MaterialTheme.colorScheme

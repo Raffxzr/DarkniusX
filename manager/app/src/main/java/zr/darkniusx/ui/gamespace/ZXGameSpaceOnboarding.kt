@@ -93,11 +93,7 @@ import zr.darkniusx.ui.component.ZenithSlider
 import zr.darkniusx.ui.component.gamepadFocusOutline
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 
-/**
- * Interactive Side Panel Setup Dialog shown on first game launch to configure whether to pin the
- * floating Game Panel pull-out bar to the Left Side or Right Side and how sensitive it
- * responds to swipe-in gestures.
- */
+/** First-launch dialog for choosing the in-game side panel edge and swipe sensitivity. */
 @Composable
 internal fun ZXGameSpaceSidePanelOnboardingOverlay(
     visible: Boolean,
@@ -216,7 +212,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +270,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             )
                         }
 
-                        // 1. Left Side vs Right Side Selection
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -313,7 +307,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        // Visual landscape frame showing pinned floating bar & pull-out gesture
+                                        // Edge bar and swipe-in preview.
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = scheme.surfaceContainerLowest,
@@ -426,7 +420,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             }
                         }
 
-                        // 2. Swipe-In Sensitivity Section
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = scheme.surfaceContainerHigh,
@@ -543,7 +536,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             }
                         }
 
-                        // 3. Action Buttons
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),

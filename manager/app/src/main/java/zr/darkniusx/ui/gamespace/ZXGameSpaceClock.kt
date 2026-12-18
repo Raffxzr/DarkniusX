@@ -30,20 +30,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * The one stepped clock every ambient animation on the Game Space screen reads.
- *
- * Separate tickers for the jacket spin and the floating shapes wake on unrelated frames, so
- * their writes land in different vsyncs and the screen renders ~45 frames a second where ~30
- * would do. A frame of this window costs ~9 ms of CPU, so the phase difference is not free.
- * The ticker only exists while something is animating.
+ * Shared stepped clock so ambient animations write on the same vsync instead of doubling redraws.
+ * Runs only while at least one consumer retains it.
  */
 internal object GameSpaceClock {
     const val TICK_MS = 33L
 
     val seconds = mutableFloatStateOf(0f)
 
-    // Owned by the clock itself rather than the first caller's composition scope, so disposing
-    // an earlier Crossfade/AnimatedContent child never kills the ticker for surviving consumers.
+    // Owned by the clock so disposing one Crossfade/AnimatedContent child cannot kill surviving consumers.
     private val clockScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var consumers = 0
     private var ticker: Job? = null
@@ -71,7 +66,6 @@ internal object GameSpaceClock {
     }
 }
 
-/** Holds the shared ticker open for as long as the caller is in composition. */
 @Composable
 internal fun rememberGameSpaceClock(): FloatState {
     DisposableEffect(Unit) {
