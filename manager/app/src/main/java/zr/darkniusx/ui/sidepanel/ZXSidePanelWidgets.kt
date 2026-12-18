@@ -190,7 +190,6 @@ fun EditModeWidgetCard(
                 scaleY = if (isBeingDragged) 0.96f else 1f
             }
     ) {
-        // Inner Widget with live resizing preview
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -205,7 +204,6 @@ fun EditModeWidgetCard(
             )
         }
 
-        // Circular '-' Remove Button at Top-Right
         Surface(
             shape = CircleShape,
             color = scheme.errorContainer,
@@ -235,7 +233,6 @@ fun EditModeWidgetCard(
             }
         }
 
-        // Corner Mirrored 'L' Resize Grip at Bottom-Right
         Box(
             contentAlignment = Alignment.BottomEnd,
             modifier = Modifier
@@ -297,7 +294,7 @@ fun EditModeWidgetCard(
                 val cornerRadius = 3.dp.toPx()
                 val gripColor = scheme.primary
 
-                // Outer mirrored 'L' corner bracket: _|
+                // Bottom-right corner resize brackets (_|)
                 val path = Path().apply {
                     moveTo(w * 0.35f, h - strokeW / 2f)
                     lineTo(w - cornerRadius, h - strokeW / 2f)
@@ -314,7 +311,6 @@ fun EditModeWidgetCard(
                     )
                 )
 
-                // Inner mirrored 'L' corner bracket
                 val innerPath = Path().apply {
                     moveTo(w * 0.65f, h - strokeW * 2.5f)
                     lineTo(w - cornerRadius - strokeW * 1.4f, h - strokeW * 2.5f)
@@ -563,7 +559,7 @@ fun DraggedWidgetMockupOverlay(
                 }
             }
 
-            // Miniature visual mockup skeleton of the widget being carried
+            // Placeholder bars representing the dragged widget body
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = scheme.surfaceContainerLow,
@@ -1141,7 +1137,6 @@ private fun SpeedometersWidget(
             }
 
             if (heightTier >= 3) {
-                // Huge CPU and GPU Load Monitor strip with multi-cluster cores and GPU raster breakdown
                 val littleLoad = (state.cpuLoad * 0.85f).roundToInt().coerceIn(0, 100)
                 val perfLoad = (state.cpuLoad * 1.05f).roundToInt().coerceIn(0, 100)
                 val primeLoad = (state.cpuLoad * 1.15f).roundToInt().coerceIn(0, 100)
@@ -1327,7 +1322,6 @@ private fun ProfileSegmentedWidget(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Auto Mode + Current Running Profile + Profile Session Duration Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2575,7 +2569,6 @@ fun CrosshairSubscreen(
             .padding(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Active Reticle Preview Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2604,7 +2597,6 @@ fun CrosshairSubscreen(
                 )
             }
 
-            // Preview Box (h-32 = 128.dp, rounded-[24px], md-surface-high)
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = scheme.surfaceContainerHigh,
@@ -2635,7 +2627,6 @@ fun CrosshairSubscreen(
                 }
             }
 
-            // Reticle Color Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2689,7 +2680,6 @@ fun CrosshairSubscreen(
             }
         }
 
-        // 2. Reticle Layers Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2750,7 +2740,6 @@ fun CrosshairSubscreen(
             }
         }
 
-        // 3. Geometry & Thickness Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2761,7 +2750,6 @@ fun CrosshairSubscreen(
                 color = scheme.onSurfaceVariant
             )
 
-            // Stroke thickness
             Column {
                 Row(
                     modifier = Modifier
@@ -2795,7 +2783,6 @@ fun CrosshairSubscreen(
                 )
             }
 
-            // Line length
             Column {
                 Row(
                     modifier = Modifier
@@ -2824,7 +2811,6 @@ fun CrosshairSubscreen(
                 )
             }
 
-            // Center gap
             Column {
                 Row(
                     modifier = Modifier
@@ -2876,7 +2862,6 @@ fun DisplaySubscreen(
             .padding(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Visual Presets Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2927,7 +2912,6 @@ fun DisplaySubscreen(
             }
         }
 
-        // 2. RGB Channel Balance Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2938,7 +2922,6 @@ fun DisplaySubscreen(
                 color = scheme.onSurfaceVariant
             )
 
-            // Red channel
             Column {
                 Row(
                     modifier = Modifier
@@ -2968,7 +2951,6 @@ fun DisplaySubscreen(
                 )
             }
 
-            // Green channel
             Column {
                 Row(
                     modifier = Modifier
@@ -2998,7 +2980,6 @@ fun DisplaySubscreen(
                 )
             }
 
-            // Blue channel
             Column {
                 Row(
                     modifier = Modifier
@@ -3029,7 +3010,6 @@ fun DisplaySubscreen(
             }
         }
 
-        // 3. Saturation & Contrast Card
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -3122,7 +3102,6 @@ fun AppsManagerSubscreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header row with title, description, and singular System Apps toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3146,7 +3125,6 @@ fun AppsManagerSubscreen(
                         )
                     }
 
-                    // Singular System Apps toggle (Material 3 container pill)
                     val toggleContainer by animateColorAsState(
                         targetValue = if (showSystemApps) scheme.primaryContainer else scheme.surfaceContainerHighest,
                         animationSpec = tween(180),
@@ -3318,7 +3296,6 @@ fun AppsManagerSubscreen(
                                                 }
                                             }
 
-                                            // Top-Right Badge: Only shown in edit mode
                                             if (state.appsPickMode && !isActiveGame) {
                                                 Box(
                                                     modifier = Modifier

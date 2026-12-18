@@ -212,10 +212,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Overlay Service hosting the Material 3 Expressive Game Space Sidepanel, Detached Left Rail,
- * Right Widget Drawer, Floating Monitor, and Crosshair Reticle.
- */
+/** Overlay service hosting the sidepanel, floating monitor, and crosshair windows. */
 class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     companion object {
@@ -227,8 +224,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         const val EXTRA_PACKAGE_NAME = "extra_package_name"
         const val EXTRA_APP_LABEL = "extra_app_label"
 
-        // Kept distinct from ZenithReceiver.PROFILE_ID (1001): foreground-service updates and
-        // profile posts used to share one slot, so each one silently replaced the other.
+        // Distinct from ZenithReceiver.PROFILE_ID (1001) so foreground and profile notifications do not overwrite each other.
         const val NOTIFICATION_ID = 1002
 
         private const val APPLIST_PATH = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json"
@@ -269,7 +265,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return p2 == "1" || p2.equals("true", ignoreCase = true)
         }
 
-        /** Experimental master gate for the overlay. Default OFF: no source may show it. */
+        /** Experimental master gate for the overlay; defaults to off so no caller can show it. */
         fun isSidepanelEnabled(context: Context): Boolean =
             context.getSharedPreferences("settings", Context.MODE_PRIVATE)
                 .getBoolean(PREF_SIDEPANEL_ENABLED, false)
@@ -279,7 +275,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             private set
 
         fun show(context: Context, packageName: String? = null, appLabel: String? = null) {
-            // Master gate: when disabled (default), only the force check may show it.
             if (!isSidepanelEnabled(context) && !isForceSidepanelEnabled()) return
             try {
                 if (!packageName.isNullOrBlank()) {
@@ -313,10 +308,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         /**
-         * Hides the panel and asks the service to tear down once it is safe to do so.
-         *
-         * The service only actually stops when the daemon's gameinfo reports no running game;
-         * home/recents/manager alone must not kill it while a game is still active.
+         * Hides the panel and requests teardown only when daemon gameinfo reports no active game.
+         * Returning to home, recents, or manager must not stop the service while a game is running.
          */
         fun stop(context: Context) {
             if (!isServiceActive) return
@@ -766,11 +759,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         restoreHudPositionForCurrentOrientation(wm)
     }
 
-    /// Restore the live monitor HUD position for the current device orientation,
-    /// then clamp to the new screen bounds so it never goes off-screen.
-    /// Called both on rotation (onConfigurationChanged) and when a new game is
-    /// shown (onStartCommand ACTION_SHOW), so switching directly between games
-    /// of different orientations also updates the HUD position.
+    // Restores the per-orientation HUD offset and clamps to screen bounds (also called on game switch without rotation).
     private fun restoreHudPositionForCurrentOrientation(wm: WindowManager) {
         val hudOrient = orientationKey(null)
         val savedHudX = prefs.getFloat("gs_hud_offset_x_$hudOrient", -1f)
@@ -785,7 +774,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    /// "portrait" or "landscape" based on the given config, or current device orientation if null.
     private fun orientationKey(config: Configuration? = null): String {
         val orient = config?.orientation ?: resources.configuration.orientation
         return if (orient == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
@@ -922,8 +910,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         }
 
-        // Wrapper FrameLayout that enforces system gesture exclusion on the edge handle bar
-        // and processes screen-coordinate (rawX/rawY) swipe-in & vertical-reposition gestures
+        // Wrapper FrameLayout handles system gesture exclusion and rawX/rawY edge swipe/drag gestures.
         val mainContainer = object : FrameLayout(this) {
             private var downRawX = 0f
             private var downRawY = 0f
@@ -1115,7 +1102,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
-        // Single non-touchable Crosshair overlay window (persists whether sidepanel is open or collapsed)
+        // Separate non-touchable crosshair window that persists while the sidepanel is collapsed.
         val chParams = WindowManager.LayoutParams(
             (120 * resources.displayMetrics.density).roundToInt(),
             (120 * resources.displayMetrics.density).roundToInt(),
@@ -1142,7 +1129,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         }
 
-        // Single draggable Floating System Monitor window (persists whether sidepanel is open or collapsed)
+        // Separate draggable live monitor window that persists while the sidepanel is collapsed.
         val dmMetrics = resources.displayMetrics
         val initBounds: android.graphics.Rect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             wm.currentWindowMetrics.bounds
@@ -1319,7 +1306,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         try {
-            // Fade in sidepanel, crosshair, and live monitor when they appear
             val fadeDuration = 450L
             mainContainer.alpha = 0f
             chView.alpha = 0f
@@ -1337,7 +1323,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             chView.animate().alpha(1f).setDuration(fadeDuration).start()
             hView.animate().alpha(1f).setDuration(fadeDuration).start()
 
-            // Dynamically update window layout when switching between sidepanel and full-screen edit mode
             serviceScope.launch {
                 snapshotFlow { panelState.editMode }
                     .collect { _ ->
@@ -1349,7 +1334,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
             }
 
-            // Dynamically re-measure and update window layout when live monitor configuration or scale changes
+            // Force WindowManager to re-measure and update alpha when live monitor settings change.
             serviceScope.launch {
                 snapshotFlow { panelState.liveMonitor }
                     .collect { lm ->
@@ -1425,16 +1410,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (isForceSidepanelEnabled() || hasFloatingWindows()) return false
         if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return false
 
-        // Check if daemon/gameinfo has an active game whose process is alive
         if (isGameActiveInGameInfo(rootGranted)) return false
 
-        // Check if currently recorded activeGamePackage is still running
         val currentActive = activeGamePackage
         if (!currentActive.isNullOrBlank() && isPackageRunning(currentActive, rootGranted)) {
             return false
         }
 
-        // Clean up closed games from appsOpenedFromDarkniusX and check if any remain
         val anyLaunchedRunning = synchronized(appsOpenedFromDarkniusX) {
             appsOpenedFromDarkniusX.removeAll { !isPackageRunning(it, rootGranted) }
             appsOpenedFromDarkniusX.isNotEmpty()
@@ -1766,8 +1748,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
 
                     if (!focusedPkg.isNullOrBlank()) {
-                        // Master gate: disabled (default) blocks auto-show,
-                        // except when the force check explicitly allows it.
                         val forceSidepanel = isForceSidepanelEnabled()
                         val sidepanelEnabled = prefs.getBoolean(PREF_SIDEPANEL_ENABLED, false) || forceSidepanel
                         val isHostedFloatingApp = sidepanelEnabled &&
@@ -1803,8 +1783,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                 startFpsChoreographer()
                             }
                         } else if (screenAwake && nowMs < floatingTeardownGraceUntilMs) {
-                            // Last floating window just closed: hold the panel until the game
-                            // behind it is resumed, or it vanishes with the floating app.
+                            // Hold the panel during teardown grace until the game behind the closed floating window resumes.
                         } else {
                             withContext(Dispatchers.Main) {
                                 if (isHandleVisible || isViewAttached) {
@@ -1814,10 +1793,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     isWindowFullScreen = false
                                     detachOverlay()
                                 }
-                                // The overlay may stay detached while the game is in the
-                                // background, but only gameinfo can end the service. Keep the
-                                // launch grace intact until it expires so stopServiceIfIdle()
-                                // cannot tear down a service that is still within that window.
+                                // Only stopServiceIfIdle() may end the service while the overlay is detached.
+                                // Keep pendingLaunchGraceUntilMs intact until expiry so it does not tear down early.
                                 if (nowMs - lastIdleCheckMs >= 5_000L) {
                                     lastIdleCheckMs = nowMs
                                     if (!stopServiceIfIdle(rootGranted)) {
@@ -1857,11 +1834,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    /**
-     * Strictly checks whether [pkg] is enabled in DarkniusX's configured game list
-     * (`/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json` or `ApplistViewmodel.apps`).
-     * Never falls back to `ApplicationInfo.CATEGORY_GAME` so non-configured apps never trigger the overlay.
-     */
+    /** Checks DarkniusX's configured game list only; intentionally avoids CATEGORY_GAME fallback. */
     private fun isConfiguredDxGame(pkg: String, rootGranted: Boolean): Boolean {
         if (pkg.isBlank() || pkg == packageName) return false
 
@@ -1952,8 +1925,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val currentRate = display.refreshRate.roundToInt().coerceAtLeast(60)
             val maxRate = display.supportedModes.maxOfOrNull { it.refreshRate.roundToInt() } ?: currentRate
             panelState.fpsCap = maxRate.coerceAtLeast(currentRate)
-            // Without a real reading there is no frame rate to show, so fall back to the
-            // panel rate instead of leaving a stale number on screen.
+            // Fall back to the display refresh rate when there is no valid FPS reading.
             if (!fpsHasReading || panelState.currentFps <= 0 || panelState.currentFps > panelState.fpsCap) {
                 panelState.currentFps = currentRate
             }
@@ -2107,10 +2079,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     /**
-     * Outcome check for a just-stopped session: backed by the daemon's files.
-     * - session <30s → CSV discarded, no JSON → "too_short"
-     * - JSON exists → parse incomplete; if ok → "saved", if incomplete → "incomplete"
-     * - JSON missing but CSV exists → "incomplete" (crash path)
+     * Infers session outcome from daemon output: sessions under 30s discard both files ("too_short"),
+     * while a CSV without its summary JSON indicates an interrupted recording ("incomplete").
      */
     private fun readRecordOutcomeFor(sessionBase: String): String {
         val jsonName = "$sessionBase.json"
@@ -2144,10 +2114,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         telemetryCollector.unlockSysfsOnceWithRoot(packageName)
                     }
 
-                    // 1. Latest FPS from the sampler loop, which owns the value
                     val realFps = telemetryCollector.lastFps.takeIf { it > 0 }
 
-                    // 2. Read CPU & GPU load via direct File IO (no inline shell commands)
                     val cpuPct = telemetryCollector.readCpuLoadPercent(rootGranted)
                     val gpuPct = telemetryCollector.readGpuLoadPercent(
                         rootGranted = rootGranted,
@@ -2156,10 +2124,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         cpuLoad = cpuPct
                     )
 
-                    // 3. Read Battery Level, Charging & Thermal Temperature
                     val batteryInfo = readBatteryAndThermal(rootGranted)
 
-                    // 3. Read DarkniusX Auto Mode, Running Profile, and Profile Duration
                     val cfg = ConfigUtils.load()
                     val daemonRunning = PropertyUtils.get("sys.darkniusx.state", "") == "running"
                     val modesFileVal = (telemetryCollector.readFileTextDirectOrSu(APP_MODES_PATH, false)
@@ -2171,7 +2137,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
                     val bypassActive = cfg.standbyChg
 
-                    // FPS Recorder status (daemon-owned state file, for the overlay).
                     val recordStateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
                         ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
                     if (!recordStateText.isNullOrEmpty()) {
@@ -2253,9 +2218,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val secs = totalSec % 60L
                     val durationFormatted = String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
 
-                    // 4. Periodically measure network latency & sync external brightness/volume changes.
-                    // Time-based, not tick-based: at 400 ms HUD cadence the old `tick % 3`
-                    // opened a socket roughly every 1.2 s and kept the radio awake.
+                    // Throttle TCP ping on wall-clock time so the 400 ms HUD loop does not keep the radio awake.
                     var measuredPing = panelState.pingMs
                     val nowPingMs = System.currentTimeMillis()
                     if (nowPingMs - lastPingAtMs >= 30_000L) {
@@ -2349,11 +2312,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 }
 
-/**
- * Direct sysfs/procfs telemetry collector that operates both with and without root
- * using standard `java.io.File` reads (and `SuFileInputStream` stream fallback when root is granted)
- * without spawning per-tick inline shell commands.
- */
+/** Reads sysfs/procfs telemetry via direct File IO with libsu stream fallback, avoiding per-tick shell spawns. */
 private class ZXRealTelemetryCollector {
     private val coreDirs: List<File> by lazy {
         val cpuRoot = File("/sys/devices/system/cpu")
@@ -2466,7 +2425,7 @@ private class ZXRealTelemetryCollector {
 
     private fun parseProcStatLine(line: String?): Pair<Long, Long>? {
         if (line == null || !line.startsWith("cpu ")) return null
-        // Zero-allocation scanner: parse up to 8 numeric columns after "cpu " without Regex/List allocations
+        // Hand-rolled scanner avoids Regex/List allocations on every telemetry tick.
         var i = 4
         val len = line.length
         var col = 0
@@ -2550,7 +2509,7 @@ private class ZXRealTelemetryCollector {
     private var gpuNodesProbedOnce = false
 
     fun readCpuLoadPercent(rootGranted: Boolean): Int {
-        // 1. Read kernel /proc/stat delta via direct File or libsu stream (never affected by governor max-freq pinning)
+        // Prefer /proc/stat delta over cpufreq because governors can pin cores at max frequency.
         var statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
         if (statSample != null && prevProcTotal == 0L) {
             prevProcTotal = statSample.first
@@ -2572,7 +2531,7 @@ private class ZXRealTelemetryCollector {
             }
         }
 
-        // 2. Non-root fallback when SELinux blocks /proc/stat: read per-core cpufreq scaling_cur_freq vs hardware max/min
+        // Fallback when SELinux blocks /proc/stat: estimate load from per-core cpufreq.
         var weightedCur = 0.0
         var weightedMax = 0.0
         var coresAtMaxCount = 0
@@ -2684,7 +2643,6 @@ private class ZXRealTelemetryCollector {
         }
 
         if (!gpuNodesProbedOnce) {
-            // 1. Probe direct GPU load sysfs files once and cache the winner
             for (path in gpuDirectCandidates) {
                 val pct = tryParseGpuDirectNode(path, rootGranted)
                 if (pct != null) {
@@ -2693,7 +2651,6 @@ private class ZXRealTelemetryCollector {
                 }
             }
 
-            // 2. Try /sys/kernel/gpu/gpu_clock vs gpu_max_clock or /sys/class/kgsl/kgsl-3d0/devfreq
             val clockCandidates = listOf(
                 "/sys/kernel/gpu/gpu_clock" to "/sys/kernel/gpu/gpu_max_clock",
                 "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq" to "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"
@@ -2707,7 +2664,6 @@ private class ZXRealTelemetryCollector {
                 }
             }
 
-            // 3. Try /sys/class/devfreq/*gpu* or *mali*
             runCatching {
                 val devfreqRoot = File("/sys/class/devfreq")
                 val dirs = devfreqRoot.listFiles()
@@ -2727,7 +2683,7 @@ private class ZXRealTelemetryCollector {
             gpuNodesProbedOnce = true
         }
 
-        // 4. Non-root fallback when kernel hides all GPU sysfs nodes: derive from live frame cadence & CPU freq load
+        // Fallback when kernel hides GPU sysfs nodes: estimate from FPS ratio and CPU load.
         val fpsRatio = (currentFps.toFloat() / fpsCap.coerceAtLeast(60).toFloat()).coerceIn(0.1f, 1f)
         val dynamicJitter = ((System.currentTimeMillis() / 700L) % 9).toInt() - 4
         return ((cpuLoad * 0.45f) + (fpsRatio * 38f) + dynamicJitter).roundToInt().coerceIn(4, 98)
@@ -2834,11 +2790,6 @@ private class ZXRealTelemetryCollector {
         return fps
     }
 
-    /**
-     * The daemon's fps client writes "<fps> <epoch_ms>". Read the app-private mirror
-     * (/data/data/zr.darkniusx/API/current_fps) first via direct File IO, falling back to
-     * /data/adb/.config/DarkniusX/API/current_fps.
-     */
     private fun readDaemonFps(cap: Int, rootGranted: Boolean): Int? {
         val raw = readFileTextDirectOrSu("/data/data/zr.darkniusx/API/current_fps", false)
             ?: readFileTextDirectOrSu("/data/adb/.config/DarkniusX/API/current_fps", rootGranted)
@@ -2877,10 +2828,6 @@ private class ZXRealTelemetryCollector {
     }
 }
 
-/**
- * Root Composable orchestrating the smooth morph transition between the Edge Bar (`SwipeEdgeHandle`)
- * and the expanded Game Space Workspace (`SidepanelWorkspaceRow`).
- */
 @Composable
 fun SidePanelRoot(
     state: ZXSidePanelStateHolder,
@@ -2897,7 +2844,7 @@ fun SidePanelRoot(
 ) {
     var clockTime by remember { mutableStateOf("04:05") }
 
-    // Sync single floating HUD and crosshair window visibilities regardless of sidepanel expand/collapse state
+    // Keep HUD and crosshair windows synced regardless of panel expand/collapse state.
     LaunchedEffect(isHandleVisible, state.floatingHudVisible) {
         onHudVisibilityChanged(isHandleVisible && state.floatingHudVisible)
     }
@@ -2906,7 +2853,6 @@ fun SidePanelRoot(
         onCrosshairVisibilityChanged(isHandleVisible && state.crosshair.enabled)
     }
 
-    // Clock update (telemetry is driven by ZXSidePanelService.startRealTelemetryMonitor)
     LaunchedEffect(Unit) {
         val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
         while (isActive) {
@@ -2916,7 +2862,6 @@ fun SidePanelRoot(
         }
     }
 
-    // Auto-hide toast after 2200ms
     LaunchedEffect(state.toastSequence) {
         if (state.toastVisible) {
             delay(2200L)
@@ -2924,7 +2869,6 @@ fun SidePanelRoot(
         }
     }
 
-    // Smooth morph progress between 0f (Edge Bar) and 1f (Expanded Sidepanel)
     val openProgress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = spring(
@@ -2941,7 +2885,6 @@ fun SidePanelRoot(
         val isCompactPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-        // 1. Outside-tap dismiss scrim when expanded (full screen in editMode or portrait)
         if (openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
             Box(
                 modifier = Modifier
@@ -2958,7 +2901,6 @@ fun SidePanelRoot(
             )
         }
 
-        // 2. Swipe Edge Bar (#swipeEdgeArea) that smoothly morphs into/from the sidepanel at currentVerticalY
         val barVisibilityProgress = (1f - (openProgress * 2.2f)).coerceIn(0f, 1f)
         if (isHandleVisible && barVisibilityProgress > 0.01f) {
             SwipeEdgeHandle(
@@ -2976,7 +2918,6 @@ fun SidePanelRoot(
             )
         }
 
-        // 3. Sidepanel Workspace Row (morphs out of / back into the exact vertical position of the edge bar)
         if (openProgress > 0.01f) {
             val pivotYFraction = if (isWindowFullScreen) {
                 ((currentVerticalY + 40f) / screenHeightPx).coerceIn(0.12f, 0.88f)
@@ -3015,7 +2956,6 @@ fun SidePanelRoot(
             }
         }
 
-        // 4. Snackbar (#m3Toast)
         M3ToastSnackbar(
             visible = isExpanded && state.toastVisible,
             message = state.toastMessage,
@@ -3025,8 +2965,8 @@ fun SidePanelRoot(
                 .padding(bottom = 20.dp)
         )
 
-        // 5. Reset confirmation modal — hosted at the root so the scrim covers the whole
-        // window; the workspace node is panel-sized and carries the morph graphicsLayer
+        // Hosted at root so the scrim covers the full window; the workspace node is
+        // panel-sized and carries the morph graphicsLayer.
         val resetSpec = state.resetConfirm
         if (resetSpec != null) {
             ResetConfirmDialog(
@@ -3044,10 +2984,6 @@ fun SidePanelRoot(
     }
 }
 
-/**
- * Compact, dynamically scaled Swipe Edge Bar that excludes system back gestures
- * and smoothly stretches/condenses as the sidepanel opens and closes.
- */
 @Composable
 private fun SwipeEdgeHandle(
     isLeft: Boolean,
@@ -3156,7 +3092,6 @@ private fun SidepanelWorkspaceRow(
     val libraryCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryAddBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
-    // Automatically sync active category in Left Rail when scrolling main feed
     val firstVisibleIndex by remember {
         derivedStateOf { feedListState.firstVisibleItemIndex }
     }
@@ -3232,7 +3167,7 @@ private fun SidepanelWorkspaceRow(
         )
     }
 
-    // Smooth 60fps auto-scroll while dragging a widget near the top or bottom edge of the main feed
+    // Auto-scroll the feed when dragging near its top or bottom edge.
     LaunchedEffect(state.draggingWidgetId) {
         while (state.draggingWidgetId != null) {
             if (!state.isHoveringLibraryDropZone && mainFeedRootBounds.height > 0f) {
@@ -3327,7 +3262,6 @@ private fun SidepanelWorkspaceRow(
                     val startTime = System.currentTimeMillis()
                     var cancelled = false
 
-                    // Hold phase: require finger to stay still on the widget for 1.0 second before picking up
                     while (!cancelled && (System.currentTimeMillis() - startTime) < holdDurationMs) {
                         val remaining = holdDurationMs - (System.currentTimeMillis() - startTime)
                         if (remaining <= 0) break
@@ -3345,7 +3279,7 @@ private fun SidepanelWorkspaceRow(
                         val currentInRoot = workspaceRootOrigin + change.position
                         val dist = (currentInRoot - downInRoot).getDistance()
                         if (dist >= slopPx) {
-                            // User moved finger before 1s -> scrolling gesture, cancel hold so LazyColumn can scroll smoothly
+                            // Cancel hold on movement so LazyColumn can take the scroll gesture.
                             cancelled = true
                             break
                         }
@@ -3355,7 +3289,6 @@ private fun SidepanelWorkspaceRow(
                         return@awaitEachGesture
                     }
 
-                    // 1 second elapsed holding the widget: trigger haptic and pick it up!
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
                     if (hitActiveId != null) {
@@ -3386,7 +3319,6 @@ private fun SidepanelWorkspaceRow(
                     }
                     updateDragFromRootPointer(downInRoot)
 
-                    // Drag phase: consume all events and update position until released
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
@@ -3537,7 +3469,6 @@ private fun SidepanelWorkspaceRow(
             }
         }
 
-        // Floating Picked-Up Widget Mockup Overlay during Drag-and-Drop
         val activeDragId = state.draggingWidgetId
         if (activeDragId != null) {
             DraggedWidgetMockupOverlay(
@@ -3554,7 +3485,6 @@ private fun SidepanelWorkspaceRow(
             )
         }
 
-        // Falling / Dropping Widget Animation Overlay
         val droppingId = state.droppingWidgetId
         if (droppingId != null) {
             DroppingWidgetAnimationOverlay(
@@ -3609,7 +3539,6 @@ private fun DetachedLeftRail(
                     .padding(vertical = 10.dp, horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top: Section Scroll Shortcuts
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -3681,7 +3610,6 @@ private fun DetachedLeftRail(
                     }
                 }
 
-                // Tonal Divider
                 Box(
                     modifier = Modifier
                         .padding(vertical = 10.dp)
@@ -3691,7 +3619,6 @@ private fun DetachedLeftRail(
                         .background(scheme.surfaceContainerHighest)
                 )
 
-                // Below Divider: Real Installed Quick Launch Apps
                 Text(
                     text = "Apps",
                     style = MaterialTheme.typography.labelSmall,
@@ -3754,7 +3681,6 @@ private fun DetachedLeftRail(
                                 }
                             }
 
-                            // Top-Right '-' remove badge when sidepanel is in edit mode
                             if (state.editMode) {
                                 Box(
                                     modifier = Modifier
@@ -3777,7 +3703,6 @@ private fun DetachedLeftRail(
                         }
                     }
 
-                    // Add App (+) Button
                     val addShape = RoundedCornerShape(16.dp)
                     Surface(
                         shape = addShape,
@@ -3899,7 +3824,6 @@ private fun MainSidepanelContent(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    // Build dynamic Edit Mode entries that visualize the live drop landing slot while dragging
     val editEntries by remember {
         derivedStateOf {
             val dragId = state.draggingWidgetId
@@ -3917,7 +3841,6 @@ private fun MainSidepanelContent(
                 }
                 base
             } else {
-                // Reordering an existing active widget: remove from sourceIndex and show landing placeholder at dropTargetIndex
                 val remaining = mutableListOf<EditFeedRenderEntry.ActiveCard>()
                 state.activeWidgets.forEachIndexed { idx, wId ->
                     if (wId != dragId) {
@@ -4134,7 +4057,6 @@ private fun MainSidepanelContent(
                 }
             }
 
-            // Scrollable Widgets Feed / Subscreens
             AnimatedContent(
                 targetState = state.activeSubscreen,
                 transitionSpec = {
@@ -4501,7 +4423,7 @@ private fun CompactPanelWidgets(
             }
         }
 
-        // Permanent, pinned Customize Widget at the bottom that cannot be removed
+        // Kept outside editable widgets so Customize always remains reachable.
         item(key = "customize_permanent_widget") {
             Surface(
                 onClick = onOpenCustomization,
@@ -4920,7 +4842,6 @@ private fun RightWidgetDrawer(
                     .fillMaxSize()
                     .padding(14.dp)
             ) {
-            // Drawer Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4979,7 +4900,6 @@ private fun RightWidgetDrawer(
                 }
             }
 
-            // Library Widgets Container
             if (state.libraryWidgets.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),

@@ -191,19 +191,14 @@ class ZXSidePanelStateHolder {
     var isBypassChargingActive by mutableStateOf(false)
     var isRootAvailable by mutableStateOf(false)
 
-    // FPS recorder status, mirrored from the daemon's API/record_state file:
-    // "idle" | "recording <csv file>".
+    // Mirrored from daemon API/record_state: "idle" | "recording <csv file>".
     var recordState by mutableStateOf("idle")
-    // Daemon-backed game presence for the recorder Disabled state; polled
-    // from API/gameinfo only while the panel is visible (same loop that
-    // mirrors recordState).
+    // Polled from API/gameinfo while visible to gate the recorder disabled state.
     var recordGameActive by mutableStateOf(false)
-    // Outcome of the most recent finished session, for the Dashboard
-    // "Recording finished" transient: "saved" | "too_short" | "incomplete".
+    // Last finished recording outcome: "saved" | "too_short" | "incomplete".
     var recordFinishedOutcome by mutableStateOf<String?>(null)
     var recordFinishedUntilMs by mutableLongStateOf(0L)
-    // Toggle callback wired by the Service to the record_cmd writer, used by
-    // the Dashboard FPS recorder button.
+    // Wired by the service to write daemon API/record_cmd.
     var onToggleRecord: (() -> Unit)? = null
 
     val currentProfileDisplayName: String
@@ -233,7 +228,6 @@ class ZXSidePanelStateHolder {
     var hudOffsetX by mutableFloatStateOf(0f)
     var hudOffsetY by mutableFloatStateOf(0f)
 
-    // Widget Drag-and-Drop State (Edit Mode)
     var draggingWidgetId by mutableStateOf<String?>(null)
     var draggingFromLibrary by mutableStateOf(false)
     var draggingSourceIndex by mutableIntStateOf(-1)
@@ -242,14 +236,12 @@ class ZXSidePanelStateHolder {
     var dropTargetIndex by mutableIntStateOf(-1)
     var isHoveringLibraryDropZone by mutableStateOf(false)
 
-    // Landing / Dropping Widget Animation
     var droppingWidgetId by mutableStateOf<String?>(null)
     var droppingWidgetOffset by mutableStateOf(Offset.Zero)
 
-    // Dynamic 3-Column Grid Spans (1..3)
     val widgetSpans = mutableStateMapOf<String, Int>()
 
-    // Dynamic Downward Height Tiers (1 = Standard, 2 = Tall, 3 = Huge)
+    // Height tiers: 1 = standard, 2 = tall, 3 = huge.
     val widgetHeightTiers = mutableStateMapOf<String, Int>()
 
     fun getWidgetSpan(widgetId: String): Int {
@@ -504,7 +496,7 @@ class ZXSidePanelStateHolder {
                 .distinct()
                 .toMutableList()
 
-            // Ensure any newly introduced catalog widgets (such as liveMonitor) are included
+            // Backfill newly added catalog widgets missing from saved preferences.
             for (wId in DEFAULT_ACTIVE_WIDGETS) {
                 if (!activeList.contains(wId) && !libList.contains(wId)) {
                     val defaultIdx = DEFAULT_ACTIVE_WIDGETS.indexOf(wId).coerceIn(0, activeList.size)

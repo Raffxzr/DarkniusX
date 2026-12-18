@@ -198,7 +198,6 @@ fun M3ExpressiveLinearSlider(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Active Track
             Box(
                 modifier = Modifier
                     .width(activeWidth)
@@ -214,7 +213,6 @@ fun M3ExpressiveLinearSlider(
                     .background(activeColor)
             )
 
-            // Handle
             Box(
                 modifier = Modifier
                     .padding(horizontal = 4.dp)
@@ -227,7 +225,6 @@ fun M3ExpressiveLinearSlider(
                     .background(activeColor)
             )
 
-            // Inactive Track with Stop Dot
             Box(
                 modifier = Modifier
                     .width(inactiveWidth)
@@ -480,7 +477,6 @@ fun M3ExpressiveRadialGauge(
                 val arcTopLeft = Offset(cx - radius, cy - radius)
                 val arcSize = Size(radius * 2f, radius * 2f)
 
-                // Inactive Arc
                 drawArc(
                     color = inactiveStrokeColor,
                     startAngle = inactiveStartDeg,
@@ -491,7 +487,6 @@ fun M3ExpressiveRadialGauge(
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
 
-                // Active Arc
                 drawArc(
                     color = activeColor,
                     startAngle = 150f,
@@ -502,7 +497,7 @@ fun M3ExpressiveRadialGauge(
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
 
-                // Stop Dot at +120deg from top (-90deg + 120deg = +30deg)
+                // Stop dot at +120deg from top (-90deg + 120deg = +30deg)
                 rotate(degrees = 120f, pivot = Offset(cx, cy)) {
                     drawCircle(
                         color = stopDotColor,
@@ -511,7 +506,6 @@ fun M3ExpressiveRadialGauge(
                     )
                 }
 
-                // Pill Indicator Needle
                 rotate(degrees = pillAngle, pivot = Offset(cx, cy)) {
                     val pillW = 5f * s
                     val pillH = 14f * s
@@ -524,7 +518,6 @@ fun M3ExpressiveRadialGauge(
                 }
             }
 
-            // Center Readout Overlay
             Column(
                 modifier = Modifier.padding(top = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -603,7 +596,6 @@ fun CrosshairReticleCanvas(
             }
             if (crosshair.showCross) {
                 rotate(degrees = rot, pivot = Offset(cx, cy)) {
-                    // Top line
                     drawLine(
                         color = strokeColor,
                         start = Offset(cx, cy - gap - sz / 2f),
@@ -611,7 +603,6 @@ fun CrosshairReticleCanvas(
                         strokeWidth = currentThick,
                         cap = StrokeCap.Round
                     )
-                    // Bottom line
                     drawLine(
                         color = strokeColor,
                         start = Offset(cx, cy + gap),
@@ -619,7 +610,6 @@ fun CrosshairReticleCanvas(
                         strokeWidth = currentThick,
                         cap = StrokeCap.Round
                     )
-                    // Left line
                     drawLine(
                         color = strokeColor,
                         start = Offset(cx - gap - sz / 2f, cy),
@@ -627,7 +617,6 @@ fun CrosshairReticleCanvas(
                         strokeWidth = currentThick,
                         cap = StrokeCap.Round
                     )
-                    // Right line
                     drawLine(
                         color = strokeColor,
                         start = Offset(cx + gap, cy),
@@ -663,7 +652,6 @@ fun CrosshairReticleCanvas(
             }
         }
 
-        // Drop shadow outline pass matching `filter: drop-shadow(0px 0px 2px rgba(0,0,0,0.9))`
         if (crosshair.outline) {
             drawReticlePass(Color.Black.copy(alpha = 0.75f), 2.5f * scale)
         }
