@@ -20,9 +20,6 @@ use crate::log_error;
 use std::os::raw::{c_char, c_int};
 use std::os::unix::fs::PermissionsExt;
 
-// ---------------------------------------------------------------------------
-// systemv — fork + execle("/system/bin/sh", "sh", "-c", command, NULL, env)
-// ---------------------------------------------------------------------------
 pub fn systemv(command: &str) -> c_int {
     unsafe {
         let c_command = match std::ffi::CString::new(command) {
@@ -40,7 +37,6 @@ pub fn systemv(command: &str) -> c_int {
         if pid == 0 {
             let env = std::ffi::CString::new(MY_PATH).unwrap();
             let envp = [env.as_ptr(), std::ptr::null()];
-            // execle: path, arg0, arg1, ..., argn, NULL, envp
             libc::execle(
                 b"/system/bin/sh\0".as_ptr() as *const c_char,
                 b"sh\0".as_ptr() as *const c_char,
@@ -65,9 +61,6 @@ pub fn systemv(command: &str) -> c_int {
     }
 }
 
-// ---------------------------------------------------------------------------
-// CmdResult + systemv_capture_both — fork + execle capturing stdout & stderr
-// ---------------------------------------------------------------------------
 pub const CAPTURE_BOTH_MAX_BYTES: usize = 1024;
 
 #[derive(Debug, Clone)]
@@ -156,16 +149,10 @@ pub fn systemv_capture_both(command: &str) -> CmdResult {
     CmdResult { exit_code, output: text }
 }
 
-// ---------------------------------------------------------------------------
-// execute_command — capture shell command output
-// ---------------------------------------------------------------------------
 pub fn execute_command(command: &str) -> Option<String> {
     systemv_capture(command)
 }
 
-// ---------------------------------------------------------------------------
-// execute_direct — execute binary directly, capture stdout
-// ---------------------------------------------------------------------------
 pub fn execute_direct(path: &str, arg0: &str, args: &[&str]) -> Option<String> {
     let mut argv: Vec<std::ffi::CString> = vec![
         std::ffi::CString::new(arg0).unwrap(),
@@ -233,9 +220,6 @@ pub fn execute_direct(path: &str, arg0: &str, args: &[&str]) -> Option<String> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// chmodg — apply chmod to glob-matched paths
-// ---------------------------------------------------------------------------
 pub fn chmodg(pattern: &str, mode: u32) {
     for entry in glob::glob(pattern).into_iter().flatten() {
         if let Ok(path) = entry {
@@ -244,9 +228,6 @@ pub fn chmodg(pattern: &str, mode: u32) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 fn systemv_capture(command: &str) -> Option<String> {
     let (pipe_r, pipe_w) = match create_pipe() {
         Some(p) => p,

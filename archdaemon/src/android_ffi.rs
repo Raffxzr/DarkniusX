@@ -13,34 +13,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Android C bindings (liblog + bionic system properties + libc).
-//!
-//! Mirrors the declarations the C archdaemon relies on:
-//! `<android/log.h>`, `<sys/system_properties.h>`, `<fcntl.h>`, `<sys/file.h>`,
-//! `<unistd.h>`, `<sys/wait.h>`, `<sys/socket.h>`, `<sys/un.h>`, `<netinet/in.h>`,
-//! `<arpa/inet.h>`, `<sys/select.h>`, `<sys/poll.h>`, `<sys/inotify.h>`,
-//! `<dirent.h>`, `<glob.h>`, `<sys/stat.h>`, `<time.h>`, `<signal.h>`, `<sched.h>`.
-//!
-//! Not every declaration is used on every device/configuration, so dead code
-//! warnings are suppressed for this FFI surface.
+//! Android C FFI bindings for liblog, bionic system properties, and libc.
+//! Dead code warnings are suppressed because not every declaration is used on all targets.
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_uchar, c_uint, c_long, c_short, c_void};
 
-// ---------------------------------------------------------------------------
-// Priorities from <android/log.h>
-// ---------------------------------------------------------------------------
 pub const ANDROID_LOG_DEBUG: c_int = 3;
 pub const ANDROID_LOG_INFO: c_int = 4;
 pub const ANDROID_LOG_WARN: c_int = 5;
 pub const ANDROID_LOG_ERROR: c_int = 6;
 pub const ANDROID_LOG_FATAL: c_int = 7;
 
-// ---------------------------------------------------------------------------
-// inotify masks from <sys/inotify.h>
-// ---------------------------------------------------------------------------
 pub const IN_ACCESS: c_uint = 0x00000001;
 pub const IN_MODIFY: c_uint = 0x00000002;
 pub const IN_ATTRIB: c_uint = 0x00000004;
@@ -66,25 +52,16 @@ pub const IN_ONESHOT: c_uint = 0x80000000;
 pub const IN_CLOEXEC: c_int = 0o2000000; // O_CLOEXEC
 pub const IN_NONBLOCK: c_int = 0o4000;   // O_NONBLOCK
 
-// ---------------------------------------------------------------------------
-// flock operations from <sys/file.h>
-// ---------------------------------------------------------------------------
 pub const LOCK_SH: c_int = 1;
 pub const LOCK_EX: c_int = 2;
 pub const LOCK_NB: c_int = 4;
 pub const LOCK_UN: c_int = 8;
 
-// ---------------------------------------------------------------------------
-// fcntl operations
-// ---------------------------------------------------------------------------
 pub const F_GETLK: c_int = 5;
 pub const F_SETLK: c_int = 6;
 pub const F_SETLKW: c_int = 7;
 pub const F_WRLCK: c_short = 1;
 
-// ---------------------------------------------------------------------------
-// O_* flags from <fcntl.h>
-// ---------------------------------------------------------------------------
 pub const O_RDONLY: c_int = 0;
 pub const O_WRONLY: c_int = 1;
 pub const O_RDWR: c_int = 2;
@@ -93,24 +70,12 @@ pub const O_APPEND: c_int = 0o2000;
 pub const O_TRUNC: c_int = 0o1000;
 pub const O_NONBLOCK: c_int = 0o4000;
 
-// ---------------------------------------------------------------------------
-// System property limits
-// ---------------------------------------------------------------------------
 pub const PROP_VALUE_MAX: usize = 92;
 
-// ---------------------------------------------------------------------------
-// PATH_MAX
-// ---------------------------------------------------------------------------
 pub const PATH_MAX: usize = 4096;
 
-// ---------------------------------------------------------------------------
-// time constants
-// ---------------------------------------------------------------------------
 pub const CLOCK_MONOTONIC: c_int = 1;
 
-// ---------------------------------------------------------------------------
-// FFI: liblog
-// ---------------------------------------------------------------------------
 #[cfg(target_os = "android")]
 #[link(name = "log")]
 unsafe extern "C" {
@@ -122,9 +87,6 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-// ---------------------------------------------------------------------------
-// FFI: bionic system properties
-// ---------------------------------------------------------------------------
 #[cfg(target_os = "android")]
 #[link(name = "c")]
 unsafe extern "C" {
@@ -158,9 +120,8 @@ pub unsafe fn __system_property_foreach(_callback: *mut c_void, _cookie: *mut c_
     0
 }
 
-/// `__system_property_read_callback` only exists from API 26, so linking it
-/// directly fails with a lower NDK API level. Resolve it at runtime instead;
-/// without the symbol nothing is read and no prop is flagged.
+/// Resolved via `dlsym` because `__system_property_read_callback` requires API 26+
+/// and direct linking fails on lower NDK targets; no-ops if unavailable.
 pub unsafe fn system_property_read_callback(
     pi: *const c_void,
     callback: *mut c_void,
@@ -175,12 +136,8 @@ pub unsafe fn system_property_read_callback(
     unsafe { f(pi, callback, cookie) };
 }
 
-// prop_info is an opaque type
 pub type prop_info = c_void;
 
-// ---------------------------------------------------------------------------
-// FFI: libc (declared here so we don't depend on the `libc` crate for these)
-// ---------------------------------------------------------------------------
 #[link(name = "c")]
 unsafe extern "C" {
     pub fn daemon(nochdir: c_int, noclose: c_int) -> c_int;
@@ -276,9 +233,6 @@ unsafe extern "C" {
     pub fn fputc(c: c_int, stream: *mut c_void) -> c_int;
 }
 
-// ---------------------------------------------------------------------------
-// errno
-// ---------------------------------------------------------------------------
 #[cfg(target_os = "android")]
 #[link(name = "c")]
 unsafe extern "C" {
@@ -290,9 +244,6 @@ pub unsafe fn errno_location() -> *mut c_int {
     unsafe { libc::__errno_location() }
 }
 
-// ---------------------------------------------------------------------------
-// inotify via libc (used directly, mirroring the C code)
-// ---------------------------------------------------------------------------
 #[link(name = "c")]
 unsafe extern "C" {
     pub fn inotify_init() -> c_int;
@@ -300,10 +251,6 @@ unsafe extern "C" {
     pub fn inotify_add_watch(fd: c_int, pathname: *const c_char, mask: c_uint) -> c_int;
     pub fn inotify_rm_watch(fd: c_int, wd: c_int) -> c_int;
 }
-
-// ---------------------------------------------------------------------------
-// Helper: property get / set (safe wrappers)
-// ---------------------------------------------------------------------------
 
 pub fn prop_get(name: &str) -> Option<String> {
     let c_name = match CString::new(name) {
@@ -326,9 +273,6 @@ pub fn prop_set(name: &str, value: &str) -> bool {
     unsafe { __system_property_set(c_name.as_ptr(), c_value.as_ptr()) == 0 }
 }
 
-// ---------------------------------------------------------------------------
-// Helper: Android log (safe wrapper)
-// ---------------------------------------------------------------------------
 pub fn logcat(prio: c_int, tag: &str, message: &str) {
     let Ok(c_tag) = CString::new(tag.replace('\0', "")) else { return };
     let Ok(c_msg) = CString::new(message.replace('\0', "")) else { return };
@@ -338,9 +282,6 @@ pub fn logcat(prio: c_int, tag: &str, message: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Safe errno wrapper
-// ---------------------------------------------------------------------------
 pub fn errno() -> c_int {
     unsafe { *errno_location() }
 }
