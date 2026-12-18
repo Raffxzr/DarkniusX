@@ -11,8 +11,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- /proc scan: app process table + initial foreground guess ----------------
+
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 
@@ -24,19 +23,12 @@ pub(crate) struct AppProc {
     pub(crate) uid: i32,
     /// oom_score_adj: 0 means "top app" (the app the user is looking at).
     pub(crate) adj: i32,
-    /// True for the package's main process (the process name has no ":suffix").
-    /// Only its death means the app has no UI left; an auxiliary process
-    /// (":push", ":service") dying is normal and says nothing about the app.
+    /// True when the process name has no ":suffix"; only main-process death means the app UI exited.
     pub(crate) main: bool,
 }
 
-/// Base package of a process name: "com.foo.bar:remote" -> "com.foo.bar".
-/// Shells, native binaries and zygote helpers are rejected.
-///
-/// The same helper is used for the names that come from AMS (onProcessStarted)
-/// and for the ones read from /proc, so both sources always agree on the
-/// package of a pid. A process name with a suffix (":push", ":service") would
-/// otherwise show up as a second, bogus app in app_status/background_apps.
+/// Strips any `:<suffix>` from a process name and rejects shells, native binaries, and zygote helpers.
+/// Shared by AMS and /proc paths so suffixed processes never appear as separate apps.
 pub(crate) fn base_pkg(name: &str) -> Option<String> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') { return None; }
@@ -45,7 +37,6 @@ pub(crate) fn base_pkg(name: &str) -> Option<String> {
     Some(base.to_string())
 }
 
-/// First field of /proc/<pid>/cmdline (the process name), if still alive.
 fn process_name(pid: i32) -> Option<String> {
     let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
     let first = raw.split(|&b| b == 0).next()?;
@@ -53,13 +44,10 @@ fn process_name(pid: i32) -> Option<String> {
     Some(String::from_utf8_lossy(first).into_owned())
 }
 
-/// Package of a running process, read from /proc/<pid>/cmdline.
 pub(crate) fn pkg_of(pid: i32) -> Option<String> {
     base_pkg(&process_name(pid)?)
 }
 
-/// Whether the process still alive in /proc/<pid> is the app's main process.
-/// Used when onProcessStarted did not carry a usable process name.
 pub(crate) fn is_main_process(pid: i32, pkg: &str) -> bool {
     !pkg.is_empty() && process_name(pid).is_some_and(|name| name.trim() == pkg)
 }
@@ -71,7 +59,6 @@ fn adj_of(pid: i32) -> i32 {
         .unwrap_or(999)
 }
 
-/// Every running process that belongs to a user app.
 pub(crate) fn scan_apps() -> Vec<AppProc> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir("/proc") else { return out; };

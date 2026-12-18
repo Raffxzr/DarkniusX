@@ -11,30 +11,8 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// DarkniusX app monitor daemon (pure binder, no shell fork, no profile logic).
-//
-// This is the native replacement for the Java companion daemon (AppMonitor.kt).
-// It only observes and publishes:
-//
-//   <cfg>/app_status      focused app (package/pid/uid) + screen/battery/zen state
-//   <cfg>/background_apps recently used user apps + their live pids
-//
-//   <cfg>/java.lock       instance lock (also used by the C daemon to detect us)
-//   <cfg>/sysmon.log      log, crash information, bounded in size (rotated)
-//
-// Module layout:
-//   ndk       libbinder_ndk via dlopen
-//   dex       native VDEX/DEX reader for framework static-int constants
-//   codes     transaction code cache + native VDEX/DEX resolver
-//   fps       frame rate for the focused task -> current_fps: eBPF uprobe on libgui frames,
-//             pure-Binder WindowManager TaskFpsCallback, or SurfaceFlinger timestats fallback
-//   pkg       uid -> package (IPackageManager) + package -> label
-//   label     package -> label from the APK resources (AXML + resources.arsc)
-//   procs     /proc scan (process table + initial foreground guess)
-//   observer  IProcessObserver callbacks -> event channel -> worker
-//   status    screen/battery saver/zen mode/battery level & charging
-//   state     the monitor state + atomic publishing of app_status/background_apps
+
+// Pure-binder app monitor daemon: observes foreground/background apps, system state, and FPS.
 mod codes;
 mod dex;
 mod focused;
@@ -64,13 +42,10 @@ use crate::pkg::{label_of, set_pm};
 use crate::state::seed;
 use crate::status::init_status;
 
-/// Configuration directory of the module.
 pub(crate) const CFG_DIR: &str = "/data/adb/.config/DarkniusX";
-/// Focused app + system status.
 pub(crate) const STATUS_FILE: &str = "/data/adb/.config/DarkniusX/app_status";
-/// Recently used user apps and their pids.
 pub(crate) const BACKGROUND_FILE: &str = "/data/adb/.config/DarkniusX/background_apps";
-/// Instance lock (java.lock: the same file the Java companion used).
+/// Shared lock name kept for compatibility with the C daemon.
 pub(crate) const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/java.lock";
 
 fn main() {
@@ -82,7 +57,6 @@ fn main() {
         log::clear_logs();
         return;
     }
-    // Self test: print the app_name that would be written to app_status.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--label") {
         let Some(pkg) = args.get(i + 1) else {
@@ -94,7 +68,6 @@ fn main() {
         eprintln!("({} ms)", t0.elapsed().as_millis());
         return;
     }
-    // Self test: print the recents of the task manager.
     if args.iter().any(|a| a == "--recents") {
         let Some(c) = load_codes() else {
             eprintln!("load_codes_failed");
@@ -135,7 +108,6 @@ fn main() {
         }
         return;
     }
-    // Self test: print the focused root task package and its live pid.
     if args.iter().any(|a| a == "--focused") {
         let Some(c) = load_codes() else {
             eprintln!("load_codes_failed");
@@ -154,25 +126,21 @@ fn main() {
     let _ = fs::create_dir_all(CFG_DIR);
     let _ = fs::create_dir_all(format!("{CFG_DIR}/debug"));
 
-    // stdin -> /dev/null, stdout/stderr -> sysmon.log. From here on every panic
-    // message (and every abort from the C side) ends up in the log file.
     log::redirect_stdio();
 
-    // Single instance: check before forking so the caller gets a real exit code.
+    // Check before forking so the caller gets a non-zero exit code.
     if lock::held_by_other(LOCK_FILE) {
         eprintln!("another instance is already running ({LOCK_FILE})");
         std::process::exit(1);
     }
 
-    // Detach: fork + setsid + chdir("/"), no stdio reopen (already redirected).
-    // The parent exits immediately with success.
+    // Detach with noclose=1 because stdio is already redirected to the log file.
     if unsafe { libc::daemon(0, 1) } != 0 {
         eprintln!("daemon() failed");
         std::process::exit(1);
     }
 
-    // Take the instance lock for real. POSIX record locks are NOT inherited over
-    // fork(), so this has to happen after daemon().
+    // Acquire the fcntl lock after daemon() because POSIX record locks are not inherited over fork().
     let _lock = match lock::acquire(LOCK_FILE) {
         Some(l) => l,
         None => std::process::exit(1),
@@ -211,14 +179,11 @@ fn main() {
         else { warn!("linkToDeath failed, status={r}"); }
     }
 
-    // The event worker has to be running before the observer is registered,
-    // otherwise the first events would be dropped.
+    // Start the event worker before registering the observer so initial callbacks are not dropped.
     observer::start();
 
-    // Keep the recent list in sync with the task manager's recents.
     thread::spawn(move || {
-        // getTasks returns the complete task list; getRecentTasks only returns
-        // the focused task on Android 16 and is kept as the fallback.
+        // Prefer getTasks; getRecentTasks only returns the focused task on Android 16.
         let task = service(c"activity_task", c"android.app.IActivityTaskManager");
         let am = service(c"activity", c"android.app.IActivityManager");
         loop {
@@ -239,8 +204,7 @@ fn main() {
             if let Some(list) = list {
                 state::set_recent(list);
             }
-            // Last, so a task-list refresh cannot put a closed app back before
-            // archdaemon sees the empty background_apps of this tick.
+            // Run after set_recent so a refresh cannot re-add an expired app before archdaemon reads it.
             state::process_pending_closes();
         }
     });
@@ -257,7 +221,6 @@ fn main() {
     unsafe { (n.AParcel_delete)(reply); }
     info!("IProcessObserver registered with ActivityManager");
 
-    // SIGTERM/SIGINT -> clean shutdown (the kernel releases the lock).
     thread::spawn(|| {
         let Ok(mut signals) = signal_hook::iterator::Signals::new([libc::SIGTERM, libc::SIGINT]) else {
             warn!("cannot install the signal handlers");
@@ -269,15 +232,14 @@ fn main() {
     });
 
     unsafe { (n.ABinderProcess_startThreadPool)(); }
-    init_status(); // display callback + screen/saver/zen/battery
-    seed();        // process table + initial app_status/background_apps
-    focused::start(); // correct a foreground callback missed by AMS
+    init_status();
+    seed();
+    focused::start();
     info!("ready, waiting for callbacks from AMS");
     unsafe { (n.ABinderProcess_joinThreadPool)(); }
 }
 
-/// API/current_modes mirrors `auto_mode` from `config.json` for the manager
-/// app, which polls it to tell Auto Mode from Manual Mode.
+/// Ensures `API/current_modes` exists from `config.json`'s `auto_mode` for the manager app.
 fn ensure_current_modes() {
     let dir = format!("{CFG_DIR}/API");
     let path = format!("{dir}/current_modes");

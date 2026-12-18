@@ -11,25 +11,9 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-// ---------------- inotify: event-driven file watcher ----------------
-//
-// `watch(path, on_change)` spawns a thread that calls `on_change` once right away and then again
-// every time `path` is created, rewritten, replaced or removed.
-//
-// The *parent directory* is watched and events are filtered by file name, not the file itself:
-// the writers here use write-to-temp + rename (atomic), which swaps the inode, and a watch on the
-// old inode would go silent after the first update. The same trick covers the file not existing
-// yet when the watch is armed.
-//
-// Safety nets, because a missed event must never leave the caller with a stale state:
-//   - the watch is armed *before* the first `on_change`, so nothing slips in between;
-//   - `on_change` is also called when the queue overflowed (IN_Q_OVERFLOW);
-//   - `on_change` is also called every `RESYNC_INTERVAL` even if nothing happened;
-//   - if the watched directory is deleted/moved/unmounted the watch is re-armed;
-//   - if inotify cannot be used at all, the thread falls back to calling `on_change` every
-//     `FALLBACK_POLL`, and keeps trying to arm inotify in between.
-//
-// `on_change` must therefore be cheap and idempotent: it only re-reads the file and compares.
+
+// Watches the parent directory by filename so atomic temp+rename updates and missing files
+// still trigger events; callbacks must be idempotent because resyncs and overflows re-invoke them.
 
 use std::ffi::CString;
 use std::fs;
@@ -42,8 +26,7 @@ use std::time::{Duration, Instant};
 
 use crate::log::{info, warn};
 
-// Kernel ABI values (<linux/inotify.h>), spelled out so the integer types never depend on the
-// libc crate version.
+// Inlined <linux/inotify.h> masks so types do not vary across libc versions.
 const IN_MODIFY: u32 = 0x0000_0002;
 const IN_CLOSE_WRITE: u32 = 0x0000_0008;
 const IN_MOVED_FROM: u32 = 0x0000_0040;
@@ -57,8 +40,7 @@ const IN_UNMOUNT: u32 = 0x0000_2000;
 const IN_Q_OVERFLOW: u32 = 0x0000_4000;
 const IN_IGNORED: u32 = 0x0000_8000;
 
-/// IN_MODIFY covers writers that rewrite in place, IN_CLOSE_WRITE/IN_MOVED_TO the usual
-/// "write then close" and "rename over" patterns.
+/// Covers both in-place writes and atomic write-then-rename updates.
 const WATCH_MASK: u32 = IN_MODIFY
     | IN_CLOSE_WRITE
     | IN_MOVED_FROM
@@ -73,24 +55,18 @@ const EVENT_HEADER: usize = 16;
 
 /// Call `on_change` at least this often even when no event arrived.
 const RESYNC_INTERVAL: Duration = Duration::from_secs(30);
-/// Poll cadence while inotify is unavailable.
 const FALLBACK_POLL: Duration = Duration::from_secs(1);
-/// Pause before the watch is armed again after it was lost or failed.
 const REARM_DELAY: Duration = Duration::from_secs(1);
 
-/// Why `Watcher::wait` returned.
 enum Wake {
-    /// The target file (or the event queue as a whole) changed.
     Changed,
-    /// Nothing relevant happened within the timeout.
     Timeout,
-    /// The watch is gone (directory removed, moved or unmounted); it has to be re-armed.
+    /// Directory removed, moved, or unmounted; watch must be re-armed.
     Lost,
 }
 
 struct Watcher {
     fd: OwnedFd,
-    /// File name inside the watched directory, as raw bytes.
     name: Vec<u8>,
 }
 
@@ -120,8 +96,7 @@ impl Watcher {
         Ok(Self { fd, name: name.as_bytes().to_vec() })
     }
 
-    /// Block until the target file changes, the watch is lost or `timeout` passes. Events about
-    /// other files in the same directory are swallowed and do not shorten the wait.
+    /// Waits up to `timeout` for target-file events, ignoring sibling files without resetting the deadline.
     fn wait(&self, timeout: Duration) -> io::Result<Wake> {
         let deadline = Instant::now() + timeout;
 
@@ -211,9 +186,7 @@ fn read_u32(buf: &[u8], at: usize) -> u32 {
     u32::from_ne_bytes(raw)
 }
 
-/// Run `on_change` now and after every change to `path`, on a thread of its own.
-///
-/// The parent directory is created if it does not exist, so the watch can always be armed.
+/// Spawns a watcher thread for `path`, creating its parent directory if missing.
 pub(crate) fn watch<F>(path: &'static str, mut on_change: F)
 where
     F: FnMut() + Send + 'static,

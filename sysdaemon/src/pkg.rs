@@ -11,8 +11,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- package manager helpers: uid -> package, package -> label ----------------
+
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -28,25 +27,20 @@ static UID_CACHE: LazyLock<Mutex<HashMap<i32, String>>> =
 static LABEL_CACHE: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Keep the label cache small, it only grows with the number of apps the user
-/// ever opened.
 const MAX_LABEL_CACHE: usize = 128;
-/// uid -> package is a small mapping of apps currently seen by the process
-/// observer; bound it so a long-running daemon cannot grow it without limit.
 const MAX_UID_CACHE: usize = 512;
 
 pub(crate) fn set_pm(b: P) { let _ = PM.set(b as usize); }
 
 fn pm() -> Option<P> { PM.get().map(|v| *v as P) }
 
-/// Package name of a uid (IPackageManager.getNameForUid).
 pub(crate) fn pkg_of_uid(uid: i32) -> Option<String> {
     if let Some(p) = UID_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&uid) {
         return Some(p.clone());
     }
     let pm = pm()?;
     let n = n();
-    // The cache lock is NOT held during the synchronous call to system_server.
+    // Do not hold UID_CACHE across the synchronous binder call.
     let o = call(pm, codes().pm_name, |i| unsafe { (n.AParcel_writeInt32)(i, uid); })?;
     let mut buf: Vec<u8> = Vec::new();
     let r = unsafe { (n.AParcel_readString)(o, &mut buf as *mut Vec<u8> as P, str_alloc) };
@@ -61,11 +55,7 @@ pub(crate) fn pkg_of_uid(uid: i32) -> Option<String> {
     Some(name)
 }
 
-/// Human readable label of a package ("MT Manager" for "bin.mt.plus").
-///
-/// Android 16 removed getApplicationLabel() from the AIDL, so the label is read
-/// from the APK resources instead (see [`crate::label`]); the package name is
-/// only used when even that fails.
+/// Resolves a package's app label via binder, APK resources (Android 16+), or package name.
 pub(crate) fn label_of(pkg: &str) -> String {
     if pkg.is_empty() || pkg == "none" || pkg == "unknown" { return "Unknown".to_string(); }
     if let Some(l) = LABEL_CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(pkg) {
@@ -93,7 +83,7 @@ fn sanitize(s: &str) -> String {
 /// IPackageManager.getApplicationLabel(packageName, userId).
 fn fetch_label(pkg: &str) -> Option<String> {
     let code = codes_opt()?.app_label;
-    if code == 0 { return None; } // not available on this ROM
+    if code == 0 { return None; }
     let pm = pm()?;
     let n = n();
     let Ok(c) = CString::new(pkg) else { return None };
@@ -101,8 +91,7 @@ fn fetch_label(pkg: &str) -> Option<String> {
         (n.AParcel_writeString)(i, c.as_ptr());
         (n.AParcel_writeInt32)(i, 0); // user 0 (owner)
     })?;
-    // CharSequence reply: int32 kind (0=null, 1=String, 2=SpannedString,
-    // 3=CharSequenceParcelable) followed by the value itself.
+    // CharSequence wire format: kind (0=null, 1=String, 2=SpannedString, 3=Parcelable) + value.
     let mut kind = 0i32;
     if unsafe { (n.AParcel_readInt32)(o, &mut kind) } != 0 {
         unsafe { (n.AParcel_delete)(o) };
