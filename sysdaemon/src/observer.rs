@@ -11,12 +11,8 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- AMS observer (IProcessObserver) ----------------
-//
-// The callbacks are oneway calls from system_server, they must return fast:
-// they only parse the event and push it into a channel. The worker thread
-// updates the state and publishes the files.
+
+// Oneway IProcessObserver callbacks only enqueue events so system_server is never blocked.
 use std::sync::mpsc::{self, Sender};
 use std::sync::OnceLock;
 use std::thread;
@@ -28,11 +24,8 @@ use crate::pkg::pkg_of_uid;
 use crate::state;
 
 pub(crate) enum Event {
-    /// An activity of the app came to the foreground.
     Foreground { pid: i32, uid: i32 },
-    /// A new app process was started.
     Started { pid: i32, uid: i32, pkg: String, main: bool },
-    /// An app process died.
     Died { pid: i32, uid: i32 },
 }
 
@@ -46,7 +39,6 @@ fn send(ev: Event) {
     }
 }
 
-/// Start the worker that processes the observer events.
 pub(crate) fn start() {
     let (tx, rx) = mpsc::channel::<Event>();
     if TX.set(tx).is_err() { return; }
@@ -55,11 +47,7 @@ pub(crate) fn start() {
             match ev {
                 Event::Foreground { pid, uid } => {
                     if !state::is_app(uid) { continue; }
-                    // The package of the foreground process: the process table
-                    // knows the package of every pid it has seen, /proc is the
-                    // fallback for the pids that were started before the
-                    // observer was registered, the uid lookup is the last
-                    // resort.
+                    // Fallback order: cached table, /proc for pre-observer pids, then uid lookup.
                     let pkg = state::pkg_of_pid(pid)
                         .or_else(|| crate::procs::pkg_of(pid))
                         .or_else(|| pkg_of_uid(uid));
@@ -70,8 +58,6 @@ pub(crate) fn start() {
                 }
                 Event::Started { pid, uid, pkg, main } => {
                     if !state::is_app(uid) { continue; }
-                    // onProcessStarted usually carries the package name; when it
-                    // is null (some processes) the uid lookup is used instead.
                     let pkg = if pkg.is_empty() {
                         match pkg_of_uid(uid) {
                             Some(p) => p,
@@ -80,8 +66,7 @@ pub(crate) fn start() {
                     } else {
                         pkg
                     };
-                    // Without a usable name the /proc cmdline still tells a main
-                    // process from a ":service" one.
+                    // Fall back to /proc cmdline to distinguish main from ":service" processes.
                     let main = main || crate::procs::is_main_process(pid, &pkg);
                     debug!("process started: pid={pid} uid={uid} pkg={pkg} main={main}");
                     state::add_proc(pid, &pkg, uid, main);
@@ -96,9 +81,6 @@ pub(crate) fn start() {
     });
 }
 
-// ---------------- callbacks from AMS (oneway, must be fast) ----------------
-
-/// UTF-8 string out of a parcel buffer filled by `str_alloc` (NUL terminated).
 fn parcel_string(buf: &[u8]) -> String {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
@@ -119,12 +101,8 @@ pub(crate) unsafe extern "C" fn on_observer(_b: P, code: u32, inp: P, _o: P) -> 
             return 0;
         }
         if code == c.proc_started {
-            // IProcessObserver.onProcessStarted since Android 14 is
-            //   (int pid, int processUid, int packageUid, String packageName, String processName)
-            // so the third field is an int, not a string. Reading one string
-            // right after the uid misaligns the parcel (Encore's BinderMonitor
-            // reads the same layout). The process name carries the ":service"
-            // suffix, so it also tells a main process from an auxiliary one.
+            // Android 14+ layout: (pid, processUid, packageUid, packageName, processName).
+            // processName carries any ":suffix", distinguishing main from auxiliary processes.
             let mut process_uid = -1i32;
             let mut package_uid = -1i32;
             (n.AParcel_readInt32)(inp, &mut pid);
@@ -142,13 +120,11 @@ pub(crate) unsafe extern "C" fn on_observer(_b: P, code: u32, inp: P, _o: P) -> 
                 (pkg, main)
             } else {
                 warn!("readString onProcessStarted failed, status={pkg_ok}/{name_ok}");
-                // The worker resolves the package from the uid and the name from
-                // /proc, which also tells a main process from a ":service" one.
+                // Worker resolves missing package and main-process status via uid and /proc.
                 (String::new(), false)
             };
             let uid = if process_uid > 0 { process_uid } else { package_uid };
             debug!("onProcessStarted: pid={pid} uid={uid} pkg=[{pkg}] main={main}");
-            // An empty package name is resolved from the uid by the worker.
             if !pkg.is_empty() || crate::state::is_app(uid) { send(Event::Started { pid, uid, pkg, main }); }
             return 0;
         }

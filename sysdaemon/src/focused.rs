@@ -11,22 +11,9 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- focused task poll ----------------
-//
-// IProcessObserver only reports a process when its own foreground flag flips.
-// A partial home gesture is the case where that is not enough: the gesture
-// gives the launcher foreground activities, the app itself never leaves the
-// foreground state in AMS, and when the gesture is released no new callback
-// for the app arrives. The last event we saw is then the launcher, so
-// app_status stays on it until the user switches apps again.
-//
-// The focused root task is the authority on what is actually on screen, so it
-// is polled lightly and used to correct the state when the callbacks missed a
-// switch. The reply is a RootTaskInfo (a StackInfo on Android 10-11); the
-// topActivity component is written before the base intent and the other task
-// fields, so the first package-like string that belongs to a running app is
-// the focused app.
+
+// Polls focused RootTaskInfo (StackInfo on Android 10-11) to recover from partial home
+// gestures that leave AMS stuck on the launcher; topActivity precedes base intent in the parcel.
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -38,8 +25,7 @@ use crate::procs;
 use crate::state;
 
 const POLL: Duration = Duration::from_millis(1000);
-/// /proc is only scanned when the process table does not know a candidate, and
-/// at most this often.
+/// Minimum interval between fallback /proc scans for unknown candidates.
 const SCAN_EVERY: Duration = Duration::from_secs(5);
 
 static SVC_TASK: OnceLock<usize> = OnceLock::new();
@@ -54,7 +40,6 @@ fn focused_task_bytes() -> Option<Vec<u8>> {
     bytes
 }
 
-/// Resolve the activity task service and remember it.
 fn init_service() -> bool {
     if SVC_TASK.get().is_some() { return true; }
     let c = codes();
@@ -71,12 +56,8 @@ fn init_service() -> bool {
     true
 }
 
-/// Extracts the topmost `taskId` from a `RootTaskInfo` reply parcel.
-///
-/// AOSP `ActivityTaskManager.RootTaskInfo.writeToParcel` serializes:
-///   - `non_null` (1)
-///   - `bounds` (`left, top, right, bottom` — 4 ints, or typed `1` + 4 ints)
-///   - `childTaskIds` (`len: i32`, followed by `len` task IDs; last is topmost)
+/// Extracts the topmost `taskId` from `RootTaskInfo` (`non_null=1`, 4-int or typed 5-int
+/// `bounds`, then `childTaskIds` length and array where the last entry is topmost).
 fn parse_root_task_id(bytes: &[u8]) -> Option<i32> {
     let words: Vec<i32> = bytes
         .chunks_exact(4)
@@ -104,7 +85,6 @@ fn parse_root_task_id(bytes: &[u8]) -> Option<i32> {
     (tid > 0).then_some(tid)
 }
 
-/// Returns the `taskId` of the focused root task.
 pub(crate) fn focused_task_id() -> Option<i32> {
     if !init_service() { return None; }
     let bytes = focused_task_bytes()?;
@@ -139,9 +119,7 @@ pub(crate) fn start() {
         let mut last_scan: Option<Instant> = None;
         loop {
             thread::sleep(POLL);
-            // With the screen off the focused task can be the launcher behind
-            // the keyguard; the last app the user was in is the useful value
-            // (the game profile logic relies on it).
+            // Keep the last foreground app while screen is off (launcher may sit behind keyguard).
             if !state::screen_awake() { continue; }
             let Some(bytes) = focused_task_bytes() else { continue };
             if bytes.len() < 8 { continue; }
@@ -151,9 +129,7 @@ pub(crate) fn start() {
                 .and_then(|pkg| state::proc_of_pkg(&pkg).map(|(pid, uid)| (pkg, pid, uid)));
 
             if found.is_none() {
-                // The app may have started after the observer was registered,
-                // so the cached process table does not know it yet. Scan /proc
-                // at most every SCAN_EVERY seconds.
+                // Rate-limited /proc fallback for apps missing from the cached process table.
                 let now = Instant::now();
                 if last_scan.is_some_and(|t| now.duration_since(t) < SCAN_EVERY) {
                     continue;
