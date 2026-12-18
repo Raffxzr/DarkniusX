@@ -24,9 +24,6 @@ use crate::shell::systemv;
 use std::ffi::CString;
 use std::os::raw::c_int;
 
-// ---------------------------------------------------------------------------
-// trim_newline
-// ---------------------------------------------------------------------------
 pub fn trim_newline(string: &mut String) {
     if string.ends_with('\n') {
         string.pop();
@@ -36,9 +33,6 @@ pub fn trim_newline(string: &mut String) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// escape_shell_string
-// ---------------------------------------------------------------------------
 pub fn escape_shell_string(src: &str) -> String {
     let mut dest = String::with_capacity(src.len() + 8);
     for ch in src.chars() {
@@ -51,16 +45,12 @@ pub fn escape_shell_string(src: &str) -> String {
     dest
 }
 
-// ---------------------------------------------------------------------------
-// timern
-// ---------------------------------------------------------------------------
 pub fn timern() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now();
     let duration = now.duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = duration.as_secs() as libc::time_t;
 
-    // Use localtime via libc
     unsafe {
         let mut tm = std::mem::zeroed::<libc::tm>();
         if libc::localtime_r(&secs, &mut tm).is_null() {
@@ -87,12 +77,7 @@ pub fn timern() -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// sighandler
-// ---------------------------------------------------------------------------
-// Async-signal-safe: only sets a flag. The main loop observes it each
-// iteration and performs the shutdown work (e.g. recorder finalize) there —
-// the previous _exit() made finalize-on-SIGTERM impossible.
+// Async-signal-safe flag checked by the main loop so SIGTERM/SIGINT can run shutdown cleanup.
 pub static EXIT_SIGNAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn exit_signal() -> bool {
@@ -103,9 +88,6 @@ pub extern "C" fn sighandler(_signal: c_int) {
     EXIT_SIGNAL.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-// ---------------------------------------------------------------------------
-// checkstate
-// ---------------------------------------------------------------------------
 pub fn checkstate() {
     let state = get_or_default("sys.darkniusx.state", "");
 
@@ -117,9 +99,6 @@ pub fn checkstate() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// notify
-// ---------------------------------------------------------------------------
 pub fn notify(title: &str, fmt: &str, chrono: bool, timeout_ms: i32, args: Option<&[&str]>) {
     let message = if let Some(a) = args {
         if a.is_empty() {
@@ -152,9 +131,6 @@ pub fn notify(title: &str, fmt: &str, chrono: bool, timeout_ms: i32, args: Optio
     }
 }
 
-// ---------------------------------------------------------------------------
-// toast
-// ---------------------------------------------------------------------------
 pub fn toast(message: &str) {
     if archconfig::load().show_toast {
         let safe_message = escape_shell_string(message);
@@ -167,9 +143,6 @@ pub fn toast(message: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// restart_target_app
-// ---------------------------------------------------------------------------
 pub fn restart_target_app(pkg: &str) {
     log_info!("daemon", "restarting app pkg={} reason=pending_changes", pkg);
     let safe_pkg = escape_shell_string(pkg);
@@ -193,9 +166,6 @@ pub fn restart_target_app(pkg: &str) {
     std::thread::sleep(std::time::Duration::from_millis(700));
 }
 
-// ---------------------------------------------------------------------------
-// update_module_description
-// ---------------------------------------------------------------------------
 pub fn update_module_description(pid: i32) {
     let fp = match std::fs::File::open(MODULE_PROP) {
         Ok(f) => f,
@@ -236,16 +206,13 @@ pub fn update_module_description(pid: i32) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// runthermalcore
-// ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     if archconfig::load().thermalcore {
         systemv("darkniusx-thermalcore &");
         let output = crate::shell::execute_command("pidof darkniusx-thermalcore");
 
         if let Some(pid_str) = output {
-            // pidof can return multiple PIDs separated by space; take the first like C's atoi
+            // pidof may return multiple space-separated PIDs; log the first.
             if let Some(first) = pid_str.split_whitespace().next() {
                 if let Ok(pid) = first.parse::<i32>() {
                     log_info!("thermal", "thermalcore started pid={pid}");
@@ -261,9 +228,6 @@ pub fn runthermalcore() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// extract_string_value
-// ---------------------------------------------------------------------------
 pub fn extract_string_value(dest: &mut [u8], key_pos: &str, max_len: usize) {
     let dest_len = dest.len().min(max_len);
     let colon = match key_pos.find(':') {
@@ -296,9 +260,6 @@ pub fn extract_string_value(dest: &mut [u8], key_pos: &str, max_len: usize) {
     dest[len] = 0;
 }
 
-// ---------------------------------------------------------------------------
-// log_fatal helper (used by checkstate)
-// ---------------------------------------------------------------------------
 pub fn log_fatal(component: &str, message: &str, args: std::fmt::Arguments<'_>) {
     crate::log::log_fatal(component, message, args);
 }

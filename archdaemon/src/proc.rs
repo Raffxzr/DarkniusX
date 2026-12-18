@@ -19,9 +19,6 @@ use std::io::BufRead;
 use std::os::unix::fs::MetadataExt;
 
 
-// ---------------------------------------------------------------------------
-// get_pids_of
-// ---------------------------------------------------------------------------
 pub fn get_pids_of(name: &str, pids: &mut [i32], max_pids: i32) -> i32 {
     get_pids_of_at(name, "/data/adb/.config/DarkniusX/background_apps", pids, max_pids)
 }
@@ -46,11 +43,7 @@ pub fn get_pids_of_at(name: &str, path: &str, pids: &mut [i32], max_pids: i32) -
         let uid = parts.next().and_then(|s| s.parse::<i32>().ok()).unwrap_or(-1);
 
         if pkg == name && pid > 0 {
-            // A stale entry can outlive its process (a missed onProcessDied is
-            // exactly how a game session gets stuck). Validate it against
-            // /proc and the uid so a dead or recycled pid never keeps the
-            // performance profile alive; Encore does the same liveness check
-            // before it applies a game profile.
+            // Verify `/proc/{pid}` and uid so a stale or recycled PID cannot keep a game session stuck.
             let alive = std::fs::metadata(format!("/proc/{pid}"))
                 .map(|m| m.uid() as i32 == uid)
                 .unwrap_or(false);
@@ -64,9 +57,6 @@ pub fn get_pids_of_at(name: &str, path: &str, pids: &mut [i32], max_pids: i32) -
     count
 }
 
-// ---------------------------------------------------------------------------
-// uidof
-// ---------------------------------------------------------------------------
 pub fn uidof(pid: i32) -> i32 {
     if pid <= 0 {
         return -1;
@@ -90,17 +80,11 @@ pub fn uidof(pid: i32) -> i32 {
     -1
 }
 
-// ---------------------------------------------------------------------------
-// setspid
-// ---------------------------------------------------------------------------
 pub fn setspid() {
     let pid = std::process::id();
     let _ = set("sys.darkniusx.service", &pid.to_string());
 }
 
-// ---------------------------------------------------------------------------
-// set_priority
-// ---------------------------------------------------------------------------
 pub fn set_priority(pid: i32) {
     unsafe {
         if libc::setpriority(libc::PRIO_PROCESS, pid as u32, -20) == -1 {

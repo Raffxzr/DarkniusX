@@ -67,7 +67,6 @@ fn write_line(path: &str, level: LogLevel, component: &str, body: &str) {
     let _ = write2file(path, true, true, &line);
 }
 
-/// Core file+logcat writer.
 pub fn log_write(level: LogLevel, component: &str, _message: &str, args: std::fmt::Arguments<'_>) {
     let body = format!("{args}");
     write_line(LOG_FILE, level, component, &body);
@@ -124,11 +123,7 @@ pub fn log_preload(component: &str, _message: &str, args: std::fmt::Arguments<'_
     logcat(ANDROID_LOG_DEBUG, LOG_TAG, &format!("[{comp}] {body}"));
 }
 
-/// External logging interface for companion binaries.
-///
-/// The CLI already joins every trailing argument into `message`, so the
-/// formatted body must come from `message` — not from `args`, which the
-/// `--log` caller leaves empty.
+/// Companion CLI logger: uses `message` directly because `--log` pre-joins arguments and leaves `_args` empty.
 pub fn external_log(level: i32, tag: &str, message: &str, _args: std::fmt::Arguments<'_>) {
     let body = message.to_string();
     let lvl = match level {
@@ -150,7 +145,6 @@ pub fn external_log(level: i32, tag: &str, message: &str, _args: std::fmt::Argum
     logcat(lvl.as_c_int(), LOG_TAG_PROFILE, &format!("[{comp}] {body}"));
 }
 
-/// External verbose logging interface for companion binaries.
 pub fn external_vlog(_level: i32, tag: &str, message: &str, _args: std::fmt::Arguments<'_>) {
     let body = message.to_string();
     write_line(LOG_VFILE, LogLevel::Info, tag, &body);
@@ -169,8 +163,7 @@ pub fn set_cached_debug_mode(enabled: bool) {
     DEBUG_CHECKED_MS.store(origin.elapsed().as_millis() as u64, Ordering::Relaxed);
 }
 
-/// Debug mode is read from `config.json` and cached for 5 s (or updated
-/// immediately on inotify `config.json` reload via `set_cached_debug_mode`).
+/// Cache `config.json`'s `debug_mode` for 5 s; inotify reloads push updates via `set_cached_debug_mode`.
 fn debug_enabled() -> bool {
     let flag = DEBUG_FLAG.get_or_init(|| AtomicBool::new(false));
     let origin = DEBUG_ORIGIN.get_or_init(Instant::now);
@@ -183,10 +176,6 @@ fn debug_enabled() -> bool {
     }
     flag.load(Ordering::Relaxed)
 }
-
-// ---------------------------------------------------------------------------
-// Convenience macros for call sites (mirror C variadic style)
-// ---------------------------------------------------------------------------
 
 #[macro_export]
 macro_rules! log_debug {
