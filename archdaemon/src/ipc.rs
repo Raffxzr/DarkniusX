@@ -13,8 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! IPC / inotify watchers.
-//! Uses raw inotify syscalls via libc (same as the C implementation).
+//! IPC and raw inotify watchers.
 
 use crate::android_ffi::{
     inotify_add_watch, inotify_init1, IN_CLOEXEC, IN_CREATE, IN_CLOSE_WRITE, IN_MOVED_TO,
@@ -35,7 +34,6 @@ use std::os::fd::BorrowedFd;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// inotify_event structure from <sys/inotify.h>
 #[repr(C)]
 struct InotifyEvent {
     wd: i32,
@@ -45,43 +43,24 @@ struct InotifyEvent {
     // name follows (variable length)
 }
 
-// C uses `char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))))`.
-// Plain [u8; 4096] plus `&*event_ptr` at offsets like 33 (after a tmp-file event)
-// is UB on strict-alignment targets and can corrupt len/mask on ARM64.
+// 8-byte aligned read buffer for inotify_event structs on ARM64.
 #[repr(C, align(8))]
 struct AlignedBuf([u8; 4096]);
 
-// Deviation from C (deliberate): the C watch set covers the whole
-// `/data/adb/.config/DarkniusX/API/` directory, which is wrong for us, because
-// sysdaemon republishes `API/current_fps` every 1s (tmp CREATE + MODIFY +
-// MOVED_TO), so the daemon would wake every iteration for file events it
-// never reads. `current_fps`/`gameinfo` don't matter to the daemon at all.
-//
-// Fix: watch only the two files the daemon actually reads, as file watches:
-//   - `current_profile` (written in-place by the daemon itself)
-//   - `current_modes`   (rewritten atomically by sysdaemon / the app)
-// File watches report the inode that was watched, so an atomic rename
-// (write tmp + rename) replaces the watched inode: the old watch gets
-// DELETE_SELF + IGNORED. We re-add the watch on IN_IGNORED and immediately
-// re-process the new content (same behavior as a name event).
-//
-// The watch descriptors are needed in the read loop, so they live here.
+// Watch individual API/ files instead of the API/ directory so 1 Hz `current_fps` rewrites do not wake the daemon.
+// Atomic renames replace the watched inode (IN_DELETE_SELF | IN_IGNORED), so watches are re-added on expiry.
 static API_WATCH_FD: AtomicI32 = AtomicI32::new(-1);
 static WD_API_PROFILE: AtomicI32 = AtomicI32::new(-1);
 static WD_API_MODES: AtomicI32 = AtomicI32::new(-1);
 static WD_REC_CMD: AtomicI32 = AtomicI32::new(-1);
 static WD_TOOLS_DIR: AtomicI32 = AtomicI32::new(-1);
 
-/// A single atomic applist rewrite produces several inotify events (CREATE +
-/// MODIFY + CLOSE_WRITE + MOVED_TO). One full JSON parse is enough; the
-/// debounce also covers a rapid burst of rewrites from the app.
+/// Debounce bursts of inotify events from atomic applist rewrites into one JSON parse.
 static LAST_APPLIST_RELOAD_MS: AtomicU64 = AtomicU64::new(0);
 const APPLIST_RELOAD_DEBOUNCE_MS: u64 = 250;
 static LAST_CONFIG_RELOAD_MS: AtomicU64 = AtomicU64::new(0);
 const CONFIG_RELOAD_DEBOUNCE_MS: u64 = 100;
-/// `record_cmd` only exists after the first overlay tap. Retrying
-/// `inotify_add_watch` on every loop iteration is wasted syscalls while it is
-/// absent, but a 500 ms backoff still feels immediate when it appears.
+/// Backoff for re-arming `record_cmd`, which only exists after the first overlay tap.
 static LAST_REC_CMD_RETRY_MS: AtomicU64 = AtomicU64::new(0);
 const REC_CMD_RETRY_MS: u64 = 500;
 static LAST_TOOLS_RETRY_MS: AtomicU64 = AtomicU64::new(0);
@@ -100,11 +79,8 @@ const API_FILE_MASK: u32 = IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_IGNO
 const TOOLS_DIR_MASK: u32 =
     IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_DELETE_SELF | IN_IGNORED;
 
-// ---------------------------------------------------------------------------
-// setup_inotify_watchers
-// ---------------------------------------------------------------------------
 pub fn setup_inotify_watchers() -> i32 {
-    let fd = unsafe { inotify_init1(IN_CLOEXEC | 0o4000) }; // IN_NONBLOCK = O_NONBLOCK
+    let fd = unsafe { inotify_init1(IN_CLOEXEC | 0o4000) }; // IN_NONBLOCK
     if fd < 0 {
         crate::log_error!("inotify", "init failed errno={}", std::io::Error::last_os_error());
         return -1;
@@ -126,15 +102,12 @@ pub fn setup_inotify_watchers() -> i32 {
         }
     }
 
-    // File watches for the only files in API/ the daemon reads. The directory
-    // watch deliberately omits API/ (current_fps is republished every 1s).
     API_WATCH_FD.store(fd, Ordering::Relaxed);
     let wd_profile = add_file_watch(fd, API_PROFILE_PATH);
     WD_API_PROFILE.store(wd_profile, Ordering::Relaxed);
     let wd_modes = add_file_watch(fd, API_MODES_PATH);
     WD_API_MODES.store(wd_modes, Ordering::Relaxed);
-    // Ensure record_cmd exists (empty if absent) so its file watch arms cleanly
-    // at startup instead of retrying ENOENT every poll tick.
+    // Touch record_cmd at startup so its file watch arms immediately instead of hitting ENOENT.
     if !std::path::Path::new(RECORD_CMD_PATH).exists() {
         let _ = std::fs::OpenOptions::new().create(true).write(true).open(RECORD_CMD_PATH);
     }
@@ -191,8 +164,7 @@ fn add_file_watch(fd: i32, path: &str) -> i32 {
     };
     let wd = unsafe { inotify_add_watch(fd, c_path.as_ptr(), API_FILE_MASK) };
     if wd < 0 {
-        // record_cmd may not exist yet (created by the first overlay tap) —
-        // retrying quietly; everything else is a real problem.
+        // record_cmd may not exist until the first overlay tap; log quietly.
         if path == RECORD_CMD_PATH {
             crate::log_debug!("inotify", "file watch not yet possible path={} wd={} errno={}", path, wd, std::io::Error::last_os_error());
         } else {
@@ -205,9 +177,6 @@ fn add_file_watch(fd: i32, path: &str) -> i32 {
     wd
 }
 
-// ---------------------------------------------------------------------------
-// process_inotify_events
-// ---------------------------------------------------------------------------
 pub fn process_inotify_events(
     inotify_fd: i32,
     ctx: &mut DaemonContext,
@@ -218,9 +187,6 @@ pub fn process_inotify_events(
         return false;
     }
 
-    // Re-arm API file watches whose inode was replaced (rename-based writes)
-    // or missing at setup. No-op when both are live. A watch that appears
-    // late (first `record_cmd`) is processed immediately on arming.
     retry_api_file_watches(inotify_fd, ctx, rec);
 
     let pipe_read = crate::core::JAVA_LOCK_PIPE_READ
@@ -251,18 +217,15 @@ pub fn process_inotify_events(
         Err(_) => return false,
     }
 
-    // Check java lock pipe
     if fds[1].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty()) {
         crate::core::set_java_daemon_died(true);
         return true;
     }
 
-    // Check inotify
     if fds[0].revents().map_or(true, |r| r & PollFlags::POLLIN == PollFlags::empty()) {
         return false;
     }
 
-    // Read all pending inotify events
     let mut aligned = AlignedBuf([0u8; 4096]);
     let mut event_count = 0;
     loop {
@@ -285,11 +248,7 @@ pub fn process_inotify_events(
     false
 }
 
-/// Iterate a packed inotify byte batch exactly like the C loop:
-/// `for (ptr = buf; ptr < buf+len; ptr += sizeof(ev)+ev->len)` with
-/// strcmp-style name handling (stop at the first NUL).
-/// Events with `len == 0` are file-watch events (no name) — they are
-/// reported too so the API file watches can be routed by `wd`.
+/// Iterate packed inotify events; reports `len == 0` file-watch events with an empty name for `wd` routing.
 fn for_each_inotify_event<F: FnMut(i32, &str, u32)>(buf: &[u8], len: usize, mut f: F) {
     let mut ptr = 0usize;
     while ptr + std::mem::size_of::<InotifyEvent>() <= len {
@@ -317,8 +276,7 @@ fn for_each_inotify_event<F: FnMut(i32, &str, u32)>(buf: &[u8], len: usize, mut 
     }
 }
 
-/// Re-add the API file watches whose inode was replaced (rename-based
-/// writers) or was missing at setup.
+/// Re-arm file watches whose inode was replaced by an atomic rename or missing at startup.
 fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Recorder) {
     if WD_API_PROFILE.load(Ordering::Relaxed) < 0 {
         let wd = add_file_watch(inotify_fd, API_PROFILE_PATH);
@@ -335,8 +293,7 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
             let wd = add_file_watch(inotify_fd, RECORD_CMD_PATH);
             WD_REC_CMD.store(wd, Ordering::Relaxed);
             if wd >= 0 {
-                // The file was created while we had no watch (e.g. the very first
-                // command): process its content now.
+                // Process initial content written before the watch was armed.
                 if let Ok(s) = std::fs::read_to_string(RECORD_CMD_PATH) {
                     rec.handle_cmd(ctx, s.trim());
                 }
@@ -356,11 +313,8 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
     }
 }
 
-/// Handle one API file-watch event (no name): read & apply the file's fresh
-/// content, then re-arm the watch if the inode was replaced (rename).
 fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut Recorder) {
-    // NOTE: process content FIRST — re-arming updates the stored wd, and the
-    // event's wd refers to the OLD inode watch.
+    // Process content before re-arming because re-arming overwrites the stored wd that this event matches.
     if wd == WD_API_PROFILE.load(Ordering::Relaxed) {
         if let Ok(fp) = std::fs::File::open(PROFILE_MODE) {
             use std::io::BufRead;
@@ -418,7 +372,6 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
         }
     }
 
-    // (Re-)add the watch after an inode replacement.
     if (mask & (IN_DELETE_SELF | IN_IGNORED)) != 0 {
         let fd = API_WATCH_FD.load(Ordering::Relaxed);
         if fd >= 0 {
@@ -485,10 +438,8 @@ fn process_event(
     const CLOSE_WRITE: u32 = 0x00000008;
     const MOVED_TO: u32 = 0x00000080;
 
-    // Check for IN_CLOSE_WRITE | IN_MOVED_TO on the final applist name.
-    // Ignore IN_CREATE so an in-place open(O_CREAT|O_TRUNC) does not trigger a
-    // read while the file is still 0 bytes. Only arm the debounce when the
-    // reload succeeds so a transient empty read never swallows the real write.
+    // Ignore IN_CREATE so an in-place O_TRUNC open does not trigger a 0-byte read.
+    // Arm the debounce only after a successful reload so a transient read never swallows the real write.
     if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "darkniusxApplist.json" {
         let now = now_millis();
         if now.saturating_sub(LAST_APPLIST_RELOAD_MS.load(Ordering::Relaxed)) >= APPLIST_RELOAD_DEBOUNCE_MS
@@ -499,9 +450,7 @@ fn process_event(
         }
     }
 
-    // Watch "config.json" exact match (ignore .tmp files). Debounce and diff
-    // old vs new config so only changed fields trigger actions and self-writes
-    // (where ctx.config already equals the on-disk config) are no-ops.
+    // Exact match skips .tmp writes; handle_config_json_event diffs fields so self-writes are no-ops.
     if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "config.json" {
         let now = now_millis();
         if now.saturating_sub(LAST_CONFIG_RELOAD_MS.load(Ordering::Relaxed)) >= CONFIG_RELOAD_DEBOUNCE_MS {
@@ -589,9 +538,7 @@ fn process_event(
                                 update_game_info(ctx);
                                 ctx.need_profile_checkup = true;
                             } else {
-                                // Manual mode: keep current game state but
-                                // re-enable game detection so gameinfo stays
-                                // current and sidepanel can show for new games.
+                                // Keep current game state in manual mode, but re-enable detection for gameinfo and sidepanel.
                                 ctx.need_profile_checkup = true;
                             }
                         }
@@ -639,7 +586,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
         return;
     };
 
-    // Self-write or identical rewrite: no fields changed, do nothing.
+    // Ignore self-writes or no-op rewrites.
     if new_cfg == ctx.config {
         return;
     }
@@ -706,7 +653,6 @@ mod tests {
     use super::for_each_inotify_event;
 
     fn pack_event(buf: &mut Vec<u8>, wd: i32, mask: u32, name: &[u8]) {
-        // Header (wd, mask, cookie, len) + name with its NUL terminator.
         buf.extend_from_slice(&wd.to_ne_bytes());
         buf.extend_from_slice(&mask.to_ne_bytes());
         buf.extend_from_slice(&0u32.to_ne_bytes());
@@ -717,9 +663,7 @@ mod tests {
 
     #[test]
     fn tmp_rename_batch_decodes_both_events() {
-        // Mimics sysdaemon write_atomic: CREATE app_status.0.tmp ... then
-        // MOVED_TO app_status. The second event starts at offset 33
-        // (unaligned) — the exact case that broke the old `&*ptr` parsing.
+        // Second event starts at unaligned offset 33 to exercise read_unaligned.
         let mut batch = Vec::new();
         pack_event(&mut batch, 1, 0x100, b"app_status.0.tmp"); // CREATE
         pack_event(&mut batch, 1, 0x80, b"app_status"); // MOVED_TO

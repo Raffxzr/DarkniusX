@@ -22,13 +22,9 @@ use std::os::fd::AsRawFd;
 use std::os::raw::c_int;
 use std::sync::OnceLock;
 
-// Held for the daemon's lifetime so the lock is not released after
-// `check_running_state()` returns (mirrors C behavior where fd stays open).
+// Kept open for the daemon's lifetime so the flock acquired in check_running_state() stays held.
 static DAEMON_LOCK: OnceLock<std::os::fd::OwnedFd> = OnceLock::new();
 
-// ---------------------------------------------------------------------------
-// write2file
-// ---------------------------------------------------------------------------
 pub fn write2file(
     filename: &str,
     append: bool,
@@ -83,9 +79,6 @@ impl FileUnlock for fs::File {
     }
 }
 
-// ---------------------------------------------------------------------------
-// is_file_empty
-// ---------------------------------------------------------------------------
 pub fn is_file_empty(filename: &str) -> i32 {
     let file = match fs::File::open(filename) {
         Ok(f) => f,
@@ -102,9 +95,6 @@ pub fn is_file_empty(filename: &str) -> i32 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// is_java_lock_held
-// ---------------------------------------------------------------------------
 pub fn is_java_lock_held(lock_path: &str) -> bool {
     let fd = match open_rdonly(lock_path) {
         Ok(fd) => fd,
@@ -134,9 +124,6 @@ fn open_rdonly(path: &str) -> std::io::Result<std::os::fd::OwnedFd> {
     unsafe { Ok(std::os::fd::OwnedFd::from_raw_fd(fd)) }
 }
 
-// ---------------------------------------------------------------------------
-// check_running_state
-// ---------------------------------------------------------------------------
 pub fn check_running_state() -> bool {
     let fd = match open_rwcreate(LOCK_FILE) {
         Ok(fd) => fd,
@@ -148,7 +135,6 @@ pub fn check_running_state() -> bool {
     };
 
     if result {
-        // Hold the fd for the daemon's lifetime so the lock is not released.
         let _ = DAEMON_LOCK.set(fd);
     }
 
