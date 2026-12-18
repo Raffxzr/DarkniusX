@@ -220,8 +220,7 @@ class ZXFloatingAppRootService : RootService() {
     }
 
     override fun onDestroy() {
-        // Drop queued surface/resize/release posts first: they retain Surface
-        // and callback proxies and would otherwise outlive the service.
+        // Drop queued posts first so they do not retain Surface or callback proxies past onDestroy.
         mainHandler.removeCallbacksAndMessages(null)
         (virtualDisplays.keys + displayCallbacks.keys).toSet().forEach { id ->
             runCatching { releaseDisplayResources(id) }
@@ -276,7 +275,7 @@ class ZXFloatingAppRootService : RootService() {
                 }
             }
 
-            // Path A: Android 14+ (VirtualDisplayConfig)
+            // Android 14+: VirtualDisplayConfig builder.
             val hasVdConfig = runCatching {
                 Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
             }.isSuccess
@@ -322,7 +321,7 @@ class ZXFloatingAppRootService : RootService() {
                 }
             }
 
-            // Path B: Android 10-13 (Legacy IDisplayManager.createVirtualDisplay overloads)
+            // Android 10-13: legacy IDisplayManager.createVirtualDisplay overloads.
             val methods = iDm.javaClass.methods.filter { it.name == "createVirtualDisplay" }
             for (m in methods) {
                 val params = m.parameterTypes
@@ -388,7 +387,7 @@ class ZXFloatingAppRootService : RootService() {
             0
         )
 
-        // 1. Direct IDisplayManager IPC passing "android" to match UID 1000
+        // Try direct IDisplayManager IPC first, passing "android" to match UID 1000.
         for (flags in flagCandidates) {
             val id = createDisplayViaBinder(name, width, height, dpi, surface, flags)
             if (id > 0) {
@@ -397,7 +396,7 @@ class ZXFloatingAppRootService : RootService() {
             }
         }
 
-        // 2. Fallback via DisplayManager with patched sysContext
+        // Fallback to DisplayManager using the patched sysContext.
         val dm = (sysContext ?: this).getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
             for (flags in flagCandidates) {
@@ -438,7 +437,6 @@ class ZXFloatingAppRootService : RootService() {
         mainHandler.post { releaseDisplayResources(displayId) }
     }
 
-    /** Symmetric release of both the VirtualDisplay and its display callback. */
     private fun releaseDisplayResources(displayId: Int) {
         virtualDisplays.remove(displayId)?.let { vd ->
             runCatching { vd.surface = null }
@@ -525,8 +523,7 @@ class ZXFloatingAppRootService : RootService() {
                         "cmd window fixed-to-user-rotation -d $displayId enabled >/dev/null 2>&1; " +
                         "cmd window user-rotation -d $displayId lock 0 >/dev/null 2>&1"
                 } else {
-                    // Orientation-agnostic app: pin the user rotation but stop discarding the
-                    // app's own requests, so a landscape request can rotate the display.
+                    // Orientation-agnostic app: keep user-rotation pinned at 0 but allow app rotation requests.
                     "cmd window set-ignore-orientation-request -d $displayId false >/dev/null 2>&1; " +
                         "cmd window fixed-to-user-rotation -d $displayId disabled >/dev/null 2>&1; " +
                         "cmd window user-rotation -d $displayId lock 0 >/dev/null 2>&1"
@@ -554,8 +551,7 @@ class ZXFloatingAppRootService : RootService() {
                     }
                 }
 
-                // 1. Portrait is only forced on apps that promise portrait in their manifest;
-                //    orientation-agnostic apps keep their own requests so we can watch for them
+                // Only force portrait for manifest-locked apps; orientation-agnostic apps keep their requests so we can watch them.
                 if (!allowLandscape) {
                     val lockCmd = "cmd window set-ignore-orientation-request -d $displayId true; " +
                         "cmd window fixed-to-user-rotation -d $displayId enabled; " +
@@ -580,7 +576,7 @@ class ZXFloatingAppRootService : RootService() {
                         .waitFor(1000, TimeUnit.MILLISECONDS)
                 }
 
-                // 2. Direct root launch via cmd activity ensures reliable placement on virtual display
+                // Launch via cmd activity first for reliable virtual display placement.
                 var launched = false
                 if (component != null) {
                     val startCmd = "cmd activity start-activity --user 0 --display $displayId --windowingMode 1 " +
@@ -601,7 +597,6 @@ class ZXFloatingAppRootService : RootService() {
                     }
                 }
 
-                // 3. Fallback launch via sysContext only if cmd activity failed
                 if (!launched) {
                     val opts = ActivityOptions.makeBasic().apply {
                         launchDisplayId = displayId

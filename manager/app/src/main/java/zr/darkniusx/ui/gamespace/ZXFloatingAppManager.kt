@@ -170,12 +170,10 @@ class ZXFloatingAppSession(
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
     var isClosing: Boolean = false
 
-    // The app declared a landscape-only orientation in its manifest, so its virtual display is
-    // created landscape and the portrait lock is skipped for it.
+    // Manifest landscape-only app: creates a landscape virtual display and skips the portrait lock.
     var prefersLandscape by mutableStateOf(false)
 
-    // The app declared a portrait-only orientation, so its virtual display is hard-locked and
-    // never watched for runtime orientation requests.
+    // Manifest portrait-only app: hard-locks the virtual display and skips runtime orientation watching.
     var lockPortrait by mutableStateOf(true)
 
     var isFreeform by mutableStateOf(false)
@@ -211,7 +209,6 @@ class ZXFloatingAppManager(
         const val VIRTUAL_LANDSCAPE_WIDTH = 1280
         const val VIRTUAL_LANDSCAPE_HEIGHT = 720
 
-        /** Manifest orientations that only make sense turned sideways. */
         private val LANDSCAPE_ORIENTATIONS = setOf(
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
@@ -219,7 +216,6 @@ class ZXFloatingAppManager(
             ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         )
 
-        /** Manifest orientations that promise the app never wants to be turned. */
         private val PORTRAIT_ORIENTATIONS = setOf(
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
@@ -278,10 +274,7 @@ class ZXFloatingAppManager(
         return sessions.any { it.packageName == pkg }
     }
 
-    /**
-     * True when the launcher activity promises a portrait-only orientation. Such an app never
-     * asks for landscape at runtime, so its display can be hard-locked and left unwatched.
-     */
+    /** Portrait-only launcher apps never request landscape, so their display can stay hard-locked and unwatched. */
     fun appDeclaresPortrait(pkg: String): Boolean {
         val orientation = launcherOrientationOf(pkg) ?: return false
         return orientation in PORTRAIT_ORIENTATIONS
@@ -301,10 +294,7 @@ class ZXFloatingAppManager(
         }
     }
 
-    /**
-     * True when the package declares a landscape-only orientation, i.e. it cannot render itself
-     * upright. Deliberately ignores sensor/user/full-sensor, which only *allow* landscape.
-     */
+    /** Matches landscape-only manifest orientations; excludes sensor/user modes that only allow landscape. */
     fun appNeedsLandscape(pkg: String): Boolean {
         if (pkg.isBlank()) return false
         return try {
@@ -317,7 +307,7 @@ class ZXFloatingAppManager(
             val launcherOrientation = launcher?.screenOrientation
                 ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             launcherOrientation in LANDSCAPE_ORIENTATIONS ||
-                // unspecified/behind inherit from elsewhere in the app, so scan the whole manifest
+                // Unspecified or behind inherits from elsewhere in the app, so scan the whole manifest.
                 (launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED ||
                     launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_BEHIND) &&
                 activities.any { it.screenOrientation in LANDSCAPE_ORIENTATIONS }
@@ -408,7 +398,6 @@ class ZXFloatingAppManager(
             .filter { it.sizeState == FloatingSizeState.MINIMIZED && it.sessionId != session.sessionId }
             .sortedBy { it.lastActiveTimestampMs }
 
-        // Enforce max 2 minimized icons at once
         if (currentMinimized.size >= MAX_MINIMIZED_ICONS) {
             val oldestMin = currentMinimized.first()
             closeSession(oldestMin)
@@ -440,7 +429,6 @@ class ZXFloatingAppManager(
             .filter { it.sizeState != FloatingSizeState.MINIMIZED && it.sessionId != session.sessionId }
             .sortedBy { it.lastActiveTimestampMs }
 
-        // Maintain max 2 floating windows by swapping oldest open window into the icon stack
         if (otherActiveWindows.size >= MAX_FLOATING_WINDOWS) {
             val oldestOpen = otherActiveWindows.first()
             oldestOpen.sizeState = FloatingSizeState.MINIMIZED
@@ -522,12 +510,10 @@ class ZXFloatingAppManager(
         }
         minimizedStackHostView = null
         minimizedStackParams = null
-        // Release the root service binding so the root process (zr.darkniusx:root:0)
-        // does not linger in the background after the overlay service is torn down.
         unbindRootService()
     }
 
-    /// Unbind from ZXFloatingAppRootService so the root process can be reclaimed.
+    // Unbind from ZXFloatingAppRootService so zr.darkniusx:root:0 does not linger after teardown.
     fun unbindRootService() {
         rootBindingInFlight = false
         rootClient = null
@@ -642,8 +628,7 @@ class ZXFloatingAppManager(
                 val rotation = runCatching { dm.getDisplay(session.virtualDisplayId)?.rotation }
                     .getOrNull() ?: continue
                 val sideways = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
-                // A display sitting at ROTATION_0 is already happy, whichever way it is shaped;
-                // only a *sideways* display is an app asking to be turned.
+                // ROTATION_0 matches the display's current shape; only 90/270 means the app requested a flip.
                 val displayIsLandscape = session.virtualWidth > session.virtualHeight
                 val wants = when {
                     !sideways -> null
@@ -663,7 +648,6 @@ class ZXFloatingAppManager(
         }
     }
 
-    /** Follow an orientation the app asked for on its own, by resizing display and window. */
     private fun applyObservedOrientation(session: ZXFloatingAppSession, landscape: Boolean) {
         if (session.prefersLandscape == landscape) return
         session.prefersLandscape = landscape
@@ -690,7 +674,7 @@ class ZXFloatingAppManager(
         session.windowX = session.windowX.coerceIn(8, (dm.widthPixels - targetW - 8).coerceAtLeast(8))
 
         if (session.isFreeform) {
-            // freeform derives the display size from the window, so moving the window is enough
+            // Freeform derives virtual display size from the window, so committing dimensions updates both.
             commitFreeformDimensions(session)
         } else {
             rootClient?.resizeVirtualDisplay(session.virtualDisplayId, virtW, virtH, VIRTUAL_PORTRAIT_DPI)
@@ -779,7 +763,7 @@ class ZXFloatingAppManager(
                             session.isResizing = true
                             return true
                         } else if (session.sizeState == FloatingSizeState.MINI) {
-                            // MINI mode contents are non-tappable; dragging anywhere moves the square box
+                            // MINI mode contents are non-tappable; dragging anywhere moves the window.
                             gestureMode = GESTURE_MINI_MOVE
                             return true
                         } else if (ly <= topBarHeightPx) {
@@ -1027,18 +1011,15 @@ class ZXFloatingAppManager(
         val maxAllowableH = (largeH * 1.15f).roundToInt()
         val targetH = rawTargetH.coerceIn(minAllowableH, maxAllowableH)
 
-        // Shrinking past 86% of mini height visually indicates intent to minimize to icon.
-        // It does NOT minimize immediately: it displays the icon preview.
-        // If user enlarges it again, isPendingMinimizeToIcon cancels!
+        // Shrinking past 86% of mini height previews minimizing; enlarging cancels it until release.
         val iconThresholdH = (miniH * 0.86f).roundToInt()
         val isShrunkToIcon = targetH < iconThresholdH
         session.isPendingMinimizeToIcon = isShrunkToIcon
 
-        // Smooth continuous scaling during drag (discrete magnetic snap commits on release)
+        // Scale continuously during drag; snap to a size tier on release.
         val effectiveH = targetH
         val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else resolveNearestSizeTier(effectiveH)
 
-        // Haptic tick feedback when snapping between mode boundaries
         val currentModeKey = if (isShrunkToIcon) "ICON" else targetTier.name
         if (session.lastResizeModeKey != currentModeKey) {
             session.lastResizeModeKey = currentModeKey
@@ -1424,9 +1405,8 @@ class ZXFloatingAppManager(
                     else -> null
                 }
                 if (actionStr != null) {
-                    // Binder is unavailable, so each event costs a root shell fork.
-                    // Coalesce MOVE to ~20 Hz; DOWN/UP/CANCEL are always sent so
-                    // gesture start/end are never lost.
+                    // Without Binder each event forks a root shell, so throttle MOVE to ~20 Hz.
+                    // Always forward DOWN/UP/CANCEL so gesture boundaries are never lost.
                     val nowInjectMs = System.currentTimeMillis()
                     val isMove = actionStr == "MOVE"
                     if (!isMove || nowInjectMs - lastFallbackInjectMs >= 50L) {
@@ -1688,7 +1668,6 @@ private fun FloatingAppWindowContent(
             .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar (shown in SMALL, NORMAL, and LARGE; hidden in MINI square box mode or pending icon)
             if (!isMini && !isPendingIcon) {
                 FloatingWindowTopBar(
                     session = session,
@@ -1698,7 +1677,6 @@ private fun FloatingAppWindowContent(
                 )
             }
 
-            // Hosted App Portrait VirtualDisplay Surface
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1777,7 +1755,7 @@ private fun FloatingAppWindowContent(
                     }
                 )
 
-                // Placeholder / Loading before first frame is drawn (prevents black/blank screen or recursive mirror)
+                // Cover the TextureView until the first frame draws to avoid a blank frame or mirror glitch.
                 if (!hasDrawnFrame) {
                     Box(
                         modifier = Modifier
@@ -1807,7 +1785,6 @@ private fun FloatingAppWindowContent(
             }
         }
 
-        // Pending Minimize to Icon Visual Preview Overlay
         AnimatedVisibility(
             visible = isPendingIcon,
             enter = fadeIn(animationSpec = tween(120)),
@@ -1849,7 +1826,6 @@ private fun FloatingAppWindowContent(
             }
         }
 
-        // Resizing Mode Feedback Pill (Centered above bottom edge)
         AnimatedVisibility(
             visible = session.isResizing && !isPendingIcon && session.resizeModeHint != null,
             enter = fadeIn(animationSpec = tween(100)),
@@ -1899,7 +1875,6 @@ private fun FloatingWindowTopBar(
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.90f))
             .padding(horizontal = 8.dp)
     ) {
-        // Left control: Fullscreen
         Row(
             modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically
@@ -1914,7 +1889,6 @@ private fun FloatingWindowTopBar(
             }
         }
 
-        // Center control: 3-dots button with DropdownMenu
         Box(
             modifier = Modifier.align(Alignment.Center)
         ) {
@@ -1987,7 +1961,7 @@ private fun FloatingWindowTopBar(
             }
         }
 
-        // Right control: Close (minimize is triggered by resizing smaller into icon mode)
+        // No minimize button here: users minimize by shrinking the window into icon mode.
         Box(
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
