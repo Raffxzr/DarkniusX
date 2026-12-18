@@ -100,23 +100,13 @@ import zr.darkniusx.ui.util.saveHeaderImage
 import zr.darkniusx.ui.util.RootUtils
 
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline inside the screen and the rows
- * carry no keys of their own.
- *
- * Portrait is one list: info(0) illustration(1) enable(2) compatibility(3).
- */
+// Positional portrait LazyColumn indices for search jumps: info(0), illustration(1), enable(2), compat(3).
 private val BYPASS_ROW_ITEMS: Map<String, Int> = mapOf(
     "bypass.enable" to 2,
     "bypass.compat" to 3,
 )
 
-/**
- * Landscape splits the screen in two lists, so each has its own index space.
- * Left: illustration(0) -- no searchable rows.
- * Right: info(0) enable(1) compatibility(2).
- */
+// Landscape uses separate index spaces: left has only illustration(0); right has info(0), enable(1), compat(2).
 private val BYPASS_LEFT_ITEMS: Map<String, Int> = emptyMap()
 private val BYPASS_RIGHT_ITEMS: Map<String, Int> = mapOf(
     "bypass.enable" to 1,
@@ -139,7 +129,6 @@ fun BypassChargeScreen(navController: NavController) {
         scrollState = if (isLandscape) rightListState else listState,
     )
 
-    // Search results land here: entry id -> the LazyColumn item holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { id -> if (isLandscape) id in BYPASS_LEFT_ITEMS else id.startsWith("bypass.") },
         indexOf = { id -> if (isLandscape) BYPASS_LEFT_ITEMS[id] else BYPASS_ROW_ITEMS[id] }
@@ -159,12 +148,9 @@ fun BypassChargeScreen(navController: NavController) {
     val isUnsupported = bypassPath == "UNSUPPORTED"
     val isNeedSetup = bypassPath == "NEED_SETUP"
 
-    // The switch callback is a plain lambda, so it runs on the main thread.
-    // Route the file writes through a scope on IO rather than making the tap
-    // handler block on a root round trip.
+    // Offload root config writes from the main-thread switch callback.
     val writeScope = rememberCoroutineScope()
 
-    // Load configuration asynchronously - skeleton shows immediately while loading
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val cfg = ConfigUtils.load()
@@ -191,16 +177,13 @@ fun BypassChargeScreen(navController: NavController) {
         val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         if (isLandscape) {
-            // Two panes: the illustration on the left, the controls on the right,
-            // so neither side needs a long scroll in landscape.
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Illustration pane: no focus targets, so it must not claim the
-                // screen entry — the controls pane below owns the d-pad seed.
+                // No focus targets here, so the controls pane below owns gamepadScreenEntry.
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -281,7 +264,6 @@ fun BypassChargeScreen(navController: NavController) {
     }
 }
 
-/** The "pause battery charging" info card. */
 private fun LazyListScope.bypassInfoItem(colorScheme: ColorScheme) {
     item {
         ExpressiveList(
@@ -299,7 +281,6 @@ private fun LazyListScope.bypassInfoItem(colorScheme: ColorScheme) {
     }
 }
 
-/** The illustration. */
 private fun LazyListScope.bypassIllustrationItem(
     colorScheme: ColorScheme,
     illustrationHeight: Dp,
@@ -320,7 +301,6 @@ private fun LazyListScope.bypassIllustrationItem(
     }
 }
 
-/** The switch, the compatibility-check entry, and the 20% safety floor info card. */
 private fun LazyListScope.bypassOptionItems(
     jumpPulse: String?,
     isUnsupported: Boolean,

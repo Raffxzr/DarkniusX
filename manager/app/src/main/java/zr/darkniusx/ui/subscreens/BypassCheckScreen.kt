@@ -482,17 +482,14 @@ fun BypassChargeCheckScreen(navController: NavController) {
 
     var activePath by remember { mutableStateOf("") }
     var availablePaths by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    // availablePaths is empty both while the node scan is still running and when
-    // it genuinely finds nothing, and the two states show different content, so
-    // the scan needs its own flag rather than inferring from an empty list.
+    // Track scan state separately so an empty list can distinguish loading from no nodes found.
     var isLoadingPaths by remember { mutableStateOf(true) }
     var isChargerConnected by remember { mutableStateOf(false) }
     var batteryVoltageMv by remember { mutableStateOf<Int?>(null) }
     var liveBatteryStatus by remember { mutableStateOf<String?>(null) }
     var liveCurrentMa by remember { mutableStateOf<Int?>(null) }
     var liveSamples by remember { mutableStateOf<List<Int>>(emptyList()) }
-    // Node whose action sheet is open. Tapping a node never switches it directly:
-    // the sheet offers switching or running a single node test first.
+    // Tapping a node opens an action sheet (switch or test) rather than switching immediately.
     var sheetNode by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val logs = remember { mutableStateListOf<ShellOutput>() }
@@ -508,10 +505,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
         scope.launch(Dispatchers.IO) {
             val loadedPath = ConfigUtils.load().standbyPath.ifEmpty { "UNSUPPORTED" }
 
-            // A previous diagnosis can be killed while a charge node is ON: the
-            // shell process dies and nobody restores the node. The daemon records
-            // that intent on disk, so replay it here and the user does not have
-            // to reboot just to charge again.
+            // Replay any pending node restore saved by the daemon if a previous run died mid-test.
             val restoreOut = Shell.cmd("$BYPASS_BINARY_PATH -rp").exec().out
             val restored = restoreOut.any { it.contains("Restored a charge node") }
 
@@ -565,9 +559,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
-    // Keep Current, Voltage, status, and the sparkline ticking live continuously
-    // (including during init and baseline settling), using the same sysfs
-    // current_now sources and uA/mA unit heuristic as archdaemon/src/bypass.rs.
+    // Poll live battery telemetry continuously using archdaemon/src/bypass.rs sysfs sources and uA/mA scaling.
     LaunchedEffect(context) {
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         var inMicroAmps = false
@@ -591,18 +583,15 @@ fun BypassChargeCheckScreen(navController: NavController) {
             }
 
             val rawValue: Long? = withContext(Dispatchers.IO) {
-                // 1. Read from the cached sysfs path if already resolved.
                 val cached = cachedSysfsPath
                 if (cached != null) {
                     val line = if (cachedUseRoot) readFirstLineRoot(cached) else readFirstLineDirect(cached)
                     val parsed = parseRawSysfsLong(line)
                     if (parsed != null) return@withContext parsed
-                    // Path became unreadable; re-probe on next pass.
                     cachedSysfsPath = null
                     probedSysfs = false
                 }
 
-                // 2. Probe BATTERY_CURRENT_SYSFS_PATHS in the exact archdaemon order.
                 if (!probedSysfs) {
                     probedSysfs = true
                     for (p in BATTERY_CURRENT_SYSFS_PATHS) {
@@ -623,7 +612,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     }
                 }
 
-                // 3. Fallback to Android BatteryManager if sysfs is inaccessible.
                 val prop = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
                     ?: Int.MIN_VALUE
                 if (prop != Int.MIN_VALUE) prop.toLong() else null
@@ -667,8 +655,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
     ) {
         if (isRunning || !isChargerConnected) return
 
-        // Keep previous raw logs bounded while resetting the live telemetry card
-        // cleanly for the new run.
         val excess = logs.size - MAX_BYPASS_LOG_LINES
         if (excess > 0) {
             repeat(excess) { logs.removeAt(0) }
@@ -803,7 +789,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
         )
     }
 
-    // Confirmation shared by the portrait button and the landscape one.
     val startCompatibilityCheck: () -> Unit = {
         scope.launch {
             val result = confirmDialogHandle.awaitConfirm(
@@ -938,7 +923,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
     }
 }
 
-/** The active node card at the top of the screen. */
 private fun LazyListScope.bypassStatusItems(activePath: String) {
     item {
         BypassCheckTitle(text = stringResource(R.string.section_current_status))
@@ -971,7 +955,6 @@ private fun LazyListScope.bypassStatusItems(activePath: String) {
     }
 }
 
-/** The diagnostics card, with the live telemetry card below it in portrait. */
 private fun LazyListScope.bypassDiagnosticsItems(
     showTelemetryCard: Boolean,
     telemetry: BypassTelemetryState,
@@ -1053,8 +1036,7 @@ private fun LazyListScope.bypassDiagnosticsItems(
                     Button(
                         onClick = onStart,
                         enabled = canStart,
-                        // A plain Button never publishes activation, so Cross could
-                        // not launch the test even while the ring sat on it.
+                        // Button does not publish gamepad activation, so wire onActivate explicitly.
                         modifier = Modifier
                             .fillMaxWidth()
                             .gamepadFocusOutline(
@@ -1091,7 +1073,6 @@ private fun LazyListScope.bypassDiagnosticsItems(
     }
 }
 
-/** The list of detected charge nodes. */
 private fun LazyListScope.bypassNodesItems(
     activePath: String,
     isLoadingPaths: Boolean,
@@ -1130,8 +1111,6 @@ private fun LazyListScope.bypassNodesItems(
                         ExpressiveListItemHighlight(
                             containerColor = if (isSelected) colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent,
                             onClick = {
-                                // Tapping opens the action sheet; switching is
-                                // only ever done from an explicit choice there.
                                 if (!isRunning) {
                                     onNodeClick(pathNode)
                                 }
@@ -1177,11 +1156,6 @@ private fun LazyListScope.bypassNodesItems(
     }
 }
 
-/**
- * Live M3 Expressive telemetry card replacing the raw black terminal console.
- * Renders real-time phase/progress, live battery/baseline/input current, a mini
- * current sparkline, and an optional trigger to open the raw diagnostic log sheet.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BypassTelemetryCard(
@@ -1254,7 +1228,6 @@ internal fun BypassTelemetryCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header row: status badge + optional raw log trigger
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1331,7 +1304,6 @@ internal fun BypassTelemetryCard(
                 }
             }
 
-            // Progress bar while running
             if (isRunning) {
                 val hasTimer = telemetry.totalSec > 0 && telemetry.elapsedSec > 0
                 if (hasTimer) {
@@ -1352,7 +1324,6 @@ internal fun BypassTelemetryCard(
                 }
             }
 
-            // Live current, voltage, and baseline readout metrics
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1387,7 +1358,6 @@ internal fun BypassTelemetryCard(
                 )
             }
 
-            // Mini current sparkline
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1424,7 +1394,6 @@ internal fun BypassTelemetryCard(
                     )
                 }
 
-                // Subtle live sample timer overlay in top-right corner of the chart
                 if (isRunning && telemetry.totalSec > 0) {
                     Text(
                         text = "${telemetry.elapsedSec}/${telemetry.totalSec}s",
@@ -1436,7 +1405,6 @@ internal fun BypassTelemetryCard(
                 }
             }
 
-            // Footer pills: battery status, steady/restore quality, pass/fail count
             val hasFooterChips = displayBatteryStatus != null ||
                 telemetry.steadyPct != null ||
                 telemetry.restorePct != null ||
@@ -1482,7 +1450,6 @@ internal fun BypassTelemetryCard(
                 }
             }
 
-            // Failure / warning note or pending-restore notice
             val bannerText = telemetry.statusNote
                 ?: if (telemetry.restoredPendingNode) {
                     stringResource(R.string.bypass_telemetry_restored_banner)
@@ -1605,7 +1572,6 @@ private fun CurrentSparkline(
             return topPad + chartHeight * (1f - normalized)
         }
 
-        // Baseline dashed reference line
         if (baselineVal != null && baselineVal > 0f) {
             val by = yFor(baselineVal)
             drawLine(
@@ -1617,7 +1583,6 @@ private fun CurrentSparkline(
             )
         }
 
-        // Zero-current floor line
         val zeroY = yFor(0f)
         drawLine(
             color = baselineColor.copy(alpha = 0.5f),
@@ -1673,7 +1638,6 @@ private fun CurrentSparkline(
             )
         }
 
-        // Highlight latest sample point
         val last = points.last()
         drawCircle(
             color = lineColor.copy(alpha = 0.25f),
