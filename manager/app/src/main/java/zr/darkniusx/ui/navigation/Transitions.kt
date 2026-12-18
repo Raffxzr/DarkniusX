@@ -13,14 +13,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.TransformOrigin
 
-// Curva Emphasized oficial de Material 3 (la que usan los Pixel contemporáneos)
 val M3EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 const val AOSP_TRANSITION_DURATION = 350
 
 // Equivale a sud_slide_next_in
 fun aospSharedAxisEnter(): EnterTransition {
     return slideInHorizontally(
-        initialOffsetX = { it / 3 }, // Arranca desde 1/3 de la pantalla hacia la derecha
+        initialOffsetX = { it / 3 },
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     ) + fadeIn(
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
@@ -30,56 +29,49 @@ fun aospSharedAxisEnter(): EnterTransition {
 // Equivale a sud_slide_next_out
 fun aospSharedAxisExit(): ExitTransition {
     return slideOutHorizontally(
-        targetOffsetX = { -it / 3 }, // Se desplaza 1/3 de la pantalla hacia la izquierda
+        targetOffsetX = { -it / 3 },
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     ) + scaleOut(
-        targetScale = 0.92f, // Escala hacia abajo para dar efecto de profundidad sin desaparecer por completo
+        targetScale = 0.92f,
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     )
 }
 
-// Equivale a sud_slide_back_in (cuando volvés atrás, la pantalla previa reaparece desde la izquierda)
+// Equivale a sud_slide_back_in
 fun aospSharedAxisPopEnter(): EnterTransition {
     return slideInHorizontally(
-        initialOffsetX = { -it / 3 }, // Reaparece desde 1/3 de la izquierda
+        initialOffsetX = { -it / 3 },
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     ) + fadeIn(
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     )
 }
 
-// Equivale a sud_slide_back_out (la pantalla secundaria se destruye deslizándose a la derecha)
+// Equivale a sud_slide_back_out
 fun aospSharedAxisPopExit(): ExitTransition {
     return slideOutHorizontally(
-        targetOffsetX = { it }, // Se desliza completamente fuera de la pantalla
+        targetOffsetX = { it },
         animationSpec = tween(
             durationMillis = AOSP_TRANSITION_DURATION,
-            easing = Easing { f -> f * f * f } // Durante el arrastre se desplaza muy poco, y al completarse se desliza por completo
+            easing = Easing { f -> f * f * f } // Poca respuesta al arrastrar; salida rápida al completar.
         )
     ) + scaleOut(
-        targetScale = 0.85f, // Se achica más (efecto de profundidad más pronunciado)
+        targetScale = 0.85f,
         animationSpec = tween(durationMillis = AOSP_TRANSITION_DURATION, easing = M3EmphasizedEasing)
     )
 }
 
-// MD3 Expressive – Emphasized easing (matches Material Motion spec)
-// cubic-bezier(0.2, 0, 0, 1.0) — fast start, smooth settle
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-// Decelerate for elements entering the screen — mirror of EmphasizedAccelerateEasing
-// so the entry feels as weighty/grounded as the pop-exit
+// Mirrors EmphasizedAccelerateEasing so screen entry matches pop-exit weight.
 private val EmphasizedDecelerateEasing = CubicBezierEasing(0.2f, 0.85f, 0.7f, 1f)
 
-// Accelerate for elements leaving the screen
 private val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-// Base duration designed for 1x animation scale — looks good at full speed,
-// still smooth at 0.5x (system halves it to ~225 ms).
+// Tuned for 1x animator scale so 0.5x system scale still settles at ~225 ms.
 const val TRANSITION_DURATION = 450
 
-// Push: Enter from Right — slides in 50% of screen width + slight scale up (mirrors popExit's weight)
-// Fade uses an accelerate-style curve so alpha stays low while slide does its work,
-// then catches up at the end — prevents the "fade arrives before slide" perceptual mismatch.
+// Accelerate fade-in so alpha lags behind the slide instead of appearing ahead of motion.
 fun enterTransition() = slideInHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedDecelerateEasing),
     initialOffsetX = { (it * 0.5f).toInt() }
@@ -91,7 +83,6 @@ fun enterTransition() = slideInHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedAccelerateEasing)
 )
 
-// Push: Exit to Left — recedes 25% (parallax, barely moves)
 fun exitTransition() = slideOutHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedAccelerateEasing),
     targetOffsetX = { -(it * 0.25f).toInt() }
@@ -99,7 +90,6 @@ fun exitTransition() = slideOutHorizontally(
     animationSpec = tween(TRANSITION_DURATION / 2, easing = EmphasizedAccelerateEasing)
 )
 
-// Pop: Enter from Left — parallax slide-in 25% + subtle scale up
 fun popEnterTransition() = slideInHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedDecelerateEasing),
     initialOffsetX = { -(it * 0.25f).toInt() }
@@ -110,7 +100,6 @@ fun popEnterTransition() = slideInHorizontally(
     animationSpec = tween(TRANSITION_DURATION / 2, easing = EmphasizedDecelerateEasing)
 )
 
-// Pop: Exit to Right — slides out 50% + slight scale down
 fun popExitTransition() = slideOutHorizontally(
     animationSpec = tween(TRANSITION_DURATION, easing = EmphasizedAccelerateEasing),
     targetOffsetX = { (it * 0.5f).toInt() }
