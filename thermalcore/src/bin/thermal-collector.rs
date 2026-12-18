@@ -1,37 +1,5 @@
-// ============================================================================
-// thermal-collector — STAGE 0 dataset collection daemon (PLAN.md)
-// ----------------------------------------------------------------------------
-// Observation-only. Runs at 1 Hz alongside normal device use and appends a
-// complete, time-aligned record of the thermal / power / performance state to
-// append-only JSONL, one record per line, rotated at a size cap with bounded
-// total retention.
-//
-// This binary is structurally incapable of actuation: it links the lib's
-// observation modules (cpu, thermal_zones, cooling, context, dvfsrc, utils)
-// and NEVER calls apply_intensity / DvfsrcActuator::apply. Cooling-device
-// `cur_state` and `dvfsrc_req_vcore_opp` are captured as READ-only sysfs
-// observations, so whatever mitigation daemon is running (stock or ours) is
-// reflected in the data without any IPC.
-//
-// Schema v0 — one record per line, `kind` discriminates:
-//
-//   kind=sample (every tick):
-//     schema_version, seq, t_mono, t_wall,
-//     battery: {temp, current_now, voltage_now, charging}
-//     zones:   [{name, temp} ...]          (millidegrees, sentinels rejected)
-//     cpu:     {load, core_max, variance, per_core:[[id, load] ...],
-//               freqs:{policy: cur_freq_khz}, time_in_state:{policy:[...]}}
-//     cooling: [{type, cur_state, max_state} ...]
-//     dvfsrc:  {opp} | null
-//     context: {screen, charger, current_a}
-//
-//   kind=event (on change only):
-//     schema_version, seq, t_mono, t_wall,
-//     event: {type: "screen"|"charger"|"runaway", value, detail}
-//
-// No in-file derived labels: horizon ΔT labels are computed at training time
-// from the raw series. Raw logs stay re-labelable.
-// ============================================================================
+// Observation-only 1 Hz JSONL dataset collector: reads sysfs/procfs without actuation or daemon IPC.
+// Raw samples omit derived horizon labels so logs stay re-labelable at training time.
 
 use std::fs::{ self, File, OpenOptions };
 use std::io::{ BufWriter, Write };
@@ -50,23 +18,14 @@ use rynx_thermalcore::utils::{ get_data_path, get_monotonic_time, get_wall_time 
 
 use serde_json::json;
 
-// ----------------------------------------------------------------------------
-// Tunables (properties override paths only; cadence/caps are code constants
-// so a bad prop can never turn the collector into a hot loop).
-// ----------------------------------------------------------------------------
+// Cadence and retention caps are fixed in code so bad properties cannot create a hot loop.
 
-/// Schema version stamped in every record from day one (PLAN.md: schema drift).
 const SCHEMA_VERSION: u32 = 0;
-/// Fixed 1 Hz cadence.
 const SAMPLE_PERIOD: Duration = Duration::from_secs(1);
-/// Rotate the active file once it reaches this size.
 const FILE_SIZE_CAP: u64 = 64 * 1024 * 1024;
-/// Bound total retention; oldest rotated files are pruned beyond this.
 const TOTAL_RETENTION: u64 = 1024 * 1024 * 1024;
-/// Filename prefix: `thermal-YYYYMMDD-HHMMSS-seq.jsonl`.
 const FILE_PREFIX: &str = "thermal-";
-/// Accept only zones reading in this millidegree window (matches the
-/// sentinel filter in `thermal_zones.rs`; MTK zombie zones read -127000).
+/// Millidegree ceiling matching thermal_zones.rs sentinel filtering.
 const ZONE_TEMP_MAX: i32 = 200000;
 
 fn collector_dir() -> PathBuf {
@@ -82,17 +41,10 @@ fn wall_time_secs() -> u64 {
     get_wall_time()
 }
 
-/// File stem timestamp is wall-clock for humans (`adb pull` browsing);
-/// rotation decisions use byte size, ordering uses the trailing `seq`.
+/// Uses epoch seconds so pulled logs stay sortable without calendar formatting.
 fn stamp_name(wall: u64) -> String {
-    // Cheap calendar-free stamp: seconds since epoch is enough to order and
-    // browse pulls; pandas parses t_wall inside the records anyway.
     format!("{}{}.jsonl", FILE_PREFIX, wall)
 }
-
-// ----------------------------------------------------------------------------
-// Read-only sysfs helpers (observation only — no writes anywhere).
-// ----------------------------------------------------------------------------
 
 fn read_trim(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok().map(|s| s.trim().to_string())
@@ -131,8 +83,7 @@ fn read_freqs() -> (serde_json::Value, serde_json::Value) {
         {
             freqs.insert(name.clone(), json!(cur));
         }
-        // time_in_state is a two-column table; store raw rows so later
-        // analysis can diff counters (deltas are NOT computed on device).
+        // Store raw counter rows so offline analysis can compute deltas.
         if let Ok(raw) = fs::read_to_string(base.join("stats/time_in_state")) {
             let rows: Vec<serde_json::Value> = raw
                 .lines()
@@ -169,10 +120,6 @@ fn read_dvfsrc_opp() -> Option<u32> {
     )?.parse::<u32>().ok()
 }
 
-// ----------------------------------------------------------------------------
-// Append-only writer with size-cap rotation and bounded retention.
-// ----------------------------------------------------------------------------
-
 struct JsonlWriter {
     dir: PathBuf,
     active: PathBuf,
@@ -184,8 +131,7 @@ struct JsonlWriter {
 impl JsonlWriter {
     fn new(dir: PathBuf, logger: &Logger) -> std::io::Result<Self> {
         fs::create_dir_all(&dir)?;
-        // Fresh file per boot so a crash mid-write only ever costs the last
-        // partial line of the previous file (dropped by line-wise parsers).
+        // Start a fresh file per run so a mid-write crash only truncates one trailing line.
         let name = stamp_name(wall_time_secs());
         let active = dir.join(&name);
         logger.info(&format!("thermal-collector: writing {}", active.display()));
@@ -234,8 +180,7 @@ impl JsonlWriter {
         Ok(())
     }
 
-    /// Keep newest files whose cumulative size fits TOTAL_RETENTION.
-    /// Never deletes the active file.
+    /// Prunes oldest rotated logs beyond TOTAL_RETENTION without touching the active file.
     fn prune(&self, logger: &Logger) {
         let mut files: Vec<(u64, u64, PathBuf)> = Vec::new();
         let Ok(entries) = fs::read_dir(&self.dir) else { return };
@@ -252,7 +197,6 @@ impl JsonlWriter {
                 continue;
             }
             let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            // mtime ordering: newest kept, oldest pruned first.
             let mtime = entry
                 .metadata()
                 .ok()
@@ -273,10 +217,6 @@ impl JsonlWriter {
         }
     }
 }
-
-// ----------------------------------------------------------------------------
-// Event log state (typed entries on change; runaway uses grace like daemon).
-// ----------------------------------------------------------------------------
 
 #[derive(Default)]
 struct EventState {
@@ -330,8 +270,7 @@ fn main() {
     let battery_dir = Path::new("/sys/class/power_supply/battery").to_path_buf();
 
     let mut seq: u64 = 0;
-    // Prime delta math (/proc/stat needs two reads) and baseline context
-    // before the first logged sample so record #0 has real cpu deltas.
+    // Prime /proc/stat delta state and context so the first logged sample has real CPU deltas.
     ctx.update(&logger);
     let _ = cpu.get_snapshot(&logger);
     events.last_screen = Some(ctx.screen_state);
@@ -345,9 +284,7 @@ fn main() {
         ctx.update(&logger);
         let snap = cpu.get_snapshot(&logger);
 
-        // Zones: type + temp for every accepted zone, raw. Sentinel filter
-        // mirrors thermal_zones.rs (`temp <= 0 || temp > 200000` rejected)
-        // plus an audit counter so the Stage 0 gate can prove no leakage.
+        // Reject non-physical readings (matching thermal_zones.rs) and count drops for audit.
         let mut zone_arr = Vec::new();
         let mut zone_rejected = 0u32;
         for z in zones.iter_mut() {
@@ -399,7 +336,6 @@ fn main() {
             break;
         }
 
-        // Typed events, interleaved in the same stream, on change only.
         let emit = |ev_type: &str, value: &str, detail: serde_json::Value| {
             json!({
                 "kind": "event",
@@ -434,10 +370,7 @@ fn main() {
             }
         }
 
-        // Runaway condition: sustained SoC≫battery gradient (>30 s at a high
-        // average) mirrors the daemon's alert logic as a logged event, not
-        // an action. Reuses zone reads would need fusion state, so this uses
-        // the same raw max-vs-battery comparison the gate audits.
+        // Log sustained SoC-to-battery gradient (>25.0C for >30s) using raw zone max to mirror daemon alerts.
         let batt_deci = read_i64(&battery_dir.join("temp"));
         let soc_max = zone_arr
             .iter()
@@ -478,8 +411,7 @@ fn main() {
             break;
         }
 
-        // Fixed 1 Hz from tick start; sleep only the remainder so sampling
-        // doesn't drift under slow sysfs reads.
+        // Sleep only the tick remainder to prevent 1 Hz drift under slow sysfs reads.
         let elapsed = get_monotonic_time().saturating_sub(tick_start);
         if elapsed < 1 {
             std::thread::sleep(Duration::from_secs(1 - elapsed));
