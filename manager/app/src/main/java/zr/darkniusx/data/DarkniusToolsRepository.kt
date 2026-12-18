@@ -322,7 +322,6 @@ object DarkniusToolsRepository {
     private suspend inline fun <reified T> executeTool(args: List<String>): Result<T> =
         executeWithSerializer(args, serializer())
 
-    // Pixel LOD Scaler
     suspend fun lodStatus(): Result<LodStatus> = executeTool(listOf("lod", "status"))
 
     suspend fun lodSetLevel(level: Int): Result<LodStatus> {
@@ -349,7 +348,6 @@ object DarkniusToolsRepository {
 
     suspend fun lodApply(): Result<LodStatus> = executeTool(listOf("lod", "apply"))
 
-    // RAM Flush & Whitelist
     suspend fun flushStatus(): Result<FlushStatus> = executeTool(listOf("flush", "status"))
 
     suspend fun flushRun(mode: String): Result<FlushResult> {
@@ -370,7 +368,6 @@ object DarkniusToolsRepository {
         return executeTool(listOf("flush", "whitelist-toggle", cleanPkg))
     }
 
-    // Cache Cleaner
     suspend fun cleanerStatus(): Result<CleanerStatus> = executeTool(listOf("cleaner", "status"))
 
     suspend fun cleanerRun(): Result<CleanerLastRun> = executeTool(listOf("cleaner", "run"))
@@ -390,12 +387,10 @@ object DarkniusToolsRepository {
         return executeTool(listOf("cleaner", "exclude-toggle", cleanPkg))
     }
 
-    // Storage Fstrim
     suspend fun fstrimStatus(): Result<FstrimStatus> = executeTool(listOf("fstrim", "status"))
 
     suspend fun fstrimRun(): Result<FstrimLastRun> = executeTool(listOf("fstrim", "run"))
 
-    // GMS Doze & Deep Sleep
     suspend fun dozeStatus(): Result<DozeStatus> = executeTool(listOf("doze", "status"))
 
     suspend fun dozeSetGms(enabled: Boolean): Result<DozeStatus> =
@@ -414,7 +409,6 @@ object DarkniusToolsRepository {
 
     suspend fun dozeReplayOverlay(): Result<DozeStatus> = executeTool(listOf("doze", "replay-overlay"))
 
-    // App Freezer & Systemless Debloater
     suspend fun appsUsers(): Result<UsersListResponse> = executeTool(listOf("apps", "users"))
 
     suspend fun appsList(userId: Int): Result<AppsListResponse> =
