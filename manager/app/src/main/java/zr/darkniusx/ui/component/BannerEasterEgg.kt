@@ -55,11 +55,7 @@ import zr.darkniusx.ui.theme.currentPersonalization
 
 private const val SPACE_SHOOTER_SHARED_KEY = "banner_easter_egg_space_shooter"
 
-/**
- * Wraps [BannerCard] with a hold-to-launch easter egg: long-pressing the banner buzzes and
- * morphs the banner via shared element transition (`sharedBounds`) into the full-screen 2D
- * [ZenithSpaceShooterContent] minigame, morphing back into the banner when closed.
- */
+/** Wraps [BannerCard] with a long-press easter egg that morphs into [ZenithSpaceShooterContent] via shared bounds. */
 @Composable
 fun BannerWithEasterEgg(
     status: String,
@@ -78,7 +74,6 @@ fun BannerWithEasterEgg(
     val sharedScope = LocalSharedTransitionScope.current
     var showGame by remember { mutableStateOf(false) }
 
-    // Hold-only: scale down while the finger is down and spring back on release.
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -159,8 +154,7 @@ fun BannerWithEasterEgg(
         }
     }
 
-    // Hosted in RootAppDialog so both Banner and Space Shooter live inside the same
-    // RootDialogsProvider SharedTransitionLayout for seamless open/close morphing.
+    // Host in RootAppDialog so both endpoints share RootDialogsProvider's SharedTransitionLayout.
     RootAppDialog {
         AnimatedVisibility(
             visible = showGame,

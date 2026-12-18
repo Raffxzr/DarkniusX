@@ -199,7 +199,7 @@ private class SpaceShooterEngine(
     val bubbles = mutableListOf<PowerUpBubble>()
     val sparks = mutableListOf<Spark>()
 
-    // Reactive HUD snapshots — updated only on discrete events (score/powerup/game over).
+    // Reactive HUD state, updated only on discrete events so gameplay frames don't recompose the HUD.
     var hudScore by mutableIntStateOf(0)
     var hudBest by mutableIntStateOf(initialBest)
     var hudGameOver by mutableStateOf(false)
@@ -331,14 +331,12 @@ private class SpaceShooterEngine(
             }
         }
 
-        // Auto-fire
         fireCooldown -= dt
         if (fireCooldown <= 0f) {
             spawnBullets()
             fireCooldown = if (rapidTimer > 0f) 0.105f else 0.21f
         }
 
-        // Enemy spawning (no boss; density & speed scale continuously)
         spawnCooldown -= dt
         if (spawnCooldown <= 0f) {
             spawnWave()
@@ -346,7 +344,7 @@ private class SpaceShooterEngine(
             spawnCooldown = baseInterval * (0.80f + Random.nextFloat() * 0.42f)
         }
 
-        // Safety bubble timer so player regularly gets upgrades (reduced frequency)
+        // Guarantee periodic power-up drops when random enemy drops miss.
         bubbleSafetyTimer += dt
         if (bubbleSafetyTimer >= 18f) {
             bubbleSafetyTimer = 0f
@@ -356,7 +354,6 @@ private class SpaceShooterEngine(
             )
         }
 
-        // Update player bullets
         val bIter = bullets.iterator()
         while (bIter.hasNext()) {
             val b = bIter.next()
@@ -369,7 +366,6 @@ private class SpaceShooterEngine(
 
         val shipRadius = 18f * density
 
-        // Update enemy bullets (red projectiles) & check player hit
         val ebIter = enemyBullets.iterator()
         while (ebIter.hasNext()) {
             val eb = ebIter.next()
@@ -402,7 +398,6 @@ private class SpaceShooterEngine(
             return
         }
 
-        // Update power-up bubbles & pickup check
         val bubIter = bubbles.iterator()
         while (bubIter.hasNext()) {
             val bub = bubIter.next()
@@ -421,7 +416,6 @@ private class SpaceShooterEngine(
             }
         }
 
-        // Update enemies & collisions
         val eIter = enemies.iterator()
         while (eIter.hasNext()) {
             val e = eIter.next()
@@ -431,7 +425,6 @@ private class SpaceShooterEngine(
                 e.x = (e.baseX + sin(e.phase) * 42f * density).coerceIn(e.radius, width - e.radius)
             }
 
-            // Enemy firing (red bullets) while safely in upper/mid screen
             if (e.y in (28f * density)..(height * 0.65f)) {
                 e.shootCooldown -= dt
                 if (e.shootCooldown <= 0f) {
@@ -444,7 +437,6 @@ private class SpaceShooterEngine(
                 }
             }
 
-            // Bullet hits
             var destroyed = false
             val hitIter = bullets.iterator()
             while (hitIter.hasNext()) {
@@ -490,7 +482,6 @@ private class SpaceShooterEngine(
                 continue
             }
 
-            // Ship collision
             val distShip = hypot(e.x - shipX, e.y - shipY)
             if (distShip <= e.radius + shipRadius * 0.78f && invulnTimer <= 0f) {
                 if (hasShield) {
@@ -751,8 +742,7 @@ fun ZenithSpaceShooterContent(
     val view = LocalView.current
     val scheme = MaterialTheme.colorScheme
 
-    // Force white status/nav bar icons while playing on the pure black space backdrop,
-    // and restore AZenithTheme's appearance when the game closes.
+    // Force light system-bar icons over the black game canvas and restore theme appearance on exit.
     val themeIsDark = scheme.surface.luminance() < 0.5f
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
@@ -782,7 +772,7 @@ fun ZenithSpaceShooterContent(
         )
     }
 
-    // Read ONLY inside Canvas draw scope so gameplay runs at 60/120fps with zero Compose recompositions.
+    // Read only inside Canvas draw scope so gameplay frames run without recomposing.
     val frameTick = remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(engine) {
@@ -816,7 +806,6 @@ fun ZenithSpaceShooterContent(
                 }
             }
     ) {
-        // Full-screen 2D game Canvas
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Subscribe this draw pass to frameTick without triggering recomposition.
             val tick = frameTick.longValue
@@ -825,7 +814,6 @@ fun ZenithSpaceShooterContent(
             val d = density.density
             val spd = if (engine.isGameOver) 0.45f else engine.speedMultiplier
 
-            // 1. Background Material Shapes (parallax)
             for (p in engine.bgShapes) {
                 val baseColor = if (p.useTertiary) tertiaryColor else primaryColor
                 val c = baseColor.copy(alpha = p.alpha)
@@ -834,7 +822,6 @@ fun ZenithSpaceShooterContent(
                 }
             }
 
-            // 2. Speed Lines (streaks that lengthen & accelerate with speedMultiplier)
             for (l in engine.speedLines) {
                 val len = l.baseLen * (0.75f + spd * 0.55f)
                 drawLine(
@@ -846,12 +833,10 @@ fun ZenithSpaceShooterContent(
                 )
             }
 
-            // 3. Power-up Bubbles
             for (bub in engine.bubbles) {
                 drawPowerUpBubble(bub, d)
             }
 
-            // 4. Player Bullets
             for (b in engine.bullets) {
                 drawLine(
                     color = Color.White,
@@ -862,7 +847,6 @@ fun ZenithSpaceShooterContent(
                 )
             }
 
-            // 4b. Enemy Bullets (red projectiles)
             for (eb in engine.enemyBullets) {
                 drawLine(
                     color = Color(0xFFFF3B30).copy(alpha = 0.32f),
@@ -880,12 +864,10 @@ fun ZenithSpaceShooterContent(
                 )
             }
 
-            // 5. Enemies
             for (e in engine.enemies) {
                 drawEnemy(e, d)
             }
 
-            // 6. Explosion Sparks
             for (s in engine.sparks) {
                 val a = (s.life / s.maxLife).coerceIn(0f, 1f)
                 drawCircle(
@@ -895,7 +877,6 @@ fun ZenithSpaceShooterContent(
                 )
             }
 
-            // 7. Player Ship (simple crisp white outline fighter)
             if (!engine.isGameOver && engine.shipInitialized) {
                 val blinkVisible = engine.invulnTimer <= 0f || ((engine.invulnTimer * 16f).toInt() % 2 == 0)
                 if (blinkVisible) {
@@ -911,7 +892,6 @@ fun ZenithSpaceShooterContent(
             }
         }
 
-        // Minimal HUD overlay (only recomposes on discrete score/power-up events)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -936,7 +916,6 @@ fun ZenithSpaceShooterContent(
                     letterSpacing = 1.2.sp
                 )
 
-                // Active feature badges
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(top = 4.dp)
@@ -962,7 +941,6 @@ fun ZenithSpaceShooterContent(
             }
         }
 
-        // Power-up pickup toast pill
         AnimatedVisibility(
             visible = engine.hudPickupText != null && !engine.hudGameOver,
             enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -988,7 +966,6 @@ fun ZenithSpaceShooterContent(
             }
         }
 
-        // Game Over overlay card
         AnimatedVisibility(
             visible = engine.hudGameOver,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
@@ -1199,7 +1176,6 @@ private fun DrawScope.drawPlayerShip(
 ) {
     val outline = Stroke(width = 2.3f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-    // Thruster flame pulse
     val flameLen = (9f + abs(sin(thrusterPhase)) * 7f) * d
     val flamePath = Path().apply {
         moveTo(cx - 5f * d, cy + 13f * d)
@@ -1212,23 +1188,23 @@ private fun DrawScope.drawPlayerShip(
         style = Stroke(width = 1.8f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // Main simple fighter hull outline (pure white)
+    // Clockwise fighter hull silhouette starting at the nose.
     val hull = Path().apply {
-        moveTo(cx, cy - 22f * d)              // Nose
-        lineTo(cx + 7f * d, cy - 4f * d)      // Right fuselage
-        lineTo(cx + 20f * d, cy + 13f * d)    // Right wingtip
-        lineTo(cx + 16f * d, cy + 16f * d)    // Right wing trailing
-        lineTo(cx + 6f * d, cy + 11f * d)     // Right inner notch
-        lineTo(cx, cy + 15f * d)              // Center tail
-        lineTo(cx - 6f * d, cy + 11f * d)     // Left inner notch
-        lineTo(cx - 16f * d, cy + 16f * d)    // Left wing trailing
-        lineTo(cx - 20f * d, cy + 13f * d)    // Left wingtip
-        lineTo(cx - 7f * d, cy - 4f * d)      // Left fuselage
+        moveTo(cx, cy - 22f * d)
+        lineTo(cx + 7f * d, cy - 4f * d)
+        lineTo(cx + 20f * d, cy + 13f * d)
+        lineTo(cx + 16f * d, cy + 16f * d)
+        lineTo(cx + 6f * d, cy + 11f * d)
+        lineTo(cx, cy + 15f * d)
+        lineTo(cx - 6f * d, cy + 11f * d)
+        lineTo(cx - 16f * d, cy + 16f * d)
+        lineTo(cx - 20f * d, cy + 13f * d)
+        lineTo(cx - 7f * d, cy - 4f * d)
         close()
     }
     drawPath(path = hull, color = Color.White, style = outline)
 
-    // Small cockpit line
+    // Cockpit line
     drawLine(
         color = Color.White.copy(alpha = 0.75f),
         start = Offset(cx, cy - 11f * d),
@@ -1237,7 +1213,6 @@ private fun DrawScope.drawPlayerShip(
         cap = StrokeCap.Round
     )
 
-    // Active Shield bubble ring
     if (hasShield) {
         val pulse = 27f * d + sin(thrusterPhase * 0.25f) * 2f * d
         drawCircle(
@@ -1307,27 +1282,23 @@ private fun DrawScope.drawPowerUpBubble(bub: PowerUpBubble, d: Float) {
     val c = bub.kind.color
     val center = Offset(bub.x, bub.y)
 
-    // Translucent bubble fill + crisp glowing ring
     drawCircle(color = c.copy(alpha = 0.16f), radius = r, center = center)
     drawCircle(color = c, radius = r, center = center, style = Stroke(width = 1.8f * d))
-    // Bubble specular highlight dot
+    // Specular highlight
     drawCircle(
         color = Color.White.copy(alpha = 0.7f),
         radius = 2.2f * d,
         center = Offset(bub.x - r * 0.42f, bub.y - r * 0.42f)
     )
 
-    // Crisp geometric icon inside bubble
     val iconStroke = Stroke(width = 1.7f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (bub.kind) {
         PowerUpKind.SPREAD -> {
-            // 3 diverging rays
             drawLine(c, Offset(bub.x, bub.y + 5f * d), Offset(bub.x, bub.y - 6f * d), 1.7f * d, StrokeCap.Round)
             drawLine(c, Offset(bub.x, bub.y + 5f * d), Offset(bub.x - 5.5f * d, bub.y - 4.5f * d), 1.7f * d, StrokeCap.Round)
             drawLine(c, Offset(bub.x, bub.y + 5f * d), Offset(bub.x + 5.5f * d, bub.y - 4.5f * d), 1.7f * d, StrokeCap.Round)
         }
         PowerUpKind.RAPID -> {
-            // Double upward chevron
             val p = Path().apply {
                 moveTo(bub.x - 5f * d, bub.y + 1f * d)
                 lineTo(bub.x, bub.y - 5f * d)
