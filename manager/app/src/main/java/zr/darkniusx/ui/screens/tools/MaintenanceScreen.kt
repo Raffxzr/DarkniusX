@@ -315,7 +315,6 @@ fun MaintenanceScreen(
                 }
             }
 
-            // Section 1: Cache Cleaner
             cleanerStatus?.let { cleaner ->
                 item(key = "section_cleaner") {
                     ToolSectionTitle(stringResource(R.string.cleaner_section_title))
@@ -465,7 +464,6 @@ fun MaintenanceScreen(
                 }
             }
 
-            // Section 2: Storage Fstrim
             fstrimStatus?.let { fstrim ->
                 item(key = "section_fstrim") {
                     ToolSectionTitle(stringResource(R.string.fstrim_section_title))
@@ -585,7 +583,6 @@ fun MaintenanceScreen(
                 }
             }
 
-            // Section 3: GMS Doze & Deep Sleep
             dozeStatus?.let { doze ->
                 item(key = "section_doze") {
                     ToolSectionTitle(stringResource(R.string.doze_section_title))
