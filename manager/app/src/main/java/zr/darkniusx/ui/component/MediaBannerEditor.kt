@@ -187,7 +187,6 @@ fun MediaBannerEditorDialog(
         return rawX.coerceIn(-maxOffXNorm, maxOffXNorm) to rawY.coerceIn(-maxOffYNorm, maxOffYNorm)
     }
 
-    // Re-clamp offsets whenever rotation, zoom, or viewport size changes.
     LaunchedEffect(rotationDeg, scale, cropBoxSize, probeInfo) {
         val (cx, cy) = clampOffsets(offsetXNorm, offsetYNorm)
         offsetXNorm = cx
@@ -302,7 +301,6 @@ fun MediaBannerEditorDialog(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        // Left: Interactive Crop Stage
                         Box(
                             modifier = Modifier
                                 .weight(1.35f)
@@ -339,7 +337,6 @@ fun MediaBannerEditorDialog(
                             )
                         }
 
-                        // Right: Header + Trim + Controls
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
@@ -418,7 +415,7 @@ fun MediaBannerEditorDialog(
                         }
                     }
                 } else {
-                    // Portrait layout: TopAppBar matches subscreen/pager TopAppBar exactly
+                    // Match the subscreen TopAppBar layout in portrait.
                     Column(
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -720,7 +717,6 @@ private fun EditorCropStage(
             onCropBoxSized(IntSize(cropWPx.toInt(), cropHPx.toInt()))
         }
 
-        // Layer 1: Full-stage unclipped media preview (visible outside the 2:1 crop box)
         when (probeInfo.kind) {
             BannerMediaKind.VIDEO -> {
                 EditorVideoPreview(
@@ -774,8 +770,7 @@ private fun EditorCropStage(
             }
         }
 
-        // Layer 2: Dimmed scrim outside the 2:1 crop frame + rule-of-thirds grid + rounded border.
-        // Uses drawWithCache so Path.combine is only recomputed when stage/crop dimensions change.
+        // Cache Path.combine so it only recomputes when stage or crop dimensions change.
         val cornerMultiplier = currentPersonalization().cornerMultiplier
         Spacer(
             modifier = Modifier
@@ -1074,7 +1069,6 @@ private fun VideoTrimSection(
             }
         }
 
-        // Interactive dual-handle trim bar with thumbnails
         val latestStart by rememberUpdatedState(trimStartMs)
         val latestEnd by rememberUpdatedState(trimEndMs)
         val latestOnTrim by rememberUpdatedState(onTrimChanged)
@@ -1174,8 +1168,7 @@ private fun VideoTrimSection(
                 }
             }
 
-            // Dimmed outside regions + active selection border + handles + playhead.
-            // Reading playheadMsProvider() inside Canvas avoids recomposing the editor during playback.
+            // Read playheadMsProvider() inside Canvas to avoid recomposing the editor during playback.
             val startFrac = (trimStartMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
             val endFrac = (trimEndMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, 1f)
 
@@ -1187,7 +1180,6 @@ private fun VideoTrimSection(
                 val playFrac = (playheadMsProvider().toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, endFrac)
                 val px = playFrac * w
 
-                // Dimmed excluded regions
                 if (sx > 0f) {
                     drawRect(
                         color = Color.Black.copy(alpha = 0.62f),
@@ -1203,12 +1195,10 @@ private fun VideoTrimSection(
                     )
                 }
 
-                // Top & bottom border of active window
                 val borderStroke = 3.dp.toPx()
                 drawLine(scheme.primary, Offset(sx, borderStroke / 2f), Offset(ex, borderStroke / 2f), borderStroke)
                 drawLine(scheme.primary, Offset(sx, h - borderStroke / 2f), Offset(ex, h - borderStroke / 2f), borderStroke)
 
-                // Left & right handles
                 val handleW = 10.dp.toPx()
                 drawRect(
                     color = scheme.primary,
@@ -1221,7 +1211,6 @@ private fun VideoTrimSection(
                     size = androidx.compose.ui.geometry.Size(handleW, h)
                 )
 
-                // Playhead indicator
                 drawLine(
                     color = Color.White,
                     start = Offset(px, 0f),
@@ -1247,7 +1236,6 @@ private fun EditorControlsSection(
     val scheme = MaterialTheme.colorScheme
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Transform buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1282,7 +1270,6 @@ private fun EditorControlsSection(
             )
         }
 
-        // Precision Zoom Slider
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

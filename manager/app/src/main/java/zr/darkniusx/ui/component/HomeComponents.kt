@@ -154,8 +154,7 @@ fun MediaBannerRenderer(
                 label = "videoFade"
             )
 
-            // Fallback loop guard when a video was saved with playback trim bounds
-            // (e.g. if lossless muxer trim could not handle an uncommon container).
+            // Fallback loop guard for videos saved with playback trim bounds when muxer trim was skipped.
             val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
             val trimEndMs = transform.trimEndMs
             LaunchedEffect(activePlayer, trimStartMs, trimEndMs) {
@@ -438,9 +437,7 @@ fun BannerCard(
     val gradientAlpha = remember { context.getBannerGradientAlpha() }
     
     val bannerHazeState = remember { HazeState() }
-    // The banner's own dial, not a fraction of its height: the 20:9 image
-    // layout is taller than the 100dp status row, and a height fraction made
-    // the default corner grow with it while the cards stayed at 26dp.
+    // Uses the banner's own corner dial in both layouts so corner radius stays steady when toggling the image.
     val bannerShape = shape
 
     val statusBgColor = when (tone) {
@@ -580,9 +577,6 @@ fun BannerCard(
         }
     } else {
 
-        // The banner carries its own corner control, so the widget ramp does not
-        // touch it. Using the same dial in both layouts keeps the corner steady
-        // when the banner image is toggled on or off.
         Surface(
             modifier = modifier
                 .clip(bannerShape)
@@ -656,11 +650,7 @@ fun BannerCard(
 /** Status semantics for [InfoTile]; Neutral keeps the pre-existing highlight behaviour. */
 enum class InfoTileTone { Neutral, Good, Bad }
 
-/**
- * Frosted glass treatment for pills floating over the banner media: live backdrop
- * blur, card-colored translucent tint for theme-matched contrast across bright or
- * dark artwork, and a subtle top specular sheen.
- */
+/** Frosted pill backdrop over banner media: blur, theme tint for artwork contrast, and top sheen. */
 fun Modifier.bannerFrostedGlass(
     hazeState: HazeState,
     tintColor: Color,
@@ -686,10 +676,7 @@ fun Modifier.bannerFrostedGlass(
 /** Banner status semantics: Good reads as alive, Bad as a failure, Neutral as work in progress. */
 enum class BannerTone { Neutral, Good, Bad }
 
-/**
- * Granted is deliberately off-scheme: a fixed green reads as "authorised"
- * regardless of which seed colour the user picked, which a tonal role cannot.
- */
+// Fixed green stays off-scheme so "granted" reads consistently regardless of dynamic theme seed.
 private val RootGrantedLight = Color(0xFF1B5E20)
 private val RootGrantedLightContainer = Color(0xFFB7F0B0)
 private val RootGrantedOnContainerLight = Color(0xFF002204)
@@ -729,8 +716,7 @@ fun InfoTile(
 
     val cardBgColor = colorScheme.surfaceContainerLow
 
-    // One spring drives every colour, so the container, icon and value label
-    // cross-fade as a single change instead of three staggered tweens.
+    // Shared transition keeps container, icon, and value colors crossfading in lockstep.
     val toneTransition = updateTransition(targetState = tone, label = "tileTone")
     val iconBoxBgColor by toneTransition.animateColor(label = "iconBoxBg") { target ->
         when {
