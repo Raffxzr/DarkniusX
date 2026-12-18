@@ -30,19 +30,12 @@ import androidx.compose.ui.unit.dp
 import zr.darkniusx.R
 
 private val HintSize = 18.dp
-// A badge sits at the action icon's lower-left corner, small enough to read as a
-// controller hint rather than a second button.
 private val BadgeSize = 13.dp
 
-/**
- * True while a controller is attached or has been used. The hints are pure
- * decoration for the d-pad user, so they never show up in a touch-only session.
- */
 @Composable
 private fun hintsVisible(): Boolean =
     GamepadInput.controllerConnected || GamepadInput.dpadMode
 
-/** L1 / R1 beside the navigation. [left] picks which shoulder is shown. */
 @Composable
 fun GamepadShoulderHint(
     left: Boolean,
@@ -58,11 +51,7 @@ fun GamepadShoulderHint(
     )
 }
 
-/**
- * A small controller badge pinned to the lower-left of one action icon, so the
- * glyph reads as belonging to that button instead of floating in the top bar.
- * The hint is decorative — it never takes focus or intercepts a click.
- */
+/** Decorative lower-left controller glyph overlay; never takes focus or intercepts clicks. */
 @Composable
 fun GamepadButtonBadge(
     glyphRes: Int,
@@ -86,10 +75,7 @@ fun GamepadButtonBadge(
     }
 }
 
-/**
- * [topAction] picks the glyph: Triangle/Y for the page's top action (backup,
- * changelog, reboot), Square/X for search.
- */
+/** Shows Triangle/Y when [topAction] is true, otherwise Square/X for search. */
 @Composable
 fun GamepadActionBadge(
     topAction: Boolean,
@@ -103,7 +89,7 @@ fun GamepadActionBadge(
     )
 }
 
-/** Select / View — opens search in GameSpace. */
+/** Select / View: opens search in GameSpace. */
 @Composable
 fun GamepadSelectBadge(
     modifier: Modifier = Modifier,
@@ -113,7 +99,7 @@ fun GamepadSelectBadge(
     GamepadButtonBadge(R.drawable.ic_gp_select, modifier, size, content)
 }
 
-/** R2 — opens quick settings in GameSpace. */
+/** R2: opens quick settings in GameSpace. */
 @Composable
 fun GamepadR2Badge(
     modifier: Modifier = Modifier,
@@ -123,7 +109,7 @@ fun GamepadR2Badge(
     GamepadButtonBadge(R.drawable.ic_gp_r2, modifier, size, content)
 }
 
-/** L2 — opens now playing in GameSpace. */
+/** L2: opens now playing in GameSpace. */
 @Composable
 fun GamepadL2Badge(
     modifier: Modifier = Modifier,

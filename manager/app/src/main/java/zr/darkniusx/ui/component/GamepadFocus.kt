@@ -72,19 +72,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
-/**
- * The shape of the row being composed, so a focus outline can follow the row's
- * own corners.
- */
+/** Current row shape so focus outlines match the row's corners. */
 val LocalRowShape = compositionLocalOf<Shape> { RoundedCornerShape(4.dp) }
 
-/**
- * True while the main pager is the screen on top of the nav stack.
- *
- * The pager's pages stay composed even when a subscreen is pushed over them, so
- * `LocalIsCurrentPagerPage` alone would let a hidden page keep answering
- * shortcut keys and scroll requests. Screens combine both before registering.
- */
+/** False while a subscreen covers the pager, since hidden pager pages stay composed and would otherwise answer shortcuts. */
 val LocalMainPagerActive = compositionLocalOf { true }
 
 /** Index of the pager page a screen is composed as; -1 outside the pager. */
@@ -94,20 +85,12 @@ val LocalPagerPageIndex = compositionLocalOf { -1 }
 val LocalGamepadFocusScope = compositionLocalOf<String?> { null }
 
 /**
- * False for subtrees that must not participate in gamepad focus at all (e.g.
- * GameSpace while it is being reworked). The outline stays off, no activation
- * is published and screen entries do not seed focus. D-pad shortcuts and the
- * Activity's back/search keys are unaffected.
+ * Disables gamepad focus outlines, activation publishing, and entry seeding in a subtree (e.g. GameSpace).
+ * D-pad shortcuts and Activity back/search keys remain active.
  */
 val LocalGamepadFocusEnabled = compositionLocalOf { true }
 
-/**
- * Every action a controller button can ask the UI to take.
- *
- * This enum is the vocabulary; [GamepadKeymap] is the only place a physical
- * keycode is turned into one of these, so remapping a button later means
- * editing that one `when` and nothing else.
- */
+/** Logical gamepad actions; physical keycodes are mapped exclusively in [GamepadKeymap]. */
 enum class GamepadAction {
     DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT,
     CONFIRM,      // Cross / A          -> click or toggle the focused row
@@ -119,13 +102,7 @@ enum class GamepadAction {
     NONE
 }
 
-/**
- * The single keycode -> action map.
- *
- * Android's standard gamepad keycodes are used, and the keyboard equivalents
- * (arrows, Enter, Escape) are aliases so a TV remote or a keyboard behaves the
- * same way. Remap a button by changing its line here.
- */
+/** Maps gamepad keycodes and keyboard/TV-remote aliases (arrows, Enter, Escape) to [GamepadAction]. */
 object GamepadKeymap {
     fun map(keyCode: Int): GamepadAction = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_UP -> GamepadAction.DPAD_UP
@@ -133,22 +110,17 @@ object GamepadKeymap {
         KeyEvent.KEYCODE_DPAD_LEFT -> GamepadAction.DPAD_LEFT
         KeyEvent.KEYCODE_DPAD_RIGHT -> GamepadAction.DPAD_RIGHT
 
-        // Cross / A. D-pad centre and Enter are the keyboard aliases, so a
-        // focused row can also be activated from a remote.
         KeyEvent.KEYCODE_BUTTON_A,
         KeyEvent.KEYCODE_DPAD_CENTER,
         KeyEvent.KEYCODE_ENTER,
         KeyEvent.KEYCODE_NUMPAD_ENTER -> GamepadAction.CONFIRM
 
-        // Circle / B.
         KeyEvent.KEYCODE_BUTTON_B,
         KeyEvent.KEYCODE_BUTTON_SELECT,
         KeyEvent.KEYCODE_ESCAPE -> GamepadAction.BACK
 
-        // Square / X.
         KeyEvent.KEYCODE_BUTTON_X -> GamepadAction.SEARCH
 
-        // Triangle / Y.
         KeyEvent.KEYCODE_BUTTON_Y -> GamepadAction.TOP_ACTION
 
         KeyEvent.KEYCODE_BUTTON_L1 -> GamepadAction.PAGE_PREV
@@ -168,9 +140,6 @@ object GamepadKeymap {
     }
 }
 
-/**
- * D-pad, TV-remote and gamepad state for the whole app.
- */
 object GamepadInput {
     /** True while a d-pad / gamepad is driving the UI. A finger going down clears it. */
     var dpadMode: Boolean by mutableStateOf(false)
@@ -203,12 +172,7 @@ object GamepadInput {
     }
 }
 
-/**
- * Right stick scroll (vertical). Positive = scroll down.
- *
- * Values below [REST_SNAP] are treated as rest, so a worn stick that never
- * quite returns to zero cannot make the list creep.
- */
+/** Vertical right-stick scroll (positive = down); values below [REST_SNAP] snap to 0 to prevent stick-drift creep. */
 object GamepadStickScroll {
     const val DEADZONE = 0.15f
     private const val REST_SNAP = 0.04f
@@ -227,15 +191,10 @@ object GamepadStickScroll {
     }
 }
 
-/**
- * Left stick as a D-pad. Kept for the focus-manager helpers used by focus
- * restoration; the stick's movement itself now goes through [GamepadDirectionRepeat]
- * as synthesized D-pad keys so it behaves identically to the physical D-pad.
- */
+/** Focus-manager helpers for focus restoration; stick movement itself routes through [GamepadDirectionRepeat]. */
 object GamepadStickNav {
     var focusManager: FocusManager? = null
 
-    /** Move focus one step in [direction]. */
     fun moveFocus(direction: FocusDirection): Boolean =
         runCatching { focusManager?.moveFocus(direction) == true }.getOrDefault(false)
 
@@ -247,14 +206,8 @@ object GamepadStickNav {
 }
 
 /**
- * One direction pipeline for every gamepad source: physical D-pad, hat switch
- * and the left analogue stick. Each emits the same synthesized D-pad key events
- * through [sendKey], so all three follow the identical [gamepadKeyWatch] path —
- * focus movement, horizontal policy, slider ticks and hold repeats included.
- *
- * Holding a direction repeats with an accelerating interval, which is what
- * makes a held Up/Down walk rows quickly and a held Left/Right sweep a slider
- * that has no steps.
+ * Unified direction pipeline for physical D-pad, hat switch, and left stick via synthesized key events to [sendKey].
+ * Accelerates hold-repeat interval for fast list traversal and smooth stepless slider sweeping.
  */
 object GamepadDirectionRepeat {
     private const val FIRST_REPEAT_MS = 180L
@@ -303,16 +256,8 @@ object GamepadDirectionRepeat {
 }
 
 /**
- * Registry for the *currently active screen's* gamepad behaviour.
- *
- * The pager keeps all four pages composed, so a screen cannot rely on its own
- * composition to know it is the one on screen. Screens register through
- * [RegisterGamepadActions] while they are active and drop their registration in
- * `onDispose`; the map is keyed by a per-screen token so a page that goes out of
- * date can never clear a newer page's handlers.
- *
- * Pager-level behaviour (L1/R1 and the global back fallback) is published once
- * by the main screen, not by the pages.
+ * Active-screen gamepad action registry, keyed by per-screen token so stale pages cannot clear newer handlers.
+ * Pager-level behavior (L1/R1, global back) is published once by the main screen.
  */
 object GamepadShortcuts {
     /** One screen's handlers. Mutated in place by [RegisterGamepadActions]. */
@@ -358,7 +303,7 @@ object GamepadShortcuts {
         }
     }
 
-    // --- Global state, published by the root / main screen -------------------
+    // Global state published by the root and main screen.
 
     /** True while any dialog (in-composition or its own window) is up. */
     var isDialogOpen: Boolean = false
@@ -372,21 +317,15 @@ object GamepadShortcuts {
     /** Last-resort Circle: pop the current subscreen. Returns true when handled. */
     var onGlobalBack: (() -> Boolean)? = null
 
-    // --- Focused row activation ---------------------------------------------
+    // Focused row activation.
 
     private var activationToken: Any? = null
     private var activation: (() -> Unit)? = null
     private var lastFocusSoundToken: Any? = null
 
     /**
-     * Last activation callback published by each outlined node.
-     *
-     * A dialog or sheet is its own window, so while it is up the row behind it
-     * keeps Compose focus and gets no focus-loss event. When the sheet's own row
-     * takes focus it overwrites the single [activation] slot, and on dismissal
-     * clearing that slot leaves the (still focused) row behind with nothing for
-     * Cross to invoke. Keeping the callback per requester lets focus restoration
-     * re-publish it when requestFocus() lands on an already-focused node.
+     * Per-requester activation cache so focus restoration can re-publish a callback after a dialog/sheet closes.
+     * Needed because separate dialog windows overwrite [activation] without triggering focus loss on the row behind them.
      */
     private val activationByRequester = HashMap<Any, () -> Unit>()
 
@@ -416,8 +355,7 @@ object GamepadShortcuts {
             activation = null
             lastFocusSoundToken = null
         }
-        // Keep the remembered callback: the node may still be focused in the
-        // main window while a dialog window above it comes and goes.
+        // Keep [activationByRequester] intact so restore can re-publish if a dialog window clears focus.
     }
 
     /** Re-publish a remembered activation when focus is restored to [token]. */
@@ -434,18 +372,14 @@ object GamepadShortcuts {
         activationByRequester.remove(token)
     }
 
-    /** Invoke the focused row's click, if it has one. */
     fun activateFocused(): Boolean {
         val callback = activation ?: return false
         callback()
         return true
     }
 
-    // --- Held CONFIRM (Cross) -------------------------------------------------
-    // A normal Cross press activates the row on KeyDown. Holding it past
-    // HOLD_MS instead runs the row's optional long action (e.g. the banner's
-    // easter egg) when Cross is released. Kept here because gamepadKeyWatch is
-    // a plain Modifier extension with no Composition to remember state in.
+    // Held CONFIRM state lives here because gamepadKeyWatch has no Composition to remember state in.
+    // Releasing Cross after HOLD_MS triggers the row's optional long-press action.
 
     private const val HOLD_MS = 350L
     private var confirmDownAt = 0L
@@ -470,7 +404,6 @@ object GamepadShortcuts {
         if (activationToken === token) holdActivation = null
     }
 
-    /** Invoke the focused row's held action, if it has one. */
     fun activateHeld(): Boolean {
         val callback = holdActivation ?: return false
         holdActivation = null
@@ -479,13 +412,7 @@ object GamepadShortcuts {
     }
 }
 
-/**
- * Edge-aware horizontal D-pad handling for a focused row.
- *
- * Directions marked blocked are consumed by [gamepadKeyWatch] so the pager does
- * not react and focus does not jump past the row; others pass through to the
- * focus system (or a slider).
- */
+/** Per-row horizontal D-pad policy: blocked directions are consumed by [gamepadKeyWatch] to protect the pager. */
 enum class HorizontalNav {
     BLOCK_BOTH,
     BLOCK_LEFT,
@@ -496,13 +423,7 @@ enum class HorizontalNav {
 /** Saved focus identity for a scope so it can be restored after recomposition. */
 data class SavedFocus(val key: String, val index: Int? = null)
 
-/**
- * Where the bottom bar and the pages hand focus back to content.
- *
- * Page entries are kept per pager index, because the pager keeps every page
- * composed: a single "entry" requester would always point at whichever page
- * happened to compose last.
- */
+/** Tracks focus entry requesters per pager index (all pages stay composed) and restores focus across screen transitions. */
 object GamepadFocusNav {
     var pageEntry: FocusRequester? by mutableStateOf(null)
         private set
@@ -540,7 +461,6 @@ object GamepadFocusNav {
         focusedSlider = focused
     }
 
-    /** Horizontal D-pad policy published by the focused row (edge-aware). */
     var horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH
         private set
     private var horizontalNavOwner: Any? = null
@@ -612,10 +532,8 @@ object GamepadFocusNav {
     fun isRestorePending(scope: String): Boolean = pendingRestoreScopes[scope] == true
 
     /**
-     * Restore a saved focus key for [scope]. Tries the registered requester
-     * first (node still composed), otherwise scrolls to the saved index and
-     * marks the scope pending so the node can claim focus once composed.
-     * Returns true when focus was requested or a restore was initiated.
+     * Restores [scope]'s saved focus key directly if composed, or scrolls to its saved index and marks restore pending.
+     * Returns true when focus was requested or a deferred claim was initiated.
      */
     fun restoreSavedFocus(scope: String): Boolean {
         val key = lastKeyByScope[scope] ?: return false
@@ -624,9 +542,7 @@ object GamepadFocusNav {
             val got = runCatching { requester.requestFocus() }.getOrDefault(false)
             Log.d("PAD", "restoreSavedFocus direct scope=$scope key=$key got=$got")
             if (got) {
-                // requestFocus on an already-focused row fires no focus event,
-                // so re-publish its activation (e.g. after a sheet). Re-publishing
-                // the remembered wrapper is harmless when focus already did it.
+                // requestFocus on an already-focused row emits no focus event, so re-publish its activation explicitly.
                 GamepadShortcuts.reassertActivation(requester)
                 clearRestorePending(scope)
                 return true
@@ -661,12 +577,7 @@ object GamepadFocusNav {
         }
     }
 
-    /**
-     * Focus the first row of [page] after a pager switch.
-     *
-     * Requests the page's list container and then steps into it, so the outline
-     * lands on the first content row rather than on the invisible container.
-     */
+    /** Focuses [page]'s entry container then steps inward so the outline lands on the first content row. */
     fun requestPageEntry(page: Int): Boolean {
         val requester = pageEntries[page]
         val focused = requester != null &&
@@ -678,12 +589,6 @@ object GamepadFocusNav {
         return true
     }
 
-    /**
-     * Re-seed focus after a page swap, a dialog closing or a rotation.
-     *
-     * Prefers the requested page's entry, then the last focused row, then the
-     * last screen entry, and finally lets the focus system pick any candidate.
-     */
     fun forget(requester: FocusRequester) {
         focusHistory.remove(requester)
         if (lastEntry === requester) lastEntry = null
@@ -691,6 +596,7 @@ object GamepadFocusNav {
         pageEntries.values.remove(requester)
     }
 
+    /** Re-seeds focus in order: saved scope key, focus history, page/screen entry, then generic Next. */
     fun restoreFocus(): Boolean {
         if (!GamepadInput.active) return false
         val scope = currentScope()
@@ -716,10 +622,7 @@ object GamepadFocusNav {
         }
         if (restored) {
             if (scope != null) clearRestorePending(scope)
-            // A screen entry is focusable but invisible: stepping into the first
-            // outlined row is what actually puts the ring on screen. Without it
-            // focus sits on the container and no row ever lights up (landscape
-            // two-pane screens with an empty illustration pane were hit hardest).
+            // Step from the invisible entry container into the first outlined row so a visible ring appears.
             if (!GamepadShortcuts.hasRowFocus) {
                 GamepadStickNav.moveFocus(FocusDirection.Next) ||
                     GamepadStickNav.moveFocus(FocusDirection.Down) ||
@@ -734,23 +637,10 @@ object GamepadFocusNav {
     }
 }
 
-/**
- * Makes a container (the navbar, the landscape dock) and everything inside it
- * unreachable by D-pad. Applied to the bar's root node, which prunes the whole
- * subtree from focus search. Also used after `clickable` on top-bar chips and
- * icons to keep them touch-tappable but out of d-pad focus search.
- */
+/** Excludes a container subtree or clickable control from D-pad focus search while keeping touch clicks active. */
 fun Modifier.gamepadNotFocusable(): Modifier = this.focusProperties { canFocus = false }
 
-/**
- * Publishes [onActivate] as the focused node's Cross action, independent of
- * [gamepadFocusOutline]. Needed for subtrees that opt out of the focus ring
- * (GameSpace) but still want Cross to activate the focused control: the ring
- * helper is a no-op there, so it cannot publish the activation itself.
- *
- * The callback is read through [rememberUpdatedState], so a recomposition never
- * leaves a stale click behind.
- */
+/** Publishes a Cross activation callback without drawing a focus outline, for subtrees where [LocalGamepadFocusEnabled] is false. */
 @Composable
 fun Modifier.gamepadActivation(onActivate: () -> Unit): Modifier {
     val requester = remember { FocusRequester() }
@@ -773,18 +663,8 @@ fun Modifier.gamepadActivation(onActivate: () -> Unit): Modifier {
 }
 
 /**
- * The gamepad focus ring and activation for a content row, switch, slider or
- * dialog button.
- *
- * The ring only ever draws while [GamepadInput.active] is true — i.e. after a
- * real gamepad/d-pad key press — so a touch session never shows it.
- *
- * [onActivate] is what Cross runs while this node is focused. Compose's
- * `clickable` does not know BUTTON_A, so the focused node publishes its click
- * here and [gamepadKeyWatch] invokes it.
- *
- * [slider] marks the node as owning D-pad left/right, so the global handler
- * leaves those keys for the slider itself.
+ * Draws the gamepad focus ring (only while [GamepadInput.active]) and publishes [onActivate] for Cross, since Compose clickable ignores BUTTON_A.
+ * Set [slider] when the control owns D-pad left/right input.
  */
 @Composable
 fun Modifier.gamepadFocusOutline(
@@ -798,8 +678,7 @@ fun Modifier.gamepadFocusOutline(
     onActivate: (() -> Unit)? = null,
     onHoldActivate: (() -> Unit)? = null,
 ): Modifier {
-    // Opted-out subtrees (GameSpace) get no focusable node, ring or activation.
-    // Returning the bare modifier keeps touch clickable handlers intact.
+    // Opted-out subtrees return bare modifier so touch handlers stay intact without focus nodes.
     if (!LocalGamepadFocusEnabled.current) return this
     val requester = remember { FocusRequester() }
     val activationState = rememberUpdatedState(onActivate)
@@ -878,13 +757,7 @@ fun Modifier.gamepadFocusOutline(
         )
 }
 
-/**
- * Marks a list/screen container as an entry point for focus.
- *
- * [page] is the pager index for the four main pages, or -1 for a standalone
- * screen. Only the page that is currently on screen requests focus, because the
- * pager keeps all four composed at once.
- */
+/** Focus entry point for a pager page ([page] >= 0) or standalone screen ([page] = -1); only the active page seeds focus. */
 @Composable
 fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modifier {
     val focusEnabled = LocalGamepadFocusEnabled.current
@@ -906,9 +779,7 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
         if (!isActiveScreen) {
             entered = false
         } else if (focusEnabled && GamepadInput.dpadMode) {
-            // When this screen/page becomes active again (e.g. returning from a
-            // subscreen) and its rows are already composed, explicitly restore the
-            // saved focus for this scope before falling back to generic seeding.
+            // Restore saved focus when returning to an already-composed screen/page.
             Log.d("PAD", "screenEntry reactivate scope=$scope page=$page")
             withFrameNanos { }
             GamepadFocusNav.restoreFocus()
@@ -931,16 +802,7 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
         if (entered) return@LaunchedEffect
         Log.d("PAD", "screenEntry seed start scope=$scope page=$page")
 
-        // Try to restore the last focused content row first (important when returning
-        // from subscreens/dialogs). Prefer saved key for this scope. Two results mean
-        // restore is in charge and generic seeding must NOT run:
-        //  - a content row already has focus; or
-        //  - a saved key is pending because its row has not recomposed yet (leaving
-        //    search, where the pager page was disposed). Falling through to tryFocus
-        //    here would focus the entry container and its first row, whose focus event
-        //    overwrites the saved key and cancels the pending claim — the last row is
-        //    never restored.
-        // Only an invisible entry container with nothing pending needs tryFocus.
+        // Bail out if focus restored or a saved key is pending; generic seeding would focus row 0 and overwrite the saved key.
         if (GamepadFocusNav.restoreFocus() &&
             (GamepadShortcuts.hasRowFocus || GamepadFocusNav.isRestorePending(scope))
         ) {
@@ -957,9 +819,7 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
         val tryFocus = {
             val gotEntry = runCatching { requester.requestFocus() }.getOrDefault(false)
             val stepped = if (gotEntry) {
-                // requestPageEntry steps into the first row for pager pages; the
-                // standalone screen entry has to do the same. Focusing only the
-                // container shows no ring and leaves the first row unfocused.
+                // Step inward from the invisible entry container so the first content row gets the focus ring.
                 runCatching { focusManager.moveFocus(FocusDirection.Next) }.getOrDefault(false) ||
                     runCatching { focusManager.moveFocus(FocusDirection.Down) }.getOrDefault(false) ||
                     runCatching { focusManager.moveFocus(FocusDirection.Enter) }.getOrDefault(false)
@@ -980,9 +840,7 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
         }
 
         while (SystemClock.uptimeMillis() - seedStart < 500) {
-            // `entered` only means the invisible entry container has focus. Keep
-            // retrying until an actual content row is focused, otherwise a screen
-            // whose rows compose a bit later (loading -> content) stays ring-less.
+            // Keep retrying until a content row (not just the container) takes focus, e.g. while async content loads.
             if (entered && GamepadShortcuts.hasRowFocus) return@LaunchedEffect
             delay(32)
             if (entered && GamepadShortcuts.hasRowFocus) return@LaunchedEffect
@@ -1004,14 +862,8 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
     return this
         .focusRequester(requester)
         .focusable()
-        // On standalone screens this container spans the whole content area. If
-        // it stays a focus stop, d-pad search from a control above it (e.g. the
-        // personalization preview card) lands on this invisible node and the ring
-        // vanishes until another key seeds a row. Deactivating it only for focus
-        // search lets Compose descend straight into the first content row: a
-        // deactivated node is searched into, not pruned. Rows are still reached
-        // by restore-by-key (their own requesters) and by moveFocus seeding.
-        // Pager pages keep the stop.
+        // Deactivate standalone screen containers so D-pad search descends into rows instead of landing on the invisible wrapper.
+        // Pager pages stay focusable for page-entry seeding; deactivated nodes are still searched into.
         .focusProperties { if (!focusEnabled || page < 0) canFocus = false }
         .onFocusChanged { focusState ->
             entered = focusState.hasFocus
@@ -1020,25 +872,18 @@ fun Modifier.gamepadScreenEntry(page: Int = -1, scopeKey: String? = null): Modif
 }
 
 /**
- * Handles every gamepad shortcut key at the window/content level.
- *
- * - KeyDown with repeatCount == 0 triggers actions; KeyUp of a handled shortcut
- *   is consumed so nothing fires twice.
- * - Every mapped key sets dpadMode, which is what turns the focus ring on.
- * - While a dialog is open only Circle is live; it closes the dialog.
+ * Window-level gamepad key handler: mapped keys enable dpadMode, KeyDown triggers actions, and handled KeyUps are consumed.
+ * While a dialog is open, non-dismiss shortcuts are suppressed and Circle is deferred to the dialog shell.
  */
 fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
     val keyCode = event.nativeKeyEvent.keyCode
     val action = GamepadKeymap.map(keyCode)
     if (action == GamepadAction.NONE) return@onPreviewKeyEvent false
 
-    // Any real gamepad/d-pad key means the user is on a controller.
     GamepadInput.onDpadKey()
 
     val pageBefore = GamepadShortcuts.pageIndex
     val isLeftRight = action == GamepadAction.DPAD_LEFT || action == GamepadAction.DPAD_RIGHT
-    // Alphabetical navigation is private to an open dialog: its buttons sit side
-    // by side and there is no pager underneath to protect.
     val dialogOpen = GamepadShortcuts.isDialogOpen
 
     if (event.type == KeyEventType.KeyUp) {
@@ -1048,8 +893,7 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             } else if (GamepadFocusNav.focusedSlider) {
                 false
             } else if (!GamepadShortcuts.isOnMainPager) {
-                // Subscreens have no pager underneath: let the focus system
-                // walk side-by-side rows/swatches. BLOCK_BOTH is a pager rule.
+                // Subscreens have no pager underneath, so allow horizontal focus movement.
                 false
             } else if (!GamepadShortcuts.hasRowFocus) {
                 true
@@ -1066,8 +910,7 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             )
             return@onPreviewKeyEvent consumed
         }
-        // Held Cross: a long press runs the focused row's hold action instead of
-        // doing nothing extra. A short Cross fires on KeyDown (below) as before.
+        // Long-pressed Cross fires its hold action on KeyUp; short press fires on KeyDown below.
         if (action == GamepadAction.CONFIRM && GamepadShortcuts.consumeConfirmHeld()) {
             val result = GamepadShortcuts.activateHeld()
             Log.d("PAD", "CONFIRM hold result=$result dialog=$dialogOpen")
@@ -1083,8 +926,7 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             } else if (GamepadFocusNav.focusedSlider) {
                 false
             } else if (!GamepadShortcuts.isOnMainPager) {
-                // Subscreens have no pager underneath: let the focus system
-                // walk side-by-side rows/swatches. BLOCK_BOTH is a pager rule.
+                // Subscreens have no pager underneath, so allow horizontal focus movement.
                 false
             } else if (!GamepadShortcuts.hasRowFocus) {
                 true
@@ -1104,9 +946,7 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
         return@onPreviewKeyEvent false
     }
 
-    // Nothing focused yet (fresh page, rotation, a dialog just closed): seed
-    // focus before this press is interpreted. While a dialog is up this must not
-    // pull focus onto the rows behind it.
+    // Seed focus before handling navigation when root is unfocused; skip while a dialog is open.
     if (!dialogOpen && !GamepadShortcuts.rootHasFocus &&
         action in setOf(
             GamepadAction.DPAD_UP, GamepadAction.DPAD_DOWN,
@@ -1120,16 +960,13 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
     val shortcuts = GamepadShortcuts.actions
 
     when (action) {
-        // Circle. Priority: dialog/sheet (overlay) -> open search -> subscreen -> nothing.
+        // Back priority: dialog shell, screen overlay, open search, screen back, global back.
         GamepadAction.BACK -> {
-            // The dialog shell owns dismissal (its animated hide path). Defer to
-            // it instead of letting Circle fall through to the global screen pop.
+            // Defer to the dialog shell so its animated dismiss runs instead of popping the screen.
             if (dialogOpen) {
                 Log.d("PAD", "BACK: dialogOpen deferring to dialog shell")
                 return@onPreviewKeyEvent false
             }
-            // Always try the screen's overlay closer first (sheets, in-composition
-            // dialogs, etc.), then search, then screen/global back.
             val closedOverlay = shortcuts?.onCloseOverlay?.invoke() == true
             if (closedOverlay) {
                 Log.d("PAD", "BACK: closedOverlay dialog=$dialogOpen search=${shortcuts.isSearchOpen}")
@@ -1156,7 +993,6 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             return@onPreviewKeyEvent true
         }
 
-        // Square.
         GamepadAction.SEARCH -> {
             if (dialogOpen) return@onPreviewKeyEvent true
             val s = shortcuts
@@ -1172,7 +1008,6 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             return@onPreviewKeyEvent true
         }
 
-        // Triangle.
         GamepadAction.TOP_ACTION -> {
             if (dialogOpen) return@onPreviewKeyEvent true
             val s = shortcuts
@@ -1193,9 +1028,7 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
         }
 
         GamepadAction.CONFIRM -> {
-            // Cross: click/toggle whatever content row currently holds focus.
-            // Falls through when there is no activation, so a focused text
-            // field can still receive Enter / D-pad centre itself.
+            // Fall through when no row activation exists so focused text fields still receive Enter/center.
             GamepadShortcuts.noteConfirmDown()
             val result = GamepadShortcuts.activateFocused()
             Log.d("PAD", "CONFIRM activate result=$result dialog=$dialogOpen hasRowFocus=${GamepadShortcuts.hasRowFocus}")
@@ -1203,18 +1036,13 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
         }
 
         GamepadAction.DPAD_LEFT, GamepadAction.DPAD_RIGHT -> {
-            // Only sliders own horizontal input. Edge-aware policy is published by the
-            // focused outlined row: block when required so the pager cannot react,
-            // otherwise pass through and let the focus system move. Never use a generic
-            // moveFocus fallback (it can land on an adjacent pager page). Default when
-            // no outlined row owns focus is BLOCK_BOTH.
+            // On the pager, block horizontal keys per row policy (default BLOCK_BOTH) so focus cannot leak onto adjacent pages.
+            // Dialogs, sliders, and subscreens pass left/right through to Compose focus.
             val consumed = if (dialogOpen) {
                 false
             } else if (GamepadFocusNav.focusedSlider) {
                 false
             } else if (!GamepadShortcuts.isOnMainPager) {
-                // Subscreens have no pager underneath: let the focus system
-                // walk side-by-side rows/swatches. BLOCK_BOTH is a pager rule.
                 false
             } else if (!GamepadShortcuts.hasRowFocus) {
                 true
@@ -1262,8 +1090,7 @@ fun GamepadFocusRoot(
 
     val focusEnabled = LocalGamepadFocusEnabled.current
 
-    // A press that arrives after a rotation or a page swap has no focused row
-    // to move from; seed one once the first frame is laid out.
+    // Seed focus after initial layout following rotation or page swap.
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (focusEnabled && GamepadInput.dpadMode) GamepadFocusNav.restoreFocus()
@@ -1284,8 +1111,6 @@ fun GamepadFocusRoot(
     val activeDialogCount = LocalActiveDialogCount.current
     GamepadShortcuts.isDialogOpen = activeDialogCount.value > 0
 
-    // Drives the shared direction repeat: one accelerated D-pad key per frame
-    // while any source (physical pad, hat, analogue stick) holds a direction.
     LaunchedEffect(Unit) {
         while (isActive) {
             snapshotFlow { GamepadDirectionRepeat.active }
@@ -1296,9 +1121,7 @@ fun GamepadFocusRoot(
         }
     }
 
-    // The right stick's per-frame driver. It suspends entirely while the stick
-    // is centred (`snapshotFlow.first`), so at rest there is no frame work and
-    // no drift, and it only scrolls the list the active screen registered.
+    // Right-stick scroll loop: suspends via snapshotFlow while centered so idle frames do zero work.
     LaunchedEffect(Unit) {
         while (isActive) {
             snapshotFlow { GamepadStickScroll.axisY }
@@ -1371,15 +1194,8 @@ fun ProvideRowShape(shape: Shape, content: @Composable () -> Unit) {
 }
 
 /**
- * Registers this screen's gamepad behaviour while [enabled].
- *
- * A token is allocated per screen instance, and the registration is removed on
- * dispose; a screen that drops out (pager page no longer selected, subscreen
- * popped, activity recreated) can never leave a stale handler behind or clear a
- * newer screen's registration.
- *
- * The handler object is mutated in a [SideEffect] rather than captured, so
- * changing `showFilterSheet` etc. does not churn the registration.
+ * Registers this screen's gamepad handlers under a per-instance token so disposing a stale screen cannot clear a newer one.
+ * Handlers mutate in place via [SideEffect] to avoid re-registering on every recomposition.
  */
 @Composable
 fun RegisterGamepadActions(
@@ -1422,13 +1238,7 @@ fun RegisterGamepadActions(
     }
 }
 
-/**
- * Registers a list as the right stick's scroll target.
- *
- * Kept as a composable so screens that need nothing else (a plain list) can opt
- * in with one line. Screens that also have search/top actions should pass
- * `scrollState` to [RegisterGamepadActions] instead of using both.
- */
+/** Registers a list for right-stick scrolling; pass `scrollState` to [RegisterGamepadActions] instead if the screen also uses shortcuts. */
 @Composable
 fun GamepadStickScrollEffect(
     listState: LazyListState,
