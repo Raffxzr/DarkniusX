@@ -1,23 +1,13 @@
-//! Snapdragon-specific tweaks.
-//!
-//! All three profiles deliberately share the same step order:
-//!
-//! 1. `apply_devfreq_governors`
-//! 2. `apply_bus_dcvs`
-//! 3. `apply_gpu_core_clock`
-//! 4. `apply_kgsl_power`
-//! 5. `apply_kgsl_bus`
-//! 6. `adrenoboost`
+//! Snapdragon tweaks: all three profiles write nodes in the same order so only values differ.
 
 use crate::utils::*;
 use std::fs;
 use std::path::Path;
 
 const GPU_PATH: &str = "/sys/class/kgsl/kgsl-3d0/devfreq";
-/// KGSL device root: GPU power levels, bus split and clock gating.
 const KGSL_PATH: &str = "/sys/class/kgsl/kgsl-3d0";
 
-/// devfreq nodes that get tuned (same order for every profile).
+/// Order must match `*_DEVFREQ_GOVS` (zipped in `apply_devfreq_governors`).
 const DEVFREQ_PATTERNS: [&str; 5] = [
     "/*cpu-ddr-latfloor*",
     "/*cpu*-lat",
@@ -55,8 +45,6 @@ fn apply_devfreq_governors(governors: &[&str; 5]) {
     }
 }
 
-/// Bus DCVS (LLCC/L3/DDR/DDRQOS): `max_bound` for `*/max_freq`,
-/// `min_bound` for `*/min_freq`.
 fn apply_bus_dcvs(max_bound: BusBound, min_bound: BusBound) {
     for bus in DCVS_BUSES {
         let base = format!("/sys/devices/system/cpu/bus_dcvs/{}", bus);
@@ -103,8 +91,7 @@ fn gpu_bound(freqs: &[u64], bound: GpuBound) -> Option<u64> {
     }
 }
 
-/// KGSL power levels. `Maximum` pins both bounds to power level 0, `Default`
-/// restores the full range (min = `num_pwrlevels`, max = 0).
+/// KGSL power level 0 is highest performance; `Default` restores min to `num_pwrlevels`.
 #[derive(Clone, Copy)]
 enum GpuPower {
     Maximum,
@@ -131,8 +118,6 @@ fn apply_kgsl_power(power: GpuPower) {
     write_lock("0", &format!("{}/max_pwrlevel", KGSL_PATH));
 }
 
-/// GPU bus split and clock gating. Gaming keeps the bus unsplit and the GPU
-/// clock forced on; every other profile restores the stock behaviour.
 fn apply_kgsl_bus(gaming: bool) {
     if !Path::new(KGSL_PATH).exists() {
         return;
@@ -144,7 +129,6 @@ fn apply_kgsl_bus(gaming: bool) {
     write_lock(force_clk_on, &format!("{}/force_clk_on", KGSL_PATH));
 }
 
-/// Set the GPU core (KGSL) `min_freq` / `max_freq`.
 fn apply_gpu_core_clock(min_bound: GpuBound, max_bound: GpuBound) {
     if !Path::new(GPU_PATH).exists() {
         return;
@@ -170,10 +154,8 @@ pub fn snapdragon_balance() {
 }
 
 pub fn snapdragon_performance() {
-    // devfreq & bus DCVS glob scanning runs on scoped threads so the device does
-    // not lag, and the scope joins them: the profiler exits as soon as the
-    // profile returns, so a detached thread would die before its writes land.
-    // The write order still matches the other profiles.
+    // Run devfreq and bus DCVS scans concurrently without detaching; the process
+    // exits on return, so scoped threads guarantee writes land before exit.
     std::thread::scope(|scope| {
         scope.spawn(|| apply_devfreq_governors(&PERFORMANCE_DEVFREQ_GOVS));
         scope.spawn(|| apply_bus_dcvs(BusBound::Max, BusBound::Max));

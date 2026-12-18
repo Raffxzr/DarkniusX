@@ -12,24 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! MediaTek-specific tweaks.
-//!
-//! All three profiles deliberately share the same step order:
-//!
-//! 1. `apply_ppm_policy_status`
-//! 2. FPSGO
-//! 3. GED KPI
-//! 4. DRAM boost
-//! 5. `cpufreq` cci/power mode
-//! 6. `apply_gpu_opp_limit`
-//! 7. EAS (`/sys/devices/system/cpu/eas/enable`) — MediaTek is the only SoC
-//!    where forcing this node is safe, so it is owned here instead of in
-//!    `profiles::common`. Every other chipset leaves EAS alone.
-//! 8. `apply_gpu_power_limited`
-//! 9. syslimiter + battery OC protect
-//! 10. EARA thermal
-//! 11. `apply_dvfsrc`
-//! 12. `apply_mali_power_policy`
+//! MediaTek tweaks: all three profiles write nodes in the same order so only values differ.
+//! MediaTek is the only SoC where forcing `eas/enable` is safe, so it lives here instead of `profiles::common`.
 
 use crate::utils::*;
 use std::fs;
@@ -59,7 +43,6 @@ const PPM_DEFAULT_POLICIES: [&str; 6] = [
     "USER_LIMIT",
 ];
 
-/// Knobs that ignore GPU power/thermal limits.
 const GPU_POWER_LIMITED_KNOBS: [&str; 5] = [
     "ignore_batt_oc",
     "ignore_batt_percent",
@@ -70,7 +53,6 @@ const GPU_POWER_LIMITED_KNOBS: [&str; 5] = [
 
 const DVFSRC_DEVFREQ: &str = "/sys/class/devfreq/mtk-dvfsrc-devfreq";
 
-/// DRAM (dvfsrc devfreq): `true` = pin to max (performance), `false` = full range (balanced/eco).
 fn apply_dram_freq(pin_max: bool) {
     if pin_max {
         devfreq_max_perf(DVFSRC_DEVFREQ);
@@ -134,8 +116,6 @@ fn apply_gpu_power_limited(value: &str) {
     }
 }
 
-/// dvfsrc (Vcore + DDR): `force_opp` for the hard-limit node, `req_opp` for the
-/// DDR request, `governor` for both dvfsrc devfreq nodes.
 fn apply_dvfsrc(force_opp: &str, req_opp: &str, governor: &str) {
     write_lock(force_opp, "/sys/kernel/helio-dvfsrc/dvfsrc_force_vcore_dvfs_opp");
     write_lock(governor, "/sys/class/devfreq/mtk-dvfsrc-devfreq/governor");
@@ -160,7 +140,6 @@ fn apply_dvfsrc(force_opp: &str, req_opp: &str, governor: &str) {
     }
 }
 
-/// Only the first GPU that is found gets touched.
 fn apply_mali_power_policy(policy: &str) {
     if let Ok(mut paths) = glob::glob("/sys/devices/platform/*.mali") {
         if let Some(Ok(path)) = paths.next() {
@@ -207,7 +186,6 @@ pub fn mediatek_balance() {
 pub fn mediatek_performance() {
     apply_ppm_policy_status("0");
 
-    // FPSGO is only turned off when the user disables it via `use_fpsgo`.
     if !cfg().use_fpsgo {
         write_lock("0", "/sys/kernel/fpsgo/common/force_onoff");
     }
@@ -255,9 +233,8 @@ pub fn mediatek_performance() {
     apply_dram_freq(true);
     apply_mali_power_policy("always_on");
 
-    // Re-apply and lock PPM hard_userlimit + cpufreq scaling_min/max after
-    // PPM_POLICY_THERMAL/FORCE_LIMIT/USER_LIMIT are disabled so all clusters
-    // stay pinned at cpuinfo_max_freq.
+    // Re-apply and lock PPM/cpufreq limits after disabling thermal/force policies
+    // so all clusters stay pinned at cpuinfo_max_freq.
     setgamefreqppm();
     setgov("performance");
 }

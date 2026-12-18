@@ -1,10 +1,5 @@
-//! Chipset-specific tweaks.
-//!
-//! The chipset is selected through `persist.sys.darkniusx.soctype`:
-//! `1` MediaTek, `2` Snapdragon, `3` Exynos, `4` UNISOC, `5` Tensor.
-//!
-//! Each chipset has three variants sharing the *same step order* — only the
-//! written values differ, not which node gets touched first.
+//! Chipset-specific tweaks dispatched by `cfg().soc_type`.
+//! Each chipset's three profile variants write nodes in the same order, changing only values.
 
 pub mod exynos;
 pub mod mediatek;
@@ -14,7 +9,6 @@ pub mod unisoc;
 
 use crate::utils::cfg;
 
-/// Profile variant applied to the chipset.
 #[derive(Clone, Copy, Debug)]
 pub enum ChipsetProfile {
     Balanced,
@@ -22,10 +16,8 @@ pub enum ChipsetProfile {
     Powersave,
 }
 
-/// `(balanced, performance, powersave)` tuple for a single SoC.
 type ChipsetFns = (fn(), fn(), fn());
 
-/// Dispatch chipset tweaks for the SoC that is currently running.
 pub fn apply_chipset(profile: ChipsetProfile) {
     let soc = cfg().soc_type.unwrap_or(0);
 
