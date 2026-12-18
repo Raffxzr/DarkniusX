@@ -32,9 +32,6 @@ fn line_starts_with(lines: &[String], prefix: &str) -> bool {
     lines.iter().any(|l| l.starts_with(prefix))
 }
 
-// ---------------------------------------------------------------------------
-// is_kanged
-// ---------------------------------------------------------------------------
 pub fn is_kanged() {
     let lines = read_module_prop_lines();
 
@@ -54,14 +51,7 @@ fn doorprize() -> ! {
     std::process::exit(1);
 }
 
-// ---------------------------------------------------------------------------
-// check_module_version
-// ---------------------------------------------------------------------------
-// module.prop's `version=` carries the full build version
-// ("1.0.0 (123-abc-Void)"), written by CI from `version` +
-// git count/hash/type into `src/version.rs` (like the old C
-// `#define MODULE_VERSION`), so an exact match is possible instead of
-// comparing the bare semver.
+/// CI writes the full `module.prop` version string into `src/version.rs` for exact matching.
 pub fn full_version() -> &'static str {
     crate::version::FULL_VERSION
 }
@@ -81,16 +71,10 @@ pub fn check_module_version() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// runthermalcore (also in util, but called from module context)
-// ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     crate::util::runthermalcore();
 }
 
-// ---------------------------------------------------------------------------
-// update_module_description
-// ---------------------------------------------------------------------------
 pub fn update_module_description(pid: i32) {
     crate::util::update_module_description(pid);
 }

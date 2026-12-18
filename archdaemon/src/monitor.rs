@@ -23,9 +23,6 @@ use crate::{log_error, log_info, log_warn};
 use std::fs;
 use std::io::BufRead;
 
-// ---------------------------------------------------------------------------
-// read_app_status
-// ---------------------------------------------------------------------------
 pub fn read_app_status(cache: &mut SystemStateCache) {
     read_app_status_at(APP_MONITOR_FILE, cache)
 }
@@ -64,7 +61,7 @@ pub fn read_app_status_at(path: &str, cache: &mut SystemStateCache) {
             if let Some(pid) = parts.next().and_then(|s| s.parse::<i32>().ok()) {
                 cache.focused_pid = pid;
             }
-            // The third field (uid) is intentionally ignored, matching C.
+            // Third field (uid) is ignored.
         } else if let Some(rest) = line.strip_prefix("screen_awake ") {
             cache.screen_awake = rest.trim().parse::<i32>().unwrap_or(0);
         } else if let Some(rest) = line.strip_prefix("battery_saver ") {
@@ -85,9 +82,6 @@ pub fn read_app_status_at(path: &str, cache: &mut SystemStateCache) {
     crate::log_debug!("monitor", "read_app_status: {} lines, focused_found={} focused={}", lines_read, found_focused, cache.focused_app_str());
 }
 
-// ---------------------------------------------------------------------------
-// get_visible_package
-// ---------------------------------------------------------------------------
 pub fn get_visible_package(cache: &SystemStateCache) -> Option<String> {
     use crate::profile::get_screenstate;
 
@@ -103,9 +97,6 @@ pub fn get_visible_package(cache: &SystemStateCache) -> Option<String> {
     Some(focused.to_string())
 }
 
-// ---------------------------------------------------------------------------
-// free_gamelist_cache
-// ---------------------------------------------------------------------------
 pub fn free_gamelist_cache() {
     let _mutex = crate::core::CACHE_MUTEX.get().unwrap().lock().unwrap();
     if let Some(cache) = crate::core::G_GAME_CACHE.get() {
@@ -114,18 +105,12 @@ pub fn free_gamelist_cache() {
     crate::core::set_game_cache_count(0);
 }
 
-// ---------------------------------------------------------------------------
-// reload_gamelist_cache
-// ---------------------------------------------------------------------------
 pub fn reload_gamelist_cache(ctx: &mut crate::core::DaemonContext) -> bool {
     reload_gamelist_cache_at(ctx, GAMELIST)
 }
 
 pub fn reload_gamelist_cache_at(ctx: &mut crate::core::DaemonContext, path: &str) -> bool {
-    // Read and parse into a fresh vec FIRST. Holding CACHE_MUTEX plus the
-    // write lock across read_to_string + serde_json::from_str used to block
-    // every get_gamestart() caller for the whole parse, and a failed rewrite
-    // also left the cache empty. Build the replacement lock-free, then swap.
+    // Parse outside the cache locks so readers aren't blocked and parse failures preserve the existing cache.
     let content = match fs::read_to_string(path) {
         Ok(c) => c,
         Err(e) => {
@@ -227,9 +212,6 @@ mod tests {
 
     const GAMELIST_JSON: &str = r#"{ "com.test.game": { "perf_lite_mode": "true", "dnd_on_gaming": "true", "app_priority": "true", "game_preload": "false", "refresh_rate": "120", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "false" }, "com.other.game": { "perf_lite_mode": "false", "dnd_on_gaming": "false", "app_priority": "false", "game_preload": "false", "refresh_rate": "default", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "true" } }"#;
 
-    // Full chain: app_status file -> SystemStateCache -> visible package ->
-    // gamelist match -> options copied. Repeated 3x like a real session of
-    // foreground switches (game -> manager -> game).
     #[test]
     fn detection_chain_game_and_nongame() {
         crate::core::init_globals();
@@ -246,7 +228,6 @@ mod tests {
             );
             assert_eq!(crate::core::game_cache_count(), 2, "round {round}");
 
-            // Game in foreground -> detected, options copied like C.
             read_app_status_at(status_path.to_str().unwrap(), &mut ctx.current_system_cache);
             assert_eq!(ctx.current_system_cache.focused_app_str(), "com.test.game");
             assert_eq!(ctx.current_system_cache.focused_pid, 4242);
@@ -260,7 +241,6 @@ mod tests {
             assert_eq!(opts.field_as_str(&opts.refresh_rate), "120");
             assert_eq!(opts.field_as_str(&opts.dnd_on_gaming), "true");
 
-            // Non-game in foreground -> not detected.
             let nongame_path = tmp_file("appstatus", APP_STATUS_NONGAME);
             read_app_status_at(nongame_path.to_str().unwrap(), &mut ctx.current_system_cache);
             let mut opts2 = GameConfig::default();
