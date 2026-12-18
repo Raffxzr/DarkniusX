@@ -12,35 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Standard execution taxonomy shared by every profile.
-//!
-//! `performance`, `balanced` and `eco` must follow the exact same step order,
-//! so the only difference between profiles is the *values*, not the *order*.
-//! Only `initialize` sits outside this taxonomy: it is a separate phase
-//! (runs once at boot).
-//!
-//! The required order:
-//!
-//! 1. Guard `persist.sys.darkniusx.disabletweak`
-//! 2. Resolve CPU governor, I/O scheduler and Mali GPU from each profile's props
-//! 3. [`apply_custom_governor_io`]
-//! 4. [`apply_cpu_freq`]
-//! 5. Log frequency mode
-//! 6. [`apply_common_tweaks`] — VM → workqueue → stune → uclamp → cpuset →
-//!    battery saver → split lock → sched features → block I/O, then [`apply_touchpanel`]
-//! 7. Clear background apps (optional, performance only)
-//! 8. Chipset-specific tweaks (EAS lives here, per SoC)
-//! 9. [`apply_drop_caches`] — always the last write of the profile
-//! 10. Log "… profile applied"
-//!
-//! `eas/enable` is *not* shared: only MediaTek exposes it in a way that is safe
-//! to force, so each chipset module owns that node.
+//! Shared profile execution helpers. `performance`, `balanced`, and `eco` follow the same write order so only values differ (`initialize` runs once at boot).
+//! `eas/enable` stays per-chipset (only MediaTek safely forces it), and `drop_caches` runs last so cache eviction does not stall earlier writes.
 
 use crate::utils::*;
 use std::fs;
 use std::path::Path;
 
-/// CPU frequency target for the profile.
 #[derive(Clone, Copy)]
 pub enum CpuFreqMode {
     /// Every cluster pinned to its maximum frequency (performance).
@@ -61,20 +39,17 @@ pub fn apply_cpu_freq(mode: CpuFreqMode) {
     }
 }
 
-/// Block I/O queue settings (only performance & balanced tune this).
 #[derive(Clone, Copy)]
 pub struct BlockIoTweaks {
     pub read_ahead_kb: &'static str,
     pub nr_requests: &'static str,
 }
 
-/// Shared tweak values across profiles. The fields are documented in the same
-/// order they are applied, so adding a profile = filling in this struct.
+/// Shared tweak values applied by [`apply_common_tweaks`] in field order.
 pub struct CommonTweaks {
     /// `/proc/sys/vm/vfs_cache_pressure`
     pub vfs_cache_pressure: &'static str,
-    /// `/proc/sys/vm/drop_caches` — only performance touches this node. Applied
-    /// through [`apply_drop_caches`] after the chipset step, never here.
+    /// `/proc/sys/vm/drop_caches`, applied via [`apply_drop_caches`] after the chipset step.
     pub drop_caches: Option<&'static str>,
     /// `/sys/module/workqueue/parameters/power_efficient`
     pub power_efficient: &'static str,
@@ -92,9 +67,8 @@ pub struct CommonTweaks {
     pub uclamp_fg_min: &'static str,
     /// `/dev/cpuctl/{background,system-background}/cpu.uclamp.max`
     pub uclamp_bg_max: &'static str,
-    /// Restrict `/dev/cpuset/{background,system-background}/cpus` to the
-    /// LITTLE cluster (`policy0/related_cpus`) when `true` (performance & eco),
-    /// or restore them to all present CPUs when `false` (balanced).
+    /// When `true`, restrict background cpusets to the LITTLE cluster (`policy0/related_cpus`);
+    /// when `false`, restore all present CPUs.
     pub restrict_bg_cpuset: bool,
     /// `/sys/module/battery_saver/parameters/enabled`, numeric form (`0`/`1`)
     pub battery_saver: &'static str,
@@ -104,21 +78,16 @@ pub struct CommonTweaks {
     pub split_lock_mitigate: &'static str,
     /// `/sys/kernel/debug/sched_features`, written in order.
     pub sched_features: &'static [&'static str],
-    /// Block I/O queue (read ahead + nr_requests), `None` when not tuned.
     pub block_io: Option<BlockIoTweaks>,
 }
 
-/// Apply the shared tweaks in taxonomy order (step 6).
 pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
-    // VM
     write_lock(tweaks.vfs_cache_pressure, "/proc/sys/vm/vfs_cache_pressure");
 
-    // Workqueue
     write_lock(tweaks.power_efficient, "/sys/module/workqueue/parameters/power_efficient");
 
-    // schedtune: top-app only. Boosting every group gives background work the
-    // same capacity as the game and costs thermal headroom for no latency gain,
-    // so only the foreground group is touched (same shape as Encore).
+    // Boost top-app only; boosting background groups wastes thermal headroom
+    // for no foreground latency gain.
     let top_app = "/dev/stune/top-app";
     if Path::new(top_app).is_dir() {
         write_lock(tweaks.stune_boost, &format!("{}/schedtune.boost", top_app));
@@ -126,9 +95,7 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         write_lock(tweaks.stune_prefer_idle, &format!("{}/schedtune.prefer_idle", top_app));
     }
 
-    // uclamp (modern GKI replacement for schedtune, adopted from Uperf unify_sched
-    // and adapted per-profile): top-app gets latency_sensitive and min boost in
-    // Performance, while background groups are capped in Eco/Performance.
+    // uclamp (GKI replacement for schedtune).
     let cpuctl_top = "/dev/cpuctl/top-app";
     if Path::new(cpuctl_top).is_dir() {
         write_lock(tweaks.uclamp_top_min, &format!("{}/cpu.uclamp.min", cpuctl_top));
@@ -153,10 +120,8 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         }
     }
 
-    // cpuset cluster masking (adopted from Uperf): isolate background and
-    // system-background tasks to the LITTLE cluster in Performance (so they do
-    // not steal big/prime core cycles mid-game) and Eco (so they do not wake
-    // high-power clusters), and restore full masks in Balanced.
+    // Isolate background tasks to the LITTLE cluster when restricted so they do
+    // not steal big/prime core cycles or wake high-power clusters.
     let (all_cpus, little_cpus) = resolve_cpuset_masks();
     let bg_cpus = if tweaks.restrict_bg_cpuset { &little_cpus } else { &all_cpus };
     for group in &["top-app", "foreground"] {
@@ -180,7 +145,7 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         }
     }
 
-    // Battery saver module (legacy nodes use Y/N, newer nodes use 1/0)
+    // Legacy battery_saver nodes expect Y/N; newer ones expect 1/0.
     let bs_path = "/sys/module/battery_saver/parameters/enabled";
     if Path::new(bs_path).exists() {
         let content = fs::read_to_string(bs_path).unwrap_or_default();
@@ -191,7 +156,6 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         }
     }
 
-    // Kernel scheduler flags
     write_lock(tweaks.split_lock_mitigate, "/proc/sys/kernel/split_lock_mitigate");
 
     let sched_feat = "/sys/kernel/debug/sched_features";
@@ -201,15 +165,12 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         }
     }
 
-    // Queue block I/O
     if let Some(block_io) = tweaks.block_io {
         let read_ahead_kb = block_io.read_ahead_kb;
         let nr_requests = block_io.nr_requests;
 
-        // Scoped on purpose: the profiler process exits as soon as the profile
-        // returns, so a detached thread is killed mid-scan and the writes are
-        // lost. Scoping still keeps the glob off the main path but guarantees
-        // the worker finishes before the process goes away.
+        // Scoped rather than detached: the process exits when the profile
+        // returns, so a detached worker would be killed before its writes land.
         std::thread::scope(|scope| {
             scope.spawn(move || {
                 if let Ok(paths) = glob::glob("/sys/block/*") {
@@ -229,10 +190,8 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
     }
 }
 
-/// Oppo/Oplus/Realme touch panel latency knobs (step 6.5).
-///
-/// `gaming = true` lowers the touch latency limits and enables the game switch;
-/// `false` restores the stock behaviour when the profile is left.
+/// Tune Oppo/Oplus/Realme touch panel latency knobs.
+/// `gaming = true` enables game mode and drops limits; `false` restores stock limits.
 pub fn apply_touchpanel(gaming: bool) {
     let path = "/proc/touchpanel";
     if !Path::new(path).exists() {
@@ -248,30 +207,22 @@ pub fn apply_touchpanel(gaming: bool) {
     write_lock(direction, &format!("{}/oppo_tp_direction", path));
 }
 
-/// Step 9: drop the page cache, once nothing else is left to write.
-///
-/// `drop_caches` stalls every I/O while the kernel walks the LRU, so running it
-/// in the middle of a profile makes the GPU/DRAM/thermal writes that follow land
-/// on a busy kernel. It is the last write on purpose.
+/// Drop the page cache as the final profile write.
+/// Running it earlier stalls subsequent GPU/DRAM/thermal writes while the kernel walks the LRU.
 pub fn apply_drop_caches(value: Option<&str>) {
     if let Some(value) = value {
         write_lock(value, "/proc/sys/vm/drop_caches");
     }
 }
 
-/// Step 7: force-stop background apps when the user enables `clearbg`.
 pub fn clear_background_apps_if_enabled() {
     if get_clearapps() {
         clear_background_apps();
     }
 }
 
-/// Resolve `(all_cpus, little_cpus)` in kernel cpulist format (e.g. `("0-7", "0-3")`).
-///
-/// Reads `/sys/devices/system/cpu/present` (falling back to `possible`, then `"0-7"`)
-/// for `all_cpus`, and `/sys/devices/system/cpu/cpufreq/policy0/related_cpus` for the
-/// LITTLE cluster (converting space-separated core IDs into `"first-last"` when
-/// contiguous or comma-separated `"0,1,2,3"` otherwise).
+/// Return `(all_cpus, little_cpus)` in kernel cpulist format (e.g. `("0-7", "0-3")`).
+/// Falls back to `"0-7"` and `"0-3"` when sysfs nodes are unreadable.
 fn resolve_cpuset_masks() -> (String, String) {
     let all_cpus = fs::read_to_string("/sys/devices/system/cpu/present")
         .or_else(|_| fs::read_to_string("/sys/devices/system/cpu/possible"))

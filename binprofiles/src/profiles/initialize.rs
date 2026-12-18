@@ -12,20 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `initialize` — boot phase, runs once. Deliberately outside the profile taxonomy.
+//! Boot-time initialization phase (runs once, outside the active profile order).
 
 use crate::utils::*;
 use std::fs;
 use std::process::Command;
 
 pub fn initialize() {
-    // Initial kernel panics & sync
     for param in &["panic", "panic_on_warn", "panic_on_oops", "softlockup_panic"] {
         write_lock("0", &format!("/proc/sys/kernel/{}", param));
     }
     let _ = Command::new("sync").status();
     
-    // Display / SurfaceFlinger config
+    // Apply SurfaceFlinger RGB color matrix (1015) and saturation (1022).
     let scheme = &cfg().scheme_config;
     if scheme != "1000 1000 1000 1000" && !scheme.is_empty() {
         let parts: Vec<&str> = scheme.split_whitespace().collect();
@@ -49,18 +48,15 @@ pub fn initialize() {
         }
     }
     
-    // Check if tweaks are disabled
     if is_tweak_disabled() {
         return;
     }
 
-    // Initialize CPU & I/O & Mali GPU
     init_cpu_governor();
     init_io_scheduler();
     init_maligpu_governor();
     init_renderer();
     
-    // Thermal governor
     if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*") {
         for path in paths.flatten() {
             if let Some(p_str) = path.to_str() {
@@ -69,7 +65,6 @@ pub fn initialize() {
         }
     }
     
-    // I/O Tweaks
     if let Ok(paths) = glob::glob("/sys/block/*") {
         for path in paths.flatten() {
             if let Some(p_str) = path.to_str() {
@@ -79,7 +74,6 @@ pub fn initialize() {
         }
     }
 
-    // Networking tweaks
     let tcp_avail = fs::read_to_string("/proc/sys/net/ipv4/tcp_available_congestion_control").unwrap_or_default();
     let algos = ["bbr3", "bbr2", "bbrplus", "bbr", "westwood", "cubic"];
     for algo in algos.iter() {
@@ -95,7 +89,6 @@ pub fn initialize() {
     write_lock("1", "/proc/sys/net/ipv4/tcp_sack");
     write_lock("0", "/proc/sys/net/ipv4/tcp_timestamps");
 
-    // General Kernel & Scheduler Tweaks
     write_lock("3", "/proc/sys/kernel/perf_cpu_time_max_percent");
     write_lock("0", "/proc/sys/kernel/sched_schedstats");
     write_lock("0", "/proc/sys/kernel/task_cpustats_enable");
@@ -106,19 +99,17 @@ pub fn initialize() {
     write_lock("1000000", "/proc/sys/kernel/sched_min_granularity_ns");
     write_lock("1500000", "/proc/sys/kernel/sched_wakeup_granularity_ns");
 
-    // VM Tweaks
     write_lock("0", "/proc/sys/vm/page-cluster");
     write_lock("15", "/proc/sys/vm/stat_interval");
     write_lock("0", "/proc/sys/vm/compaction_proactiveness");
 
-    // Vendor Bloats & Module Tweaks
     write_lock("0", "/sys/module/mmc_core/parameters/use_spi_crc");
     write_lock("0", "/sys/module/opchain/parameters/chain_on");
     write_lock("0", "/sys/module/cpufreq_bouncing/parameters/enable");
     write_lock("0", "/proc/task_info/task_sched_info/task_sched_info_enable");
     write_lock("0", "/proc/oplus_scheduler/sched_assist/sched_assist_enabled");
 
-    // Libraries Max Perf Reporting
+    // Report game engine libraries to the kernel scheduler for max-performance boost.
     let libs = "libunity.so, libil2cpp.so, libmain.so, libUE4.so, libgodot_android.so, libgdx.so, libgdx-box2d.so, libminecraftpe.so, libLive2DCubismCore.so, libyuzu-android.so, libryujinx.so, libcitra-android.so, libhdr_pro_engine.so, libandroidx.graphics.path.so, libeffect.so";
     write_lock(libs, "/proc/sys/kernel/sched_lib_name");
     write_lock("255", "/proc/sys/kernel/sched_lib_mask_force");
@@ -128,7 +119,6 @@ pub fn initialize() {
     // directly instead of relying on the compatibility symlink.
     let _ = Command::new("darkniusx-profilesettings").arg("prefs").status();
     
-    // Final Sync & Logs
     let _ = Command::new("sync").status();
     log_debug("profiles", "init phase complete");
     log_info("profiles", "initializing complete");

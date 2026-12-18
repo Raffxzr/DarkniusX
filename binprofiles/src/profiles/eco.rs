@@ -1,8 +1,4 @@
-//! Profile **eco** (power saving).
-//!
-//! Follows the taxonomy order defined in [`super::common`]:
-//! guard → resolve governor → apply governor → freq → log freq →
-//! common tweaks → touchpanel → chipset → log.
+//! Eco profile (power saving); follows the step order in [`super::common`].
 
 use super::common::{apply_common_tweaks, apply_cpu_freq, apply_touchpanel, CommonTweaks, CpuFreqMode};
 use crate::chipsets::{apply_chipset, ChipsetProfile};
@@ -28,12 +24,10 @@ const TWEAKS: CommonTweaks = CommonTweaks {
 };
 
 pub fn eco_mode() {
-    // 1. Guard
     if is_tweak_disabled() {
         return;
     }
 
-    // 2. Resolve governor CPU / I/O scheduler / Mali GPU
     let c = cfg();
     let cpu_gov = first_or(&[&c.custom_powersave_cpu_gov], "powersave");
     let io_scheduler = first_or(&[&c.custom_powersave_io], "none");
@@ -43,26 +37,17 @@ pub fn eco_mode() {
         &c.default_mali_gov,
     ]);
 
-    // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency (min freq raised to 40% of max inside setfreq)
     apply_cpu_freq(CpuFreqMode::Normal);
 
-    // 5. Log frequency mode
     log_info("cpu", "set freq mode=low");
 
-    // 6. Shared tweaks
     apply_common_tweaks(&TWEAKS);
 
-    // 6.5 Touch panel: restore stock latency limits
     apply_touchpanel(false);
 
-    // 7. Clear background apps: performance profile only
-
-    // 8. Chipset-specific tweaks
     apply_chipset(ChipsetProfile::Powersave);
 
-    // 9. Done
     log_info("profiles", "eco profile applied");
 }

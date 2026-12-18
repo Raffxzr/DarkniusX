@@ -1,8 +1,4 @@
-//! Profile **performance** (gaming).
-//!
-//! Follows the taxonomy order defined in [`super::common`]:
-//! guard → resolve governor → apply governor → freq → log freq →
-//! common tweaks → touchpanel → clear bg apps → chipset → drop caches → log.
+//! Performance profile (gaming); follows the step order in [`super::common`].
 
 use super::common::{
     apply_common_tweaks, apply_cpu_freq, apply_drop_caches, apply_touchpanel,
@@ -36,14 +32,12 @@ const TWEAKS: CommonTweaks = CommonTweaks {
 };
 
 pub fn performance_profile() {
-    // 1. Guard
     if is_tweak_disabled() {
         return;
     }
 
     let lite_mode = get_litemode();
 
-    // 2. Resolve governor CPU / I/O scheduler / Mali GPU
     let c = cfg();
     let cpu_gov = first_or(&[&c.custom_performance_cpu_gov], "powersave");
     let io_scheduler = first_or(
@@ -60,36 +54,28 @@ pub fn performance_profile() {
         &c.default_mali_gov,
     ]);
 
-    // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency
     apply_cpu_freq(CpuFreqMode::MaxAvailable);
 
-    // 5. Log frequency mode
     if !lite_mode {
         log_info("cpu", "set freq mode=max_available");
     } else {
         log_info("cpu", "set freq mode=normal");
     }
 
-    // 6. Shared tweaks
     apply_common_tweaks(&TWEAKS);
 
-    // 6.5 Touch panel latency
     apply_touchpanel(true);
 
-    // 7. Clear background apps
     clear_background_apps_if_enabled();
 
-    // 8. Chipset-specific tweaks (skipped in Lite Mode)
     if !lite_mode {
         apply_chipset(ChipsetProfile::Performance);
     }
 
-    // 9. Drop caches last, once every other node has been written
+    // Drop caches last so page-cache eviction does not stall earlier writes.
     apply_drop_caches(TWEAKS.drop_caches);
 
-    // 10. Done
     log_info("profiles", "performance profile applied");
 }

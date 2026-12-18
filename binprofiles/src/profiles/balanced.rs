@@ -1,8 +1,4 @@
-//! Profile **balanced** (daily use).
-//!
-//! Follows the taxonomy order defined in [`super::common`]:
-//! guard → resolve governor → apply governor → freq → log freq →
-//! common tweaks → touchpanel → chipset → log.
+//! Balanced profile (daily use); follows the step order in [`super::common`].
 
 use super::common::{
     apply_common_tweaks, apply_cpu_freq, apply_touchpanel, BlockIoTweaks, CommonTweaks,
@@ -36,12 +32,10 @@ const TWEAKS: CommonTweaks = CommonTweaks {
 };
 
 pub fn balanced_profile() {
-    // 1. Guard
     if is_tweak_disabled() {
         return;
     }
 
-    // 2. Resolve governor CPU / I/O scheduler / Mali GPU
     let c = cfg();
     let cpu_gov = first_or(
         &[&c.custom_default_cpu_gov, &c.default_cpu_gov],
@@ -56,30 +50,21 @@ pub fn balanced_profile() {
         &c.default_mali_gov,
     ]);
 
-    // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency
     apply_cpu_freq(CpuFreqMode::Normal);
 
-    // 5. Log frequency mode
     if c.freq_offset == "Disabled" || c.freq_offset.is_empty() {
         log_info("cpu", "set freq mode=normal");
     } else {
         log_info("cpu", "set freq mode=normal_selected");
     }
 
-    // 6. Shared tweaks
     apply_common_tweaks(&TWEAKS);
 
-    // 6.5 Touch panel: restore stock latency limits
     apply_touchpanel(false);
 
-    // 7. Clear background apps: performance profile only
-
-    // 8. Chipset-specific tweaks
     apply_chipset(ChipsetProfile::Balanced);
 
-    // 9. Done
     log_info("profiles", "balanced profile applied");
 }

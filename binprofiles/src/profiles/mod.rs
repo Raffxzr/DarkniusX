@@ -1,14 +1,4 @@
-//! Profiler: one init phase plus three active profiles.
-//!
-//! | Function | Binary argument | File |
-//! |---|---|---|
-//! | [`initialize`] | `0` / `initialize` | [`initialize`] |
-//! | [`performance_profile`] | `1` / `performance_profile` | [`performance`] |
-//! | [`balanced_profile`] | `2` / `balanced_profile` | [`balanced`] |
-//! | [`eco_mode`] | `3` / `eco_mode` | [`eco`] |
-//!
-//! **Taxonomy**: all three active profiles use the exact same step order
-//! (see the [`common`] module docs); only `initialize` is a different phase.
+//! Boot initialization and active profiles (`performance`, `balanced`, `eco`), sharing the step order in [`common`].
 
 mod balanced;
 mod common;
