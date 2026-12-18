@@ -262,7 +262,6 @@ fun LiveMonitorSubscreen(
             .padding(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Live Monitor Preview & Main Toggle
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -310,7 +309,6 @@ fun LiveMonitorSubscreen(
             }
         }
 
-        // 2. Layout Style Selection
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -354,7 +352,6 @@ fun LiveMonitorSubscreen(
             }
         }
 
-        // 3. Telemetry Metrics to Display
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -423,7 +420,6 @@ fun LiveMonitorSubscreen(
             }
         }
 
-        // 4. Opacity Slider
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -453,7 +449,6 @@ fun LiveMonitorSubscreen(
             )
         }
 
-        // 5. Size Scale Slider
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -483,7 +478,6 @@ fun LiveMonitorSubscreen(
             )
         }
 
-        // 6. Temperature Sensor Selection
         val tempSources = listOf(
             "soc" to "SOC / System",
             "battery" to "Battery",

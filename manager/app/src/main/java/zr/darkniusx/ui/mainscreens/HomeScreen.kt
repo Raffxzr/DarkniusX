@@ -116,8 +116,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
     }
 
-    // Gamepad: Home has no search, so Square does nothing. Triangle toggles the
-    // power action (the reboot sheet) that sits beside search.
+    // Triangle toggles the reboot sheet; Square is unused because Home has no search.
     val isCurrentPage = LocalIsCurrentPagerPage.current
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current
@@ -143,8 +142,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         }
     )
 
-    // Turning auto mode back on takes manual switching away, so a dialog left
-    // open across that change would keep offering a choice that no longer applies.
+    // Close the manual profile dialog if auto mode turns back on.
     LaunchedEffect(uiState.autoMode) {
         if (uiState.autoMode != "0") showProfileDialog = false
     }
@@ -162,8 +160,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         Scaffold(
             modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         topBar = {
-            // Landscape drops the bar: the dock names the page and carries the reboot
-            // action at its bottom, and the height goes to the page.
+            // Hide the top bar in landscape; the dock carries the page title and reboot action.
             if (!isLandscapeNav()) {
                 HomeTopAppBar(
                     scrollBehavior = scrollBehavior,
@@ -205,8 +202,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                // The handshake gates the status text: the module cannot be judged until the
-                // shell is up, so anything earlier reports root progress rather than a verdict.
+                // Report root handshake progress until the shell is up and module status can be checked.
                 val bannerStatus = when (uiState.startupStage) {
                     StartupStage.WaitingForRoot -> stringResource(R.string.status_waiting_for_root)
                     StartupStage.RootGranted -> stringResource(R.string.root_granted)
@@ -221,13 +217,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                     StartupStage.RootUnavailable -> BannerTone.Bad
                     else -> BannerTone.Neutral
                 }
-                // The pid belongs to the daemon, so it is only meaningful once the module
-                // check has run and the service poll returned its first id.
+                // Only expose the daemon PID after startup reaches Ready and service polling runs.
                 val bannerPid = if (uiState.startupStage == StartupStage.Ready) uiState.servicePid else ""
 
-                // The running-game card (with its elapsed time) is driven by
-                // gameinfo only: show it whenever gameinfo reports a running
-                // game, regardless of the current profile or auto/manual mode.
+                // Driven strictly by gameinfo, regardless of the active profile or auto/manual mode.
                 val showGameCard = !uiState.runningGamePkg.isNullOrEmpty()
 
                 var retainedPkg by remember { mutableStateOf("") }

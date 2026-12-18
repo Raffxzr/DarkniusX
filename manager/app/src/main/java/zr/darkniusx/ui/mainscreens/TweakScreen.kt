@@ -106,11 +106,7 @@ import zr.darkniusx.ui.viewmodel.TweakViewModel
 import zr.darkniusx.ui.component.ZenithSlider
 
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline and the rows carry no keys of their
- * own. Sections are in here too -- a heading is a legitimate landing spot.
- */
+// Maps searchable row and section IDs to positional LazyColumn item indices (inline items have no keys).
 private val TWEAK_ROW_ITEMS: Map<String, Int> = mapOf(
     "tweaks.app_priority" to 7,
     "tweaks.bypass_charge" to 10,
@@ -153,9 +149,6 @@ fun TweakScreen(
     var sidepanelOn by remember { mutableStateOf(settingsPrefs.getBoolean("gamespace_sidepanel_enabled", false)) }
     val scaffoldColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
 
-    // Search results land here: entry id -> the LazyColumn item holding that row.
-    // Item indices, not titles, because the list is built inline and the rows
-    // are only addressable by position.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("tweaks.") },
         indexOf = { id -> TWEAK_ROW_ITEMS[id] }
@@ -218,8 +211,7 @@ fun TweakScreen(
     ConfirmDialogHost(handle = confirmDialog)
     ConfirmDialogHost(handle = rebootDialog)
 
-    // Gamepad shortcuts: Square opens Tweaks search, Triangle toggles the cloud
-    // (backup/restore) sheet beside it.
+    // Square opens Tweaks search; Triangle toggles the backup/restore sheet.
     val isCurrentPage = LocalIsCurrentPagerPage.current
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current
@@ -283,9 +275,7 @@ fun TweakScreen(
         }
     }
 
-    // .exec() is a blocking su round-trip. Left on the main thread it stalls the
-    // first frame of the Tweaks tab, which is exactly when this screen is
-    // entered, so move it off and let the row render immediately.
+    // Run off the main thread so the blocking su check does not stall the first frame.
     var isFullModeEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         isFullModeEnabled = withContext(Dispatchers.IO) {
@@ -293,21 +283,14 @@ fun TweakScreen(
         }
     }
 
-    // Read once for the whole screen. The restore dialog compared the backup's
-    // SoC against this property in three separate places, two of them inside
-    // content lambdas, so every recomposition of that dialog paid a fresh
-    // property read. The value is fixed for as long as the screen is composed.
-    // produceState rather than a plain read because the read needs a dispatcher
-    // hop, and a bare `remember` block is not a suspend context.
+    // Cache the static SoC type once off the main thread so restore dialog recompositions do not re-read config.
     val currentSocType by produceState("") {
         value = withContext(Dispatchers.IO) {
             ConfigUtils.load().socType?.toString().orEmpty()
         }
     }
 
-    // The renderer prop and the display mode can be changed from outside the app (the
-    // module's CLI, another app, a shell). Poll the small read so the tiles follow those
-    // changes while the screen is composed, instead of waiting for the app to be reopened.
+    // Poll display state so tiles follow external CLI or shell changes while composed.
     LaunchedEffect(Unit) {
         viewModel.loadAllConfiguration(context)
         while (true) {

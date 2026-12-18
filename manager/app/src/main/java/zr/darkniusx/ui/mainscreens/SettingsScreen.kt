@@ -85,11 +85,7 @@ fun isLauncherIconEnabled(context: Context): Boolean {
     return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 }
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the list is built inline and the rows carry no keys of their
- * own. Sections are in here too -- a heading is a legitimate landing spot.
- */
+// Maps searchable row and section IDs to positional LazyColumn item indices (inline items have no keys).
 private val SETTINGS_ROW_ITEMS: Map<String, Int> = mapOf(
     "settings.about" to 6,
     "settings.disable_auto_mode" to 2,
@@ -117,8 +113,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
 
-    // Search results land here: entry id -> the LazyColumn item
-    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("settings.") },
         indexOf = { id -> SETTINGS_ROW_ITEMS[id] }
@@ -163,8 +157,7 @@ fun SettingsScreen(
         onDismiss = {}
     )
 
-    // Gamepad shortcuts: Square opens Settings search, Triangle toggles the
-    // changelog sheet.
+    // Square opens Settings search; Triangle toggles the changelog sheet.
     val isCurrentPage = LocalIsCurrentPagerPage.current
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current

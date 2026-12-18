@@ -86,10 +86,7 @@ import zr.darkniusx.ui.gamespace.setGameSpaceLauncherEnabled
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.util.ConfigUtils
 
-/**
- * Background dinamis yang posisinya pindah dengan mulus antar halaman.
- * Berada di layer terbawah agar tidak terpotong saat transisi AnimatedContent.
- */
+// Berada di layer terbawah agar tidak terpotong saat transisi AnimatedContent.
 @Composable
 private fun ExpressiveSystemBackground(
     currentPage: Int,
@@ -148,9 +145,6 @@ private fun ExpressiveSystemBackground(
     }
 }
 
-/**
- * Draw-on status glyph untuk root check dan status selesai.
- */
 @Composable
 private fun StatusGlyph(
     success: Boolean,
@@ -435,10 +429,8 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
             }
         }
     ) { innerPadding ->
-        // Lapis utama: Background di bawah, Konten di atas
         Box(modifier = Modifier.fillMaxSize()) {
             
-            // Background Dinamis Persisten
             ExpressiveSystemBackground(
                 currentPage = currentPage,
                 modifier = Modifier.fillMaxSize()
@@ -466,7 +458,6 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                 label = "GetStartedSlideAnimation"
             ) { page ->
                 
-                // Animasi masuk yang mulus untuk elemen dalam halaman
                 val enterTransition = remember { Animatable(0f) }
                 LaunchedEffect(Unit) {
                     enterTransition.animateTo(

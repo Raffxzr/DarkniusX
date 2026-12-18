@@ -127,8 +127,7 @@ fun ApplistScreen(navController: NavController) {
         }
     }
 
-    // Gamepad shortcuts: Square toggles the inline search, Triangle toggles the
-    // filter sheet. The page only registers while it is the visible pager page.
+    // Square toggles inline search; Triangle toggles the filter sheet.
     val isCurrentPage = LocalIsCurrentPagerPage.current
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current
@@ -179,8 +178,7 @@ fun ApplistScreen(navController: NavController) {
     
     Scaffold(
         topBar = {
-            // Landscape drops the bar unless the app search field is up, which only the
-            // bar can host; the dock carries the rest of the page's actions.
+            // Hide the top bar in landscape unless search is open; the dock carries the other actions.
             if (!isLandscapeNav() || isSearchMode) {
                 ApplistTopAppBar(
                     scrollBehavior,
