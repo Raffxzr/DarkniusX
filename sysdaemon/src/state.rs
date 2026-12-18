@@ -11,12 +11,8 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- app monitor state + publishing (app_status / background_apps) ----------------
-//
-// The daemon has no profile logic any more, it only observes:
-//   * app_status      -> focused app + screen/saver/zen/battery state
-//   * background_apps -> recently used user apps and their live pids
+
+// Monitor state and atomic publishing for app_status and background_apps.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -28,22 +24,15 @@ use crate::log::{debug, error, info};
 use crate::pkg::label_of;
 use crate::{BACKGROUND_FILE, STATUS_FILE};
 
-/// How many packages are kept in the "recently used" list.
 pub(crate) const MAX_RECENT: usize = 30;
 
-/// How long an app may be without its main process before it is treated as
-/// closed. The grace lets a restart (crash recovery, renderer restart) spawn a
-/// new main process and cancel the close instead of dropping the app.
+/// Grace period after main-process death so crash/renderer restarts do not drop the app.
 pub(crate) const MAIN_DEATH_GRACE: Duration = Duration::from_secs(2);
 
-/// A pid not confirmed alive for this long is dropped from the process table.
-/// `onProcessDied` normally removes entries, but a missed callback (system_server
-/// churn, daemon restart) used to leave them in memory forever.
+/// Evicts pids not seen alive within this window if `onProcessDied` was missed.
 const PROC_TTL: Duration = Duration::from_secs(15 * 60);
-/// Upper bound for the "ever seen" package table used by the task parser.
 const MAX_KNOWN_APPS: usize = 512;
 
-/// Screen on/off, battery saver, zen mode, battery level and charging state.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct SysStat {
     pub(crate) screen_awake: bool,
@@ -53,7 +42,7 @@ pub(crate) struct SysStat {
     /// 0..=100, -1 = unknown
     pub(crate) battery_level: i32,
     pub(crate) is_charging: bool,
-    /// current display refresh rate, -1 = unknown
+    /// Hz, -1 = unknown.
     pub(crate) refresh_rate: i32,
 }
 
@@ -71,29 +60,22 @@ impl Default for SysStat {
 }
 
 pub(crate) struct St {
-    /// package, pid, uid of the app in the foreground
+    /// (package, pid, uid) of the foreground app.
     focused: Option<(String, i32, i32)>,
-    /// packages in the order they were used (most recent first)
+    /// Packages in most-recently-used order.
     recent: Vec<String>,
-    /// pid -> (package, uid) of every known app process
+    /// Map from pid to (package, uid) for live app processes.
     procs: BTreeMap<i32, (String, i32)>,
-    /// pids of the packages' main processes (no ":suffix" in the process name).
-    /// The map above holds every process, main and auxiliary; only a main
-    /// process death means the app has no UI left.
+    /// Subset of `procs` owning UI (no ":suffix"); only their death triggers app close.
     main_pids: BTreeSet<i32>,
-    /// package -> instant its main process died. The app is removed from the
-    /// recent list once the grace expires, unless a new main process starts.
+    /// Maps package to main-process death time until `MAIN_DEATH_GRACE` expires or restarts.
     pending_close: BTreeMap<String, Instant>,
-    /// package -> last seen (pid, uid). Only used during the main-process
-    /// death grace: an auxiliary process alone must never keep a game in
-    /// background_apps (archdaemon uses that pid to latch performance).
+    /// Last seen `(pid, uid)` per package; used for task matching and `MAIN_DEATH_GRACE` fallback.
     apps: BTreeMap<String, (i32, i32)>,
-    /// Last time each pid / package was actually confirmed alive. Used only
-    /// for bounded pruning; neither map is part of the published output.
+    /// Freshness timestamps for TTL/LRU pruning only.
     proc_seen: BTreeMap<i32, Instant>,
     app_seen: BTreeMap<String, Instant>,
-    /// true once the task manager returned its task list; from then on the
-    /// task list, not process death, decides what leaves background_apps.
+    /// Set once the task manager returns recents; disables process-death pruning in `cleanup_stale`.
     recents_seen: bool,
     sys: SysStat,
     last_status: String,
@@ -119,15 +101,12 @@ static ST: LazyLock<Mutex<St>> = LazyLock::new(|| {
 
 pub(crate) fn st() -> MutexGuard<'static, St> { ST.lock().unwrap_or_else(|e| e.into_inner()) }
 
-/// Record a live process together with its freshness timestamp.
 fn note_proc(s: &mut St, pid: i32, pkg: &str, uid: i32) {
     s.procs.insert(pid, (pkg.to_string(), uid));
     s.proc_seen.insert(pid, Instant::now());
 }
 
-/// Record a seen package, evicting the least recently seen entry at the cap.
-/// `apps` is only a name cache for the task parcel parser, so dropping the
-/// oldest entry is harmless while keeping the table bounded.
+/// Records a seen package, evicting the oldest entry at `MAX_KNOWN_APPS`.
 fn note_app(s: &mut St, pkg: &str, pid: i32, uid: i32) {
     if !s.apps.contains_key(pkg) && s.apps.len() >= MAX_KNOWN_APPS {
         if let Some(oldest) = s.app_seen.iter().min_by_key(|(_, t)| **t).map(|(k, _)| k.clone()) {
@@ -139,7 +118,6 @@ fn note_app(s: &mut St, pkg: &str, pid: i32, uid: i32) {
     s.app_seen.insert(pkg.to_string(), Instant::now());
 }
 
-/// The packages of the known app processes (currently alive).
 pub(crate) fn known_packages() -> Vec<String> {
     let s = st();
     let mut v: Vec<String> = s.procs.values().map(|(p, _)| p.clone()).collect();
@@ -148,24 +126,18 @@ pub(crate) fn known_packages() -> Vec<String> {
     v
 }
 
-/// Every package the daemon has seen as a user app, alive or not. Used to
-/// recognise the package names inside a task parcel.
+/// All ever-seen user packages (alive or dead), used to match task parcel strings.
 pub(crate) fn known_apps() -> Vec<String> {
     st().apps.keys().cloned().collect()
 }
 
-/// Drop recent entries whose processes are all gone.
-///
-/// This is only the fallback for ROMs without a usable task list. When the
-/// task manager works, a cached process may be killed while its task stays in
-/// the recents; removing it here would drop background_apps before the user
-/// actually clears the task.
+/// Prunes stale pids past `PROC_TTL`, and drops dead `recent` entries only when `recents_seen` is false.
+/// Once task recents work, cached processes may die while their task remains in recents.
 pub(crate) fn cleanup_stale() {
     let mut s = st();
     let mut changed = false;
 
-    // Prune pids whose death callback was missed. The focused process is kept
-    // even if AMS has gone quiet, so the foreground app is never dropped.
+    // Keep the focused pid even if AMS went quiet so the foreground app is never pruned.
     let now = Instant::now();
     let focused_pid = s.focused.as_ref().map(|(_, pid, _)| *pid);
     let stale: Vec<i32> = s.proc_seen.iter()
@@ -200,16 +172,8 @@ pub(crate) fn cleanup_stale() {
     }
 }
 
-/// Replace the recent list with the task manager list. A package is removed
-/// only when its task is gone from the recents, not when its process dies.
-///
-/// The task-manager reply is only trusted as a full recents snapshot when it
-/// actually contains more than the focused app. On Android 16 (and several
-/// ROMs) getRecentTasks / getTasks return only the focused task, so blindly
-/// replacing `recent` with that reply would drop every background app the
-/// moment the user switches focus — instead of waiting until the user clears
-/// the task from the recents. An empty or focused-only reply is therefore
-/// treated as "no useful recents data" and `recent` is left untouched.
+/// Applies a task-manager recents snapshot, ignoring empty or single-task replies.
+/// Android 16 and some ROMs return only the focused task, which would wipe background apps on switch.
 fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
     let focused = s.focused.as_ref().map(|(p, _, _)| p.clone());
     let live: std::collections::HashSet<String> = s.procs.values().map(|(p, _)| p.clone()).collect();
@@ -222,9 +186,6 @@ fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
     s.recents_seen = true;
     let prev_recent = s.recent.clone();
     let mut next = s.recent.clone();
-    // Only replace `recent` when we have a real multi-task snapshot. A focused-
-    // only (or empty) reply is not a full recents list; wiping on it would
-    // remove background apps on every focus change.
     if list.len() > 1 {
         next.clear();
         for p in list {
@@ -235,10 +196,8 @@ fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
                 next.push(p);
             }
         }
-        // Floating/freeform windows can cause Android's recents snapshot to
-        // return only 2 tasks and omit a game running underneath. Keep any
-        // previously recent app whose *main* process is still alive (dead or
-        // swiped apps have already lost their main pid via onProcessDied).
+        // Floating/freeform windows can truncate recents and omit a game underneath.
+        // Retain previously recent apps whose main pid is still alive.
         for p in &prev_recent {
             if next.len() >= MAX_RECENT {
                 break;
@@ -259,8 +218,7 @@ fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
             focus_cleared = true;
         }
     }
-    // The task manager refreshes this list every 2 s. Publishing an unchanged
-    // list still deep-clones the whole process table; skip it entirely.
+    // Skip publishing when unchanged to avoid cloning the process table every 2 s.
     let changed = next != s.recent || focus_cleared;
     s.recent = next;
     if focus_cleared {
@@ -278,21 +236,18 @@ pub(crate) fn set_recent(list: Vec<String>) {
     }
 }
 
-/// True for the uid range of the user apps (10000..19999).
+/// Matches user app UIDs (10000..19999) across Android user profiles.
 pub(crate) fn is_app(uid: i32) -> bool { (10000..20000).contains(&(uid % 100000)) }
 
-/// Package of a known process (from the process table).
 pub(crate) fn pkg_of_pid(pid: i32) -> Option<String> {
     st().procs.get(&pid).map(|(p, _)| p.clone())
 }
 
-/// Package of the app that is currently in the foreground.
 pub(crate) fn focused_pkg() -> Option<String> {
     st().focused.as_ref().map(|(p, _, _)| p.clone())
 }
 
-/// A live pid/uid of an app, from the process table. Prefers the active main
-/// (UI) process over auxiliary processes (`:service`, wrapper).
+/// Returns `(pid, uid)` for `pkg`, preferring its main UI process over auxiliary ones.
 pub(crate) fn proc_of_pkg(pkg: &str) -> Option<(i32, i32)> {
     let s = st();
     s.procs
@@ -302,16 +257,13 @@ pub(crate) fn proc_of_pkg(pkg: &str) -> Option<(i32, i32)> {
         .map(|(pid, (_, uid))| (*pid, *uid))
 }
 
-/// Screen on/off, as reported by IPowerManager.
 pub(crate) fn screen_awake() -> bool {
     st().sys.screen_awake
 }
 
-// ---------------- writing ----------------
+// File publishing
 
-/// Write a file atomically (tmp file + rename), so a reader never sees a half
-/// written file. The tmp name is unique per call: with a fixed name two
-/// threads could eat each other's tmp file during the rename.
+/// Atomically writes `path` via a unique per-call temp file so concurrent writers never collide.
 pub(crate) fn write_atomic(path: &str, data: &str) -> bool {
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let tmp = format!("{path}.{}.tmp", SEQ.fetch_add(1, Ordering::Relaxed));
@@ -326,9 +278,7 @@ pub(crate) fn write_atomic(path: &str, data: &str) -> bool {
     true
 }
 
-/// Best-effort atomic mirror into `/data/data/zr.darkniusx/API/<filename>` so the
-/// manager app and GameSpace overlay can read status/FPS directly via `java.io.File`
-/// without spawning root `SuFileInputStream` shells.
+/// Mirrors a file into the manager app's data dir so it can read without root shells.
 pub(crate) fn mirror_to_app_api(filename: &str, data: &str) {
     const APP_DATA_DIR: &str = "/data/data/zr.darkniusx";
     const APP_API_DIR: &str = "/data/data/zr.darkniusx/API";
@@ -351,22 +301,14 @@ pub(crate) fn mirror_to_app_api(filename: &str, data: &str) {
     }
 }
 
-/// A consistent snapshot of the state: the focused app, the recent list, the
-/// process table and the system state all belong to the same moment.
-///
-/// The label of the focused app is read from system_server, that takes ~50 ms.
-/// In that time the user can switch to another app, so the files are never
-/// built from two different moments (that would publish the name of one app
-/// together with the pid of another one).
+/// Point-in-time state snapshot taken before blocking on label resolution.
+/// Prevents mixing one app's label with another app's pid if focus changes mid-lookup.
 #[derive(Clone)]
 struct Snapshot {
     focused: Option<(String, i32, i32)>,
     recent: Vec<String>,
     procs: BTreeMap<i32, (String, i32)>,
-    /// Needed to tell the process that owns the UI from a ":suffix" helper.
     main_pids: BTreeSet<i32>,
-    /// A main process may have just died while a renderer restart spawns a
-    /// new one. Keep publishing the last pid during that short grace only.
     pending_close: BTreeMap<String, Instant>,
     apps: BTreeMap<String, (i32, i32)>,
     sys: SysStat,
@@ -386,8 +328,7 @@ impl Snapshot {
         }
     }
 
-    /// False when the focused app changed in the meantime: the label then
-    /// belongs to another app and must not be published with this pid.
+    /// False if focus changed during label lookup.
     fn valid_for(&self, s: &St) -> bool {
         s.focused == self.focused
     }
@@ -416,9 +357,7 @@ impl Snapshot {
     }
 
     fn background(&self) -> String {
-        // Only the apps the user has opened recently, with the pids that are
-        // still alive. Every running app is NOT listed here.
-        // The focused app is always the first entry of the list.
+        // Lists focused app first, then recently opened live apps (not all running processes).
         let mut order: Vec<&String> = Vec::new();
         if let Some((pkg, _, _)) = &self.focused {
             order.push(pkg);
@@ -442,11 +381,8 @@ impl Snapshot {
                     continue;
                 }
             }
-            // A non-focused app is published only while its *main* process is
-            // alive. Games keep helper processes (":UnityKillsMe", ":service")
-            // after the activity is gone; publishing one of those pids would
-            // make archdaemon believe the game is still running and latch the
-            // performance profile forever.
+            // Require a live main pid for background apps: lingering helper processes
+            // (e.g. ":UnityKillsMe") must not keep archdaemon latched on a game profile.
             let find_proc = |main_only: bool| {
                 self.procs.iter().find(|(pid, (name, _))| {
                     name == pkg && (!main_only || self.main_pids.contains(*pid))
@@ -456,9 +392,7 @@ impl Snapshot {
             let entry = if let Some((pid, (_name, uid))) = find_proc(true) {
                 Some((*pid, *uid))
             } else if self.pending_close.contains_key(pkg) {
-                // The main process just died. Keep the last pid for the
-                // renderer-restart grace so a quick restart is not mistaken
-                // for the user leaving the game.
+                // Keep last pid during MAIN_DEATH_GRACE so renderer restarts are not treated as exit.
                 find_proc(false)
                     .map(|(pid, (_name, uid))| (*pid, *uid))
                     .or_else(|| self.apps.get(pkg).copied())
@@ -479,21 +413,17 @@ impl Snapshot {
     }
 }
 
-/// Publish both files. The content is only written when it actually changed, so
-/// an idle daemon does not touch the disk.
+/// Publishes status and background files only when their rendered contents changed.
 pub(crate) fn publish(why: &str) {
     let snap = Snapshot::take();
-    // The label lookup is a synchronous call to system_server, it must not be
-    // done while the state lock is held.
+    // Resolve app label outside ST lock because it may make a synchronous binder call.
     let name = match &snap.focused {
         Some((p, _, _)) => label_of(p),
         None => "Unknown".to_string(),
     };
 
     let mut s = st();
-    // The focused app changed while the label was read: publishing now would
-    // mix the name of the old app with the pid of the new one. The event of
-    // the new app triggers a new publish.
+    // Discard stale snapshot; the focus change triggers its own publish.
     if !snap.valid_for(&s) {
         debug!("publish skipped ({why}), the focused app changed while the label was read");
         return;
@@ -520,7 +450,7 @@ pub(crate) fn publish(why: &str) {
     }
 }
 
-// ---------------- state updates ----------------
+// State updates
 
 fn push_recent(s: &mut St, pkg: &str) {
     s.recent.retain(|p| p != pkg);
@@ -528,9 +458,7 @@ fn push_recent(s: &mut St, pkg: &str) {
     s.recent.truncate(MAX_RECENT);
 }
 
-/// A new app came to the foreground.
 pub(crate) fn set_focused(pkg: &str, pid: i32, uid: i32, why: &str) {
-    // A process name with a suffix would be a package that does not exist.
     let pkg = crate::procs::base_pkg(pkg).unwrap_or_else(|| pkg.to_string());
     {
         let mut s = st();
@@ -550,19 +478,13 @@ pub(crate) fn set_focused(pkg: &str, pid: i32, uid: i32, why: &str) {
                 s.focused = Some((pkg.to_string(), pid, uid));
             }
         }
-        // Only an app the user really opened goes into the "recent" list, a
-        // process that starts in the background does not.
+        // Only foregrounded apps enter recent; background starts do not.
         push_recent(&mut s, &pkg);
-        // The focused app must always be known in the process table, even when
-        // its onProcessStarted event was missed.
+        // Ensure focused pid is tracked even if onProcessStarted was missed.
         note_proc(&mut s, pid, &pkg, uid);
-        // A package only has one active UI/main process at a time. Multi-process
-        // games (e.g. Mobile Legends' wrapper `com.mobile.legends` + game process
-        // `com.mobile.legends:UnityKillsMe`) both host activities during launch;
-        // keeping both in `main_pids` prevents `pending_close` from firing when
-        // the game process exits while the wrapper process lingers.
+        // One active UI pid per package: demote any wrapper pid so game-process exit still triggers
+        // pending_close even if a launcher wrapper lingers.
         demote_other_main_pids(&mut s, &pkg, pid);
-        // A process that hosts an activity is the app's main process.
         s.main_pids.insert(pid);
         s.pending_close.remove(&pkg);
         note_app(&mut s, &pkg, pid, uid);
@@ -578,7 +500,6 @@ fn demote_other_main_pids(s: &mut St, pkg: &str, keep_pid: i32) {
     });
 }
 
-/// A process was started.
 pub(crate) fn add_proc(pid: i32, pkg: &str, uid: i32, main: bool) {
     let Some(pkg) = crate::procs::base_pkg(pkg) else { return };
     {
@@ -588,8 +509,7 @@ pub(crate) fn add_proc(pid: i32, pkg: &str, uid: i32, main: bool) {
         s.proc_seen.entry(pid).or_insert_with(Instant::now);
         note_app(&mut s, &pkg, pid, uid);
         if main {
-            // A package only has one main process at a time; drop any stale or
-            // misclassified main_pids entry for the same package.
+            // Keep at most one main pid per package.
             let St { procs, main_pids, .. } = &mut *s;
             main_pids.retain(|&other_pid| {
                 other_pid == pid
@@ -605,12 +525,8 @@ pub(crate) fn add_proc(pid: i32, pkg: &str, uid: i32, main: bool) {
     publish("process started");
 }
 
-/// A process died. When it was the focused one, the focus moves to another
-/// live process of the same app, or it is cleared when the app is gone.
-///
-/// A dead main process schedules the app close after `MAIN_DEATH_GRACE`. An
-/// auxiliary process (`:push`, `:service`) dying never closes the app: the user
-/// can still be inside it.
+/// Handles process death, shifting focus to a sibling pid or clearing it if none remain.
+/// Main-process death schedules close after `MAIN_DEATH_GRACE`; auxiliary deaths never close the app.
 pub(crate) fn remove_proc(pid: i32, why: &str) {
     let log = {
         let mut s = st();
@@ -630,9 +546,6 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
     s.proc_seen.remove(&pid);
     let was_main = s.main_pids.remove(&pid);
     if let Some(ref pkg) = removed {
-        // The UI process is gone. Auxiliary processes may keep running, but an
-        // app without its main process has no window left, so close it after a
-        // grace that a restart can cancel.
         let main_alive = s
             .procs
             .iter()
@@ -640,11 +553,7 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
         if was_main && !main_alive {
             s.pending_close.insert(pkg.clone(), now);
         }
-        // When it was the last process of the app, remove it from
-        // background_apps immediately instead of waiting for the user to clear
-        // the task from the recents: Android kills cached processes while their
-        // task is still in recents, but a destroyed app should not linger in
-        // background_apps.
+        // Last process gone: drop from recent immediately instead of waiting for recents cleanup.
         if !s.procs.values().any(|(p, _)| p == pkg) {
             s.recent.retain(|x| x != pkg);
             s.apps.remove(pkg);
@@ -675,10 +584,8 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
     (removed, was_main, should_publish)
 }
 
-/// Remove apps whose main process has been gone for `MAIN_DEATH_GRACE`.
-///
-/// Only `recent` is touched; `apps` keeps the last pid so the task parser can
-/// still recognise the package. Returns true when the recent list changed.
+/// Drops apps from `recent` once `MAIN_DEATH_GRACE` elapses without a live main pid.
+/// Leaves `apps` intact so the task parcel parser still recognizes the package.
 fn close_main_dead_apps(s: &mut St, now: Instant) -> bool {
     let mut closed = false;
     let pkgs: Vec<String> = s.pending_close.keys().cloned().collect();
@@ -703,7 +610,6 @@ fn close_main_dead_apps(s: &mut St, now: Instant) -> bool {
     closed
 }
 
-/// Apply the pending main-process-death closes. Runs on the recents tick.
 pub(crate) fn process_pending_closes() {
     let changed = {
         let mut s = st();
@@ -714,7 +620,6 @@ pub(crate) fn process_pending_closes() {
     }
 }
 
-/// Update one of the system status values, republish if something changed.
 pub(crate) fn sys_update(why: &str, f: impl FnOnce(&mut SysStat)) {
     let changed = {
         let mut s = st();
@@ -729,15 +634,12 @@ pub(crate) fn sys_update(why: &str, f: impl FnOnce(&mut SysStat)) {
 static PREV: OnceLock<Option<(String, i32, i32)>> = OnceLock::new();
 static PREV_REFRESH: OnceLock<i32> = OnceLock::new();
 
-/// Remember the focused app, the recent list and the refresh rates of the
-/// previous run. Must be called before the first publish, otherwise the files
-/// are already overwritten.
+/// Captures prior focus and refresh rate before the first publish overwrites `STATUS_FILE`.
 pub(crate) fn capture_previous() {
     let _ = PREV.set(previous_focus());
     let _ = PREV_REFRESH.set(previous_refresh());
 }
 
-/// refresh_rate of the previous run, -1 if unknown.
 pub(crate) fn previous_refresh() -> i32 {
     let mut cur = -1;
     let Ok(text) = fs::read_to_string(STATUS_FILE) else { return cur };
@@ -751,8 +653,7 @@ pub(crate) fn previous_refresh() -> i32 {
     cur
 }
 
-/// Focused app of the previous run (written by us or by the java companion), so
-/// a restart keeps the app that is really on screen.
+/// Reads the prior `focused_app` from `STATUS_FILE` so restarts preserve foreground state.
 fn previous_focus() -> Option<(String, i32, i32)> {
     let text = fs::read_to_string(STATUS_FILE).ok()?;
     let line = text.lines().find(|l| l.starts_with("focused_app "))?;
@@ -765,7 +666,6 @@ fn previous_focus() -> Option<(String, i32, i32)> {
     Some((pkg, pid, uid))
 }
 
-/// Initial state: the running app processes and the app that is on screen.
 pub(crate) fn seed() {
     let apps = crate::procs::scan_apps();
     {
@@ -778,26 +678,20 @@ pub(crate) fn seed() {
             }
         }
 
-        // The "recently used" list starts empty on purpose: it is filled by the
-        // apps the user really opens (the foreground events). It is NOT restored
-        // from the old background_apps file, because that file only says which
-        // apps were alive - restoring it would turn the list into "everything
-        // that runs" again.
+        // Keep recent empty at startup rather than importing background_apps, which lists all live apps.
 
         let mut running: Vec<&crate::procs::AppProc> = apps.iter().collect();
         running.sort_by_key(|a| (std::cmp::Reverse(a.adj), a.pid));
 
         match PREV.get().cloned().flatten() {
-            // The very same process is still alive -> it is still the app the
-            // user was looking at (or at least a sane starting point).
+            // Reuse previous focus when that exact pid is still alive.
             Some((pkg, pid, uid)) if s.procs.contains_key(&pid) => {
                 info!("initial state: [{pkg}] is still in the foreground (pid {pid}, previous run)");
                 s.focused = Some((pkg.clone(), pid, uid));
                 push_recent(&mut s, &pkg);
             }
             _ => {
-                // oom_score_adj == 0 is the "top app" slot, but foreground
-                // services use it as well -> only trust an unambiguous result.
+                // Only trust oom_score_adj == 0 when unique, since foreground services share it.
                 let top: Vec<&crate::procs::AppProc> = running.iter().copied().filter(|a| a.adj == 0).collect();
                 if top.len() == 1 {
                     let a = top[0];
@@ -832,8 +726,7 @@ mod tests {
                 .iter()
                 .map(|(pid, pkg)| (*pid, (pkg.to_string(), 10000 + pid)))
                 .collect(),
-            // Tests treat every process as a main process unless they say
-            // otherwise (an auxiliary one is removed from main_pids by hand).
+            // Defaults every pid to main; tests remove auxiliary pids explicitly.
             main_pids: procs.iter().map(|(pid, _)| *pid).collect(),
             pending_close: BTreeMap::new(),
             apps: procs
@@ -875,15 +768,12 @@ mod tests {
             &["com.a", "com.b"],
             &[(1, "com.a"), (2, "com.b"), (3, "com.c")],
         );
-        // com.c is running but was never opened -> it is not a background app.
         assert_eq!(s.background(), "com.a 1 10001\ncom.b 2 10002\n");
     }
 
     #[test]
     fn the_focused_app_comes_first() {
         let s = snap(Some("com.b"), &["com.a", "com.b"], &[(1, "com.a"), (2, "com.b")]);
-        // The focused app uses its own pid/uid (from focused state), not the
-        // first process found in the map.
         assert_eq!(s.background(), "com.b 2 10002\ncom.a 1 10001\n");
     }
 
@@ -896,8 +786,6 @@ mod tests {
     #[test]
     fn a_task_without_a_live_process_is_not_listed() {
         let mut state = st(Some("com.a"), &["com.a", "com.b"], &[(1, "com.a")]);
-        // com.b was seen before but nothing of it is alive any more. Its last
-        // pid must not be published: archdaemon would treat it as a live game.
         state.apps.insert("com.b".to_string(), (2, 10002));
         assert_eq!(snapshot_of(state).background(), "com.a 1 10001\n");
     }
@@ -914,7 +802,6 @@ mod tests {
     #[test]
     fn a_live_main_process_is_preferred_over_an_auxiliary_pid() {
         let mut state = st(None, &["com.a"], &[(1, "com.a"), (2, "com.a")]);
-        // pid 1 is a helper, pid 2 owns the activity.
         state.main_pids.remove(&1);
         assert_eq!(snapshot_of(state).background(), "com.a 2 10002\n");
     }
@@ -950,8 +837,6 @@ mod tests {
         };
         assert!(snap.valid_for(&s));
 
-        // The user switched to another app while the label was read: the
-        // snapshot must not be published any more.
         let mut other = st(Some("com.b"), &["com.b"], &[(2, "com.b")]);
         other.focused = Some(("com.b".to_string(), 2, 10002));
         assert!(!snap.valid_for(&other));
@@ -960,7 +845,6 @@ mod tests {
     #[test]
     fn an_auxiliary_process_death_keeps_the_app() {
         let mut s = st(None, &["com.a"], &[(1, "com.a"), (2, "com.a")]);
-        // pid 2 is a ":service" process, only pid 1 is the main process.
         s.main_pids.remove(&2);
         let (pkg, was_main, publish) = remove_proc_from(&mut s, 2, Instant::now());
         assert_eq!(pkg.as_deref(), Some("com.a"));
@@ -977,12 +861,10 @@ mod tests {
         let t0 = Instant::now();
         let (_, was_main, _) = remove_proc_from(&mut s, 1, t0);
         assert!(was_main);
-        // The auxiliary process is still alive: the app stays for now...
         assert!(s.recent.contains(&"com.a".to_string()));
         assert!(s.pending_close.contains_key("com.a"));
         assert!(!close_main_dead_apps(&mut s, t0 + MAIN_DEATH_GRACE / 2));
         assert!(s.recent.contains(&"com.a".to_string()));
-        // ...and is closed once the grace has passed.
         assert!(close_main_dead_apps(
             &mut s,
             t0 + MAIN_DEATH_GRACE + Duration::from_millis(1)
@@ -996,7 +878,6 @@ mod tests {
         s.main_pids.remove(&2);
         let t0 = Instant::now();
         remove_proc_from(&mut s, 1, t0);
-        // A new main process started before the grace expired.
         s.procs.insert(3, ("com.a".to_string(), 10003));
         s.main_pids.insert(3);
         s.pending_close.remove("com.a");
@@ -1018,16 +899,13 @@ mod tests {
 
     #[test]
     fn switching_foreground_process_within_same_package_demotes_previous_main() {
-        // Multi-process game: wrapper pid 1 launches first, then game process
-        // pid 2 (e.g. :UnityKillsMe) takes foreground.
         let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
         demote_other_main_pids(&mut s, "com.game", 2);
         s.main_pids.insert(2);
         assert!(!s.main_pids.contains(&1));
         assert!(s.main_pids.contains(&2));
 
-        // When pid 2 exits while wrapper pid 1 lingers, close must trigger
-        // after MAIN_DEATH_GRACE instead of latching forever.
+        // Exiting game pid 2 must trigger close even while wrapper pid 1 lingers.
         let t0 = Instant::now();
         let (_, was_main, _) = remove_proc_from(&mut s, 2, t0);
         assert!(was_main);
@@ -1041,14 +919,11 @@ mod tests {
 
     #[test]
     fn partial_recents_preserves_running_main_app_but_drops_dead_ones() {
-        // User opens a floating window ("com.float") over a running game ("com.game")
-        // while an old app ("com.dead") no longer has a live main process.
         let mut s = st(
             Some("com.float"),
             &["com.float", "com.game", "com.launcher", "com.dead"],
             &[(1, "com.float"), (2, "com.game"), (3, "com.launcher")],
         );
-        // Android's recents reply only lists 2 tasks (omitting com.game and com.dead).
         apply_recent_to(
             &mut s,
             vec!["com.float".to_string(), "com.launcher".to_string()],
@@ -1064,7 +939,6 @@ mod tests {
             &["com.float", "com.game", "com.launcher"],
             &[(1, "com.float"), (2, "com.game"), (3, "com.launcher")],
         );
-        // Only an auxiliary process remains for com.game (main pid already died).
         s.main_pids.remove(&2);
         apply_recent_to(
             &mut s,

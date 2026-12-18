@@ -11,9 +11,8 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- system status (screen, battery saver, zen, battery level & charging) ----------------
-// Adapted from BinderMonitor.cpp in encore, but with no shell forking at all.
+
+// System status monitor via direct binder calls (screen, battery saver, zen, battery, refresh rate).
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
@@ -27,22 +26,16 @@ use crate::state::{sys_update, write_atomic};
 const RR_MODES_PATH: &str = "/data/adb/.config/DarkniusX/rr_modes.json";
 const RR_MODES_MAX: usize = 32;
 
-// Binder query cycle interval for zen/saver/battery (pure transact, no fork).
-// 500ms: the values change rarely (zen mode, battery saver) and the battery
-// level moves in steps of 1%, but the module reacts on them, so a short cycle
-// keeps app_status in sync. Each transact takes tens of microseconds.
-// Android has no push event for these three values; see the note in
-// watch_status().
+// Poll interval for power-save, zen, and battery (no push API available to native daemons).
 const STATUS_POLL: Duration = Duration::from_millis(500);
 const PROP_CAPACITY: i32 = 4; // BatteryManager.BATTERY_PROPERTY_CAPACITY
 const PROP_STATUS: i32 = 6;   // BatteryManager.BATTERY_PROPERTY_STATUS
 
-static SVC_POWER: OnceLock<usize> = OnceLock::new();     // android.os.IPowerManager
-static SVC_NOTIFY: OnceLock<usize> = OnceLock::new();    // android.app.INotificationManager
-static SVC_BATPROP: OnceLock<usize> = OnceLock::new();   // android.os.IBatteryPropertiesRegistrar
-static DISPLAY_CB: OnceLock<usize> = OnceLock::new();    // IDisplayManagerCallback (kept alive)
+static SVC_POWER: OnceLock<usize> = OnceLock::new();
+static SVC_NOTIFY: OnceLock<usize> = OnceLock::new();
+static SVC_BATPROP: OnceLock<usize> = OnceLock::new();
+static DISPLAY_CB: OnceLock<usize> = OnceLock::new();    // Kept alive so binder does not drop the callback.
 
-// IPowerManager.isInteractive -> screen on/off. Called from the display callback & at startup.
 fn refresh_screen(why: &str) {
     let Some(&p) = SVC_POWER.get() else { return };
     match call_i32(p as P, codes().is_interactive) {
@@ -51,7 +44,6 @@ fn refresh_screen(why: &str) {
     }
 }
 
-// IPowerManager.isPowerSaveMode -> battery saver on/off
 fn refresh_saver(why: &str) {
     let Some(&p) = SVC_POWER.get() else { return };
     match call_i32(p as P, codes().is_saver) {
@@ -60,7 +52,6 @@ fn refresh_saver(why: &str) {
     }
 }
 
-// INotificationManager.getZenMode -> 0=off, 1=priority, 2=none, 3=alarms
 fn refresh_zen(why: &str) {
     let Some(&p) = SVC_NOTIFY.get() else { return };
     match call_i32(p as P, codes().get_zen) {
@@ -69,9 +60,8 @@ fn refresh_zen(why: &str) {
     }
 }
 
-// BatteryPropertiesRegistrar.getProperty(id).
-// Reply after call() strips the status header: result(int32) + [presence(int32)] + int64 + string8.
-// Newer AIDL writes presence before the parcelable out, older AIDL does not -> try both.
+// Reply layout: result(i32) + [presence(i32)] + value(i64) + string8.
+// Newer AIDL includes the presence word before the out-parcelable; older AIDL omits it.
 fn bat_prop(id: i32) -> Option<i32> {
     let b = *SVC_BATPROP.get()? as P;
     let o = call(b, codes().bat_prop, |i| unsafe {
@@ -84,23 +74,17 @@ fn bat_prop(id: i32) -> Option<i32> {
     if !ok || w[0] != 0 { return None; } // w[0] = getProperty result, 0 = OK
     // [1]=presence [2]=lo [3]=hi [4]=string8 length (-1 = null)
     if w[1] == 1 && w[3] == 0 { return Some(w[2]); }
-    // old layout without presence: [1]=lo [2]=hi [3]=string8 length
+    // Legacy layout without presence: [1]=lo [2]=hi [3]=string8 length.
     if w[2] == 0 { return Some(w[1]); }
     None
 }
 
-// getProperty(BATTERY_PROPERTY_CAPACITY) -> 0..100
 fn battery_level() -> Option<i32> {
     bat_prop(PROP_CAPACITY).filter(|v| (0..=100).contains(v))
 }
 
-// getProperty(BATTERY_PROPERTY_STATUS) -> BatteryManager.BATTERY_STATUS_*
-// 2=CHARGING, 5=FULL -> charging; 3=DISCHARGING, 4=NOT_CHARGING -> not charging.
-// IMPORTANT NOTE: do not use IBatteryStats.isCharging() for this. It is not a plug
-// state, but BatteryStatsImpl's ACTION_CHARGING broadcast heuristic
-// (setChargingLocked: only true if the level ROSE or >=90%) -> returns false even when
-// the charger is plugged in. Proven live: "service call batterystats 17" = 0 while
-// sysfs status=Charging / dumpsys status:2, whereas getProperty(6) = 2 (CHARGING).
+// BATTERY_STATUS_*: 2=CHARGING, 5=FULL, 3=DISCHARGING, 4=NOT_CHARGING.
+// Do not use IBatteryStats.isCharging(): it reflects a level-rise/>=90% heuristic, not plug state.
 fn battery_charging() -> Option<bool> {
     match bat_prop(PROP_STATUS)? {
         2 | 5 => Some(true),
@@ -119,29 +103,15 @@ fn refresh_battery(why: &str) {
     });
 }
 
-// ---------------- binder callbacks ----------------
-// IDisplayManagerCallback.onDisplayEvent: oneway, packet contents do not matter (displayId, event).
-// It is just a "display changed" marker -> re-query isInteractive over binder.
+// Oneway display-changed trigger; payload is ignored and state is re-queried directly.
 unsafe extern "C" fn on_display(_b: P, _code: u32, _inp: P, _o: P) -> i32 {
     refresh_screen("display event");
     refresh_rates("display event");
     0
 }
 
-// Status query cycle: battery saver, zen_mode, battery — all pure binder
-// transacts (2-4 calls per cycle), with no process forking whatsoever.
-// Why not events: IContentService.registerContentObserver calls
-// ActivityManagerInternal.checkContentProviderAccess(), which REQUIRES a ProcessRecord
-// for the caller PID (mPidsSelfLocked). A forked native process (this root daemon /
-// app_process) never has a ProcessRecord — only Zygote apps do — so the server rejects
-// it with EX_SECURITY 'Failed to find PID' (verified live on Android 16).
-// IPowerManager & INotificationManager themselves have no register-listener method at
-// all for power-save / zen, so this light binder polling is the only way to get these
-// three values. A 500ms cycle is plenty: these values change very rarely.
-//
-// Refresh rate is polled less often (every 5s): it changes only when the user or a
-// game switches the panel mode, and reading it forks `cmd settings`, which is too
-// expensive for every 500ms cycle. It is also re-read on every display event.
+// Polls saver, zen, and battery via binder because native processes lack a ProcessRecord
+// required by registerContentObserver, and IPowerManager/INotificationManager lack listeners.
 fn watch_status() {
     thread::spawn(|| loop {
         refresh_saver("status cycle");
@@ -167,18 +137,10 @@ pub(crate) fn init_status() {
     if notif.is_null() { warn!("notification service missing, zen_mode not monitored"); }
     else { let _ = SVC_NOTIFY.set(notif as usize); }
 
-    // optional: if missing, the battery field stays "unknown"
     let batp = service_try(c"batteryproperties", c"android.os.IBatteryPropertiesRegistrar", 10);
     if batp.is_null() { warn!("batteryproperties missing, battery level & charging not monitored"); }
     else { let _ = SVC_BATPROP.set(batp as usize); }
 
-    // ---------------- status listener setup ----------------
-    // Note: a ContentObserver for settings/global (zen_mode, low_power) cannot be used
-    // from a native process: registerContentObserver goes through
-    // checkContentProviderAccess(), which requires a ProcessRecord for the caller PID.
-    // zen/saver values are read via binder queries in watch_status().
-
-    // display: screen on/off events (callback -> re-query isInteractive)
     let disp = service(c"display", c"android.hardware.display.IDisplayManager");
     if disp.is_null() { warn!("display service missing, screen not monitored"); }
     else {
@@ -193,7 +155,6 @@ pub(crate) fn init_status() {
         }
     }
 
-    // initial values, then start the status query cycle
     refresh_screen("startup");
     refresh_saver("startup");
     refresh_zen("startup");
@@ -203,18 +164,8 @@ pub(crate) fn init_status() {
     watch_status();
 }
 
-// The two refresh rate fields are only used by the service: it saves the
-// current rate before applying a per-app (game) rate and restores it later, and
-// caps the requested rate to the display maximum. DisplayManager's getDisplayInfo
-// (DisplayInfo + DisplayDeviceInfo parcel) is huge and version fragile, so the
-// user visible rate settings are read instead, once per start:
-//   peak_refresh_rate     -> maximum the user allows (= panel max by default)
-//   display_refresh_rate  -> current rate (kept up to date by the module)
-// The values of the previous run are used when a setting is missing/unknown.
-// Read the *actual* current refresh rate from DisplayInfo via binder (no shell).
-// Scans the parcel words as f32 looking for a plausible refresh rate (20-300 Hz).
-// Other int fields (width, height, density, displayId) reinterpreted as f32 won't
-// land in that range, so this mostly isolates refreshRate from the DisplayInfo parcel.
+// Scans DisplayInfo parcel words as f32 for a 20-300 Hz value instead of hardcoding its
+// version-fragile layout; int fields (size, density, id) do not reinterpret into that range.
 fn display_info_refresh_rate() -> Option<i32> {
     let disp = service(c"display", c"android.hardware.display.IDisplayManager");
     if disp.is_null() { return None; }
@@ -242,12 +193,9 @@ fn display_info_refresh_rate() -> Option<i32> {
 fn refresh_rates(why: &str) {
     let prev_cur = crate::state::previous_refresh();
 
-    // Actual refresh rate from DisplayInfo binder (no shell fallback)
     let cur = display_info_refresh_rate().unwrap_or(prev_cur);
 
-    // Only publish & log when the rate actually changed; polling every 5s is
-    // cheap, but a refresh rate that stays at 120 Hz does not need a log line
-    // every tick.
+    // Skip update and log when unchanged to avoid noise on every 5 s poll.
     if cur != prev_cur {
         sys_update(why, |s| {
             s.refresh_rate = cur;
@@ -256,11 +204,10 @@ fn refresh_rates(why: &str) {
     }
 }
 
-/// Parses `(mode_id, hz)` pairs from a `SurfaceFlinger` `AIBinder_dump` text blob.
 fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
     let mut modes: Vec<(i32, i32)> = Vec::new();
 
-    // Pattern 1: "id=X, ... vsyncRate=Y" within the same "{...}" block
+    // Match "id=X, ... vsyncRate=Y" entries within the same "{...}" block.
     for line in sf_out.lines() {
         let mut search_from = line;
         while let Some(pos) = search_from.find("id=") {
@@ -305,7 +252,7 @@ fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
         }
     }
 
-    // Pattern 2: standalone vsyncRate=/refreshRate= fallback
+    // Fallback for dumps without "{id=..., vsyncRate=...}" blocks.
     if modes.is_empty() {
         for line in sf_out.lines() {
             for pat in ["vsyncRate=", "refreshRate="] {
@@ -330,8 +277,6 @@ fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
     modes
 }
 
-/// Dumps supported display refresh-rate modes to `rr_modes.json` via direct
-/// `AIBinder_dump("SurfaceFlinger")` (zero shell fork).
 fn dump_refresh_rate_modes() {
     let Some(sf_out) = dump_service(c"SurfaceFlinger", &[]) else {
         warn!("rr_modes: SurfaceFlinger AIBinder_dump failed");
