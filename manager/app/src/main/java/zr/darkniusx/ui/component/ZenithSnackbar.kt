@@ -39,19 +39,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Snackbar host shared by the pages.
- *
- * Portrait keeps what each page already had: the expressive Material bar that spans the
- * available width, sitting [portraitBottomPadding] above the bottom edge (the pager pages
- * use this to clear the navigation bar).
- *
- * Landscape needs a smaller bar. The navigation chrome moves off the bottom edge, so the
- * pager's bottom padding would leave the bar floating halfway up the short screen; it drops
- * to a plain margin here instead. The chrome is on the end edge now, so the bar also keeps
- * that clearance -- [landscapeDockClearance] adds the in-app dock for the pager pages, and
- * the system navigation bar is always accounted for. And since the screen is wide but the
- * message is short, the bar hugs its text and drops the stock bar's generous vertical
- * padding, so it reads as a small pill rather than a full-width band.
+ * Shared snackbar host: standard bar with [portraitBottomPadding] in portrait, compact pill in landscape.
+ * In landscape, clears the start cutout, end nav bar, and optionally the pager dock ([landscapeDockClearance]).
  */
 @Composable
 fun ZenithSnackbarHost(
@@ -83,11 +72,7 @@ fun ZenithSnackbarHost(
     )
 }
 
-/**
- * A content-sized snackbar for landscape: the stock one is built to fill the width and keeps
- * 14dp of vertical padding even for a single short line, which is more bar than the screen's
- * height budget can spare next to the dock.
- */
+/** Content-sized snackbar for landscape, avoiding the stock bar's full width and 14dp vertical padding. */
 @Composable
 private fun CompactSnackbar(data: SnackbarData) {
     val visuals = data.visuals

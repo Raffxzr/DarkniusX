@@ -107,13 +107,8 @@ private val BouncePopSpring: FiniteAnimationSpec<Float> = spring(
 )
 
 /**
- * The app list's filter sheet: one toggle per filter, combinable across groups.
- * The system row is exclusive (show all / only system / hide); every other
- * toggle is independent, so e.g. Games + Disabled yields the disabled games.
- *
- * Each option carries the count it would show if selected, computed from the
- * same predicate as the list itself, so the sheet previews the combination
- * before the tap.
+ * Combinable filter sheet: system filter is exclusive while other toggles combine independently.
+ * Option counts preview the resulting list size using the same predicate as the list.
  */
 @Composable
 fun AppFilterSheet(
@@ -142,8 +137,7 @@ fun AppFilterSheet(
         onExternalHideConsumed = onExternalHideConsumed,
         content = { dismissSheet ->
             val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            // Gate mirrors the sheet's own read: solid split sections exist only
-            // over the blurred body, and the sections are never haze themselves.
+            // Solid split sections are used only over the blurred sheet body; sections themselves never blur.
             val context = LocalContext.current
             val settingsPrefs = remember(context) {
                 context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
@@ -220,19 +214,11 @@ fun AppFilterSheet(
     )
 }
 
-/**
- * Odometer swap for a number: digits roll upward on the expressive spatial
- * spring while the fade rides the effects spring, per the M3 motion scheme.
- */
 private fun odometerSpecs(motion: MotionScheme): ContentTransform =
     (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 2 }) togetherWith
         (fadeOut(motion.defaultEffectsSpec()) + slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 })
 
-/**
- * A titled filter group. With the blur gate closed the label sits on the sheet
- * above its card, as everywhere else in the app; with it open label and options
- * share one solid split section, so nothing sits directly on the blurred body.
- */
+/** When [boxed] (blur enabled), label and options share a solid section so text stays off the blurred body. */
 @Composable
 private fun FilterGroup(
     title: String,
@@ -280,10 +266,6 @@ private fun FilterGroup(
     }
 }
 
-/**
- * The live result badge: the one number that says whether the current
- * combination is what the user wants.
- */
 @Composable
 private fun ShownCountBadge(shownCount: Int) {
     val motion = MaterialTheme.motionScheme
@@ -314,7 +296,6 @@ private fun ShownCountBadge(shownCount: Int) {
     }
 }
 
-/** Reset / Done -- the split stack's last section when the gate is open. */
 @Composable
 private fun FilterActions(onReset: () -> Unit, onDismiss: () -> Unit) {
     Row(
@@ -361,15 +342,7 @@ private fun SystemSegmentRow(
     }
 }
 
-/**
- * One filter option as a stock M3 filter chip: transparent + outline-variant
- * at rest, secondaryContainer/onSecondaryContainer selected (the tokens'
- * own pairing), 32dp tall with the theme's ripple. The check rides trailing
- * so selecting only grows the right edge -- a leading check shoves the label
- * sideways, which reads as the chip jumping. Container/label/outline colours
- * and the width change all animate on the theme's expressive springs instead
- * of fixed durations, the way material3 animates its own components.
- */
+/** Trailing check keeps the label anchored while toggling so only the right edge expands. */
 @Composable
 fun FilterToggleButton(
     label: String,

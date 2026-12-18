@@ -54,30 +54,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import zr.darkniusx.R
 
-/** What the floating theme bar is currently showing. */
 enum class ThemeBarPhase { Idle, Applying, Applied }
 
-/**
- * Centered confirmation box shown while a saved theme is being applied.
- *
- * The bar itself only carries a 20dp action button, which is too small to read
- * as progress. This puts the same morphing [LoadingIndicator] at a size you can
- * actually see, then swaps it for a check that draws itself before the box
- * leaves.
- *
- * It does not block touches: the theme is already committed by the time this
- * appears, and there is nothing to cancel.
- */
+/** Non-blocking centered progress and confirmation overlay shown while a committed theme applies. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ThemeAppliedOverlay(
     phase: ThemeBarPhase,
     modifier: Modifier = Modifier
 ) {
-    // `visible` has to be driven by the phase and the subtree has to stay
-    // composed through Idle. Returning early here would drop the box out of
-    // composition the moment the phase ended, which skips the exit transition
-    // entirely and the box just blinks out of existence.
+    // Keep composed through Idle so AnimatedVisibility can play its exit transition.
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -123,8 +109,6 @@ fun ThemeAppliedOverlay(
                                 modifier = Modifier.size(56.dp),
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            // A plain tick pops in rather than reading as a
-                            // state change the user has to interpret.
                             ThemeBarPhase.Applied -> Icon(
                                 imageVector = Icons.Filled.Check,
                                 contentDescription = stringResource(R.string.theme_applied),
@@ -141,20 +125,8 @@ fun ThemeAppliedOverlay(
 }
 
 /**
- * Floating confirmation bar for theme edits.
- *
- * Theme choices are staged rather than written straight to
- * SharedPreferences, so the screen can show the pending result and the user
- * can back out of it. The bar is the only place that commits.
- *
- * Phase motion:
- *  - [ThemeBarPhase.Applying] and [ThemeBarPhase.Applied] disable Save. The
- *    progress itself is reported by [ThemeAppliedOverlay], which has room for
- *    an indicator that is actually readable; the bar stays a Save/Discard
- *    control and does not resize while the phase changes.
- *
- * The bar is always composed; only its visibility is animated, so the enter
- * and exit transitions have real content to grow and shrink.
+ * Floating Save/Discard bar for staged theme edits; always composed so enter/exit transitions run.
+ * Disables Save during apply and delegates progress display to [ThemeAppliedOverlay].
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -203,18 +175,13 @@ fun ThemeChangeBar(
 
                 Button(
                     onClick = onSave,
-                    // Disabled for the length of the apply animation so the
-                    // write cannot be fired twice; the centered box is what the
-                    // user watches during that time.
+                    // Guard against duplicate writes while the apply animation runs.
                     enabled = phase == ThemeBarPhase.Idle,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    // The spinner and the tick both live in the centered box,
-                    // where they are large enough to read. The button keeps a
-                    // stable width so the bar does not resize mid-animation.
                     Text(
                         text = stringResource(
                             if (phase == ThemeBarPhase.Idle) R.string.theme_save

@@ -47,22 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
-/**
- * Opacity every skeleton block in the current subtree shares.
- *
- * Defaults to 1 so a block placed outside a [SkeletonContent] still draws at
- * full strength rather than disappearing.
- */
+/** Shared shimmer alpha; defaults to 1f so blocks outside [SkeletonContent] stay visible. */
 private val LocalSkeletonAlpha = compositionLocalOf { 1f }
 
-/**
- * Wraps a loading placeholder and runs one shimmer for the whole subtree.
- *
- * All the blocks inside read the same animated alpha, so they brighten and
- * dim together. Giving each block its own [rememberInfiniteTransition] would
- * give each one its own clock; the blocks would then be at different points in
- * the cycle and the group would read as flicker rather than as one surface.
- */
+/** Drives one shared shimmer alpha for the subtree so placeholder blocks pulse in sync. */
 @Composable
 fun SkeletonContent(
     modifier: Modifier = Modifier,
@@ -83,15 +71,6 @@ fun SkeletonContent(
     }
 }
 
-/**
- * Placeholder block shaped like a real list row, used while a screen's content
- * is still being read.
- *
- * This is the app's loading pattern: the screen keeps its own layout and the
- * content is stood in for by blocks in the positions the real rows will
- * occupy, so it reads as "this is arriving" rather than "there is nothing to
- * show".
- */
 @Composable
 fun SkeletonBlock(
     modifier: Modifier = Modifier,
@@ -106,16 +85,11 @@ fun SkeletonBlock(
     )
 }
 
-/** A circle standing in for an avatar or icon. */
 @Composable
 fun SkeletonCircle(modifier: Modifier = Modifier) {
     SkeletonBlock(modifier = modifier, shape = CircleShape)
 }
 
-/**
- * Skeleton for a list row: leading circle, then a title and a subtitle of
- * different widths, plus a trailing pill.
- */
 @Composable
 fun SkeletonListRow(
     modifier: Modifier = Modifier,
@@ -151,11 +125,6 @@ fun SkeletonListRow(
     }
 }
 
-/**
- * Skeleton for a settings-style screen: full-width rows, each a labelled line
- * with a trailing control. This is the shape most subscreens take once their
- * values have loaded.
- */
 @Composable
 fun SkeletonSettingsList(
     modifier: Modifier = Modifier,
@@ -200,10 +169,6 @@ fun SkeletonSettingsList(
     }
 }
 
-/**
- * Skeleton for the large preview tile the theme and scheme screens show above
- * their controls.
- */
 @Composable
 fun SkeletonPreviewTile(modifier: Modifier = Modifier) {
     Column(

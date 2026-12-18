@@ -43,14 +43,7 @@ import androidx.compose.ui.unit.dp
 /** Shared duration so a row that sizes to its text can animate in step with it. */
 internal const val BlurCrossfadeDurationMillis = 600
 
-/**
- * Text that crossfades through a short blur when its value changes.
- *
- * A row that uses `animateContentSize` already eases the width change, but a plain `Text`
- * still swaps its glyphs in one frame. The outgoing string blurs away while fading out and
- * the incoming one resolves from the same blur radius, so the two changes read as one
- * motion. The blur is per-content: each side of the crossfade owns its own animatable.
- */
+/** Crossfades text changes through a blur so outgoing and incoming strings animate independently alongside size changes. */
 @Composable
 internal fun BlurCrossfadeText(
     text: String,
@@ -65,26 +58,21 @@ internal fun BlurCrossfadeText(
     /** Change this to replay the crossfade when the text itself stays the same. */
     transitionKey: Any? = null,
 ) {
-    // The very first composition is not a real value change. Mark it so the initial text
-    // renders sharp instead of visibly resolving from a blur when the screen opens.
+    // Skip blur on initial composition so text opens sharp instead of resolving from a blur.
     val isInitialComposition = remember { mutableStateOf(true) }
 
     AnimatedContent(
         targetState = text,
         contentKey = { if (transitionKey == null) it else transitionKey },
         transitionSpec = {
-            // Let the text's own bounds travel between the two strings. Without a size
-            // transform AnimatedContent jumps to the new width in one frame, and a row
-            // that wraps to another line yanks its centred leading icon with it.
+            // SizeTransform eases width/wrap changes so AnimatedContent does not snap row height or shift icons.
             fadeIn(animationSpec = tween(durationMillis)) togetherWith
                 fadeOut(animationSpec = tween(durationMillis)) using
                 SizeTransform(clip = false) { _, _ -> tween(durationMillis) }
         },
         label = "BlurCrossfadeText"
     ) { target ->
-        // AnimatedContent keeps both strings composed for the length of the transition.
-        // The one heading out animates towards the blur radius, the one arriving starts
-        // there and sharpens -- the same blur, read in opposite directions.
+        // Outgoing content blurs out while incoming content sharpens from [blurRadius].
         val arriving = transition.targetState != EnterExitState.PostExit
         val blur = remember {
             Animatable(

@@ -70,7 +70,6 @@ fun Android16BatteryIcon(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (isCharging) 0.dp else 1.dp)
     ) {
-        // Battery Body
         Box(
             modifier = Modifier
                 .width(bodyWidth)
@@ -79,14 +78,12 @@ fun Android16BatteryIcon(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cornerRadius = CornerRadius(size.height * 0.28f, size.height * 0.28f)
 
-                // 1. Draw track
                 drawRoundRect(
                     color = trackColor,
                     size = size,
                     cornerRadius = cornerRadius
                 )
 
-                // 2. Draw fill
                 val fillWidth = size.width * (clampedLevel / 100f)
                 if (fillWidth > 0f) {
                     val clipPath = Path().apply {
@@ -107,7 +104,6 @@ fun Android16BatteryIcon(
                 }
             }
 
-            // Numeric percentage text inside the pill
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -133,7 +129,6 @@ fun Android16BatteryIcon(
             }
         }
 
-        // Terminal Cap or Charging Lightning Bolt
         if (isCharging) {
             Icon(
                 imageVector = Icons.Rounded.Bolt,
