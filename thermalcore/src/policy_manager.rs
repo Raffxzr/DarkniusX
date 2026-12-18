@@ -1,10 +1,6 @@
 use super::android_ffi::Logger;
 use super::constants::*;
 
-// ============================================================================
-// PID CONTROLLER
-// ============================================================================
-
 pub struct PidController {
     pub kp: f32,
     pub ki: f32,
@@ -43,15 +39,13 @@ impl PidController {
 
         let error = (current_temp - target_temp) as f32;
 
-        // Deadband: when we're at or below the target (idle/cool), force
-        // full release and clear all PID state so throttle can never stick.
-        // This is the key fix for the "throttles forever at 20-36C" bug.
+        // Clear PID state at or below target so residual integral windup cannot hold throttle at idle.
         if current_temp <= target_temp {
             self.reset();
             return 0.0;
         }
 
-        // Hysteresis: below the target plus a small margin, also release.
+        // Release within the deadband margin above target to prevent oscillation.
         if error.abs() < PID_DEADBAND_RAW {
             self.integral = 0.0;
             self.prev_error = 0.0;

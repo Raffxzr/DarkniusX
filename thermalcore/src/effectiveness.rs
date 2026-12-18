@@ -1,10 +1,6 @@
 use std::collections::VecDeque;
 use super::android_ffi::Logger;
 
-// ============================================================================
-// MITIGATION EFFECTIVENESS TRACKER
-// ============================================================================
-
 pub struct MitigationMetrics {
     pub start_temp: i32,
     pub start_cpu_load: f32,

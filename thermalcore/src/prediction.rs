@@ -2,32 +2,24 @@ use std::collections::VecDeque;
 use super::android_ffi::Logger;
 use super::constants::*;
 
-// ============================================================================
-// PREDICTIVE THERMAL MODEL
-// ============================================================================
-//
-// Learns a mapping from observed features to the *temperature change* (delta)
-// over one sample. Using delta instead of absolute temperature keeps the model
-// from memorizing an absolute offset and lets it model "where the temperature
-// is heading". Predictions are used to bias the controller forward so the
-// daemon reacts before the temperature actually climbs.
+// Online linear model predicting per-sample temperature delta rather than absolute temp to avoid memorizing offsets.
 
 #[derive(Clone, Debug)]
 pub struct PredictiveSample {
-    pub last_temp: f32,      // temperature at previous sample (deg C * 10)
-    pub load: f32,           // cpu load 0..1
-    pub load_variance: f32,  // recent load variance
-    pub is_charging: f32,    // 0 or 1
+    pub last_temp: f32,      // deci-degrees C
+    pub load: f32,           // 0.0..1.0
+    pub load_variance: f32,
+    pub is_charging: f32,    // 0.0 or 1.0
     pub current_now: f32,    // battery current in A
-    pub avg_gradient: f32,   // internal-batt gradient (deg C * 10)
-    pub dt: f32,             // seconds since last sample
-    pub temp_delta: f32,     // measured change in temp over this sample
+    pub avg_gradient: f32,   // internal-batt gradient (deci-degrees C)
+    pub dt: f32,             // seconds
+    pub temp_delta: f32,
 }
 
 pub struct PredictiveModel {
     pub history: VecDeque<PredictiveSample>,
 
-    // weights over [temp, load, load_variance, charging, current, gradient]
+    // Weights over [temp, load, load_variance, charging, current, gradient].
     weights: [f32; 6],
     bias: f32,
     learning_rate: f32,
@@ -46,8 +38,6 @@ impl PredictiveModel {
     pub fn new() -> Self {
         PredictiveModel {
             history: VecDeque::with_capacity(PREDICT_HISTORY),
-            // Initial weights: temperature itself dominates short-term change
-            // (feedback - warmer tends to relax), load drives it up, etc.
             weights: [
                 0.001,   // temp (deg C*10 -> 1C)
                 6.0,     // cpu load
@@ -71,8 +61,7 @@ impl PredictiveModel {
         self.history.is_empty()
     }
 
-    /// Called every loop. Feeds a new observation (current features) and the
-    /// current temperature, computing the delta against the previous sample.
+    /// Records a sample, computes delta from the previous tick, and runs one incremental training step.
     pub fn observe(
         &mut self,
         now: u64,
@@ -91,7 +80,7 @@ impl PredictiveModel {
         let temp_delta = match self.last_temp {
             Some(prev) => temp - prev,
             None => {
-                // first sample; seed history and prime the delta
+                // Prime baseline on the first sample; delta requires two readings.
                 self.last_temp = Some(temp);
                 self.last_time = Some(now);
                 return;
@@ -116,7 +105,6 @@ impl PredictiveModel {
         self.last_temp = Some(temp);
         self.last_time = Some(now);
 
-        // Train incrementally on the sample we just completed.
         self.train_on_last();
     }
 
@@ -156,29 +144,25 @@ impl PredictiveModel {
         let actual = self.history[actual_idx].clone();
 
         let pred_delta = self.predict_delta_for(&prev);
-        // Actual observed per-second delta.
         let actual_delta = actual.temp_delta / actual.dt;
 
         let error = pred_delta - actual_delta;
 
         let f = self.features(&prev);
         for i in 0..self.weights.len() {
-            // weight -= lr * error * feature / dt scale
             self.weights[i] -= self.learning_rate * error * f[i] * (1.0 / prev.dt);
         }
         self.bias -= self.learning_rate * error * (1.0 / prev.dt);
     }
 
-    /// Predict temperature `horizon_secs` into the future using the latest
-    /// learned trend. Returns None if not enough data yet.
+    /// Extrapolates temperature `horizon_secs` ahead using a damped recent rate; returns None below PREDICT_MIN_SAMPLES.
     pub fn predict_future_temp(&self, horizon_secs: u64) -> Option<i32> {
         if self.history.len() < PREDICT_MIN_SAMPLES {
             return None;
         }
         let last = self.history.back()?;
         let current = last.last_temp + last.temp_delta;
-        // A more stable rate estimate: average delta over the recent window,
-        // weighted toward the newest. This avoids trusting a single noisy step.
+        // Average predicted rates across the recent window to smooth single-step noise.
         let mut weighted_delta = 0.0;
         let mut total_w = 0.0;
         for (i, s) in self.history.iter().rev().take(PREDICT_AVG_WINDOW).enumerate() {
@@ -195,23 +179,18 @@ impl PredictiveModel {
         Some(future as i32)
     }
 
-    /// Produce a proactive throttle bias (0..1) from the predicted future
-    /// temperature. Bias grows the closer the forecast is to the critical
-    /// threshold, and is zero below the sustained comfort target so idle
-    /// prediction never causes throttling.
+    /// Maps predicted temperature to a 0..1 throttle bias, ramping linearly from TARGET_TEMP_SUSTAINED to TARGET_TEMP_CRITICAL.
     pub fn predictive_bias(&self, horizon_secs: u64) -> f32 {
         let Some(future) = self.predict_future_temp(horizon_secs).map(|t| t as f32) else {
             return 0.0;
         };
 
-        // Only act if the forecast exceeds where we'd already start caring.
-        let floor = TARGET_TEMP_SUSTAINED as f32; // 400
+        let floor = TARGET_TEMP_SUSTAINED as f32;
         if future <= floor {
             return 0.0;
         }
 
-        // Ramp to 1.0 approaching critical.
-        let span = (TARGET_TEMP_CRITICAL - TARGET_TEMP_SUSTAINED) as f32; // 80
+        let span = (TARGET_TEMP_CRITICAL - TARGET_TEMP_SUSTAINED) as f32;
         let raw = (future - floor) / span;
         raw.clamp(0.0, 1.0)
     }

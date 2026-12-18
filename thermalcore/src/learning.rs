@@ -9,16 +9,12 @@ use super::android_ffi::Logger;
 use super::constants::*;
 use super::utils::get_monotonic_time;
 
-// ============================================================================
-// AI CONTEXT & TARGET SELECTOR
-// ============================================================================
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum OperationalMode {
     Idle, // Screen off or low load
-    Sustained, // Consistent load (Gaming/Video)
-    Boost, // High Variance (UI Interaction)
-    Critical, // Overheating
+    Sustained, // Consistent load (gaming/video)
+    Boost, // High load variance (UI interaction)
+    Critical,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

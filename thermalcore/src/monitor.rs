@@ -20,10 +20,6 @@ use crate::effectiveness::EffectivenessTracker;
 use crate::utils::{ get_monotonic_time };
 use crate::constants::*;
 
-// ============================================================================
-// THERMAL MONITOR
-// ============================================================================
-
 enum RunMode {
     Inotify,
     Poll,
@@ -72,10 +68,7 @@ impl ThermalMonitor {
         let data_path = get_data_path();
         let thermal_path = get_thermal_path();
 
-        // Split cooling devices into soft-safe (DVFSRC-compatible) and broad.
-        // Soft = thermal-devfreq, cpu_adaptive, gpu, devfreq, vcore.
-        // Broad = everything else accepted (cpuNN, mutt, etc.) — only used in
-        // soft mode as fallback, never in dvfsrc mode.
+        // Broad devices (e.g. per-core cpuNN) are only used as a soft-mode fallback, never in DVFSRC mode.
         let all_devices = CoolingDevice::enumerate(&logger);
         let mut soft_devices = Vec::new();
         let mut broad_devices = Vec::new();
@@ -96,9 +89,7 @@ impl ThermalMonitor {
             )
         );
 
-        // Read actuator mode from system property. Empty/unset triggers
-        // auto-detection on first run: probe the DVFSRC path itself, then
-        // fall back through soft devices to the generic broad-device path.
+        // Unset actuator property auto-detects DVFSRC first, then falls back to soft or broad devices.
         let mode_str = get_system_property(PROP_ACTUATOR_MODE, "");
         let actuator_mode = if mode_str == ACTUATOR_MODE_DVFSRC {
             if dvfsrc_actuator.available {
@@ -112,7 +103,6 @@ impl ThermalMonitor {
             logger.info("Actuator: SOFT (thermal-devfreq + cpu_adaptive only)");
             ActuatorMode::Soft
         } else {
-            // First run / prop empty: probe the DVFSRC path directly.
             if dvfsrc_actuator.available {
                 logger.info("Actuator: auto-detected DVFSRC (coordinated SoC OPP)");
                 ActuatorMode::Dvfsrc
@@ -136,9 +126,7 @@ impl ThermalMonitor {
         let thermal_fusion = ThermalFusion::new(&logger);
         let mut policy_manager = PolicyManager::new();
 
-        // Clamp persisted gains to sane bounds. learning.dat can carry a
-        // pathological PID state from a previous session; never trust it
-        // blindly or the daemon will permanently over-react.
+        // Clamp persisted PID gains so stale or corrupted learning.dat values cannot cause runaway throttling.
         let kp = learning_data.kp.clamp(PID_KP_MIN, PID_KP_MAX);
         let ki = learning_data.ki.clamp(PID_KI_MIN, PID_KI_MAX);
         let kd = learning_data.kd.clamp(PID_KD_MIN, PID_KD_MAX);
@@ -183,8 +171,7 @@ impl ThermalMonitor {
     }
 
     fn estimate_temp_gradient(&self) -> f32 {
-        // Rolling slope proxy: EWMA of per-sample temperature deltas over the
-        // filter window. Used as the "gradient" feature for the predictor.
+        // Mean per-sample temperature delta across the filter window, used as the predictor's gradient feature.
         if self.temp_filter.values.len() < 2 {
             return 0.0;
         }
@@ -214,18 +201,14 @@ impl ThermalMonitor {
 
         match self.actuator_mode {
             ActuatorMode::Dvfsrc => {
-                // Primary lever: coordinated SoC OPP via DVFSRC.
                 let _ = self.dvfsrc_actuator.apply(intensity, &self.logger);
-                // Also tick soft devices (gpu devfreq, cpu_adaptive) for
-                // secondary knobs that DVFSRC alone doesn't cover.
+                // Also drive soft devices (GPU devfreq, cpu_adaptive) for knobs DVFSRC alone does not cover.
                 for device in &mut self.soft_devices {
                     let _ = device.apply_intensity(intensity, &self.logger);
                 }
             }
             ActuatorMode::Soft => {
-                // Prefer soft-safe knobs that don't race the vendor thermal
-                // stack. Fall back to broad devices (cpuNN etc.) only if the
-                // device has no soft-safe cooling devices at all.
+                // Prefer soft-safe devices that avoid vendor HAL races; fall back to broad devices only if none exist.
                 let targets = if self.soft_devices.is_empty() {
                     &mut self.broad_devices
                 } else {
@@ -253,15 +236,8 @@ impl ThermalMonitor {
             let cpu_features = self.cpu_monitor.get_features(&self.logger);
             let is_screen_on = self.external_context.screen_state == ScreenState::On;
 
-            // Fuse CPU/SoC zone temp so we react to raw silicon heat, which
-            // lags battery temp by a wide margin on MTK (e.g. ~11C on MT6893).
-            // The control temp blends the smooth battery reading with the
-            // leading SoC max, keeping us responsive without chasing spikes.
-            //
-            // NOTE units: battery/temp (power_supply) is deci-degrees (310 =
-            // 31.0C) matching our control targets (360 = 36.0C), while
-            // thermal_zone*/temp is millidegrees (31000 = 31.0C). Normalize
-            // the zone reading to deci-degrees before blending.
+            // Blend leading SoC max into battery temp so control reacts before battery sensors lag silicon heat.
+            // Normalize thermal_zone millidegrees (/ 100) to match battery/temp deci-degrees (e.g. 360 = 36.0C).
             let soc_temp_deg10 = self.thermal_fusion
                 .get_max_cpu_temp()
                 .map(|t| t / 100)
@@ -286,8 +262,6 @@ impl ThermalMonitor {
                 &self.logger
             );
 
-            // Feed the predictive model with current state, then blend its
-            // proactive bias into the throttle so we act before temp climbs.
             let gradient_proxy = self.estimate_temp_gradient();
             self.predictive_model.observe(
                 now,
