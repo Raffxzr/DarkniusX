@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `-p <range>` parser matching `preloadbin/jni/main.c:267-285`.
+//! `-p <range>` parser matching `vmtouch` semantics.
 
 use super::size::parse_size;
 
@@ -23,9 +23,7 @@ pub struct PageRange {
 }
 
 /// Parse `<upper>`, `<lower>-`, `-<upper>`, or `<lower>-<upper>`.
-///
-/// Rounds `lower` down to a multiple of `page_size` before checking ordering
-/// against `upper`, preserving exact `vmtouch` v1.4.1 semantics.
+/// Rounds `lower` down to `page_size` before checking order against `upper` (vmtouch parity).
 pub fn parse_range(inp: &str, page_size: i64) -> Result<PageRange, String> {
     if page_size <= 0 {
         return Err("invalid page size".to_string());

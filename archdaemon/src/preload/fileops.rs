@@ -151,10 +151,7 @@ fn os_err_str(err: &io::Error) -> String {
     }
 }
 
-/// Process a single regular file or block device according to `cfg`.
-///
-/// Returns `Ok(())` on normal completion or skippable per-file warnings, and
-/// `Err(msg)` only on fatal errors (matching `vmtouch_file` in `main.c:377-512`).
+/// Returns `Ok(())` on normal completion or skippable per-file warnings, and `Err` only on fatal errors.
 pub fn process_file(
     path: &Path,
     cfg: &PreloadConfig,
@@ -262,8 +259,7 @@ pub fn process_file(
         return touch_via_pread(path, &fd, cfg, len_of_range, pages_in_range, obs);
     }
 
-    // Mmap path (Query, or Touch with TouchStrategy::Mmap).
-    // Note: Mmap touch matches C vmtouch parity; concurrent file truncation can raise SIGBUS.
+    // Mmap touch preserves vmtouch parity, though concurrent file truncation can raise SIGBUS.
     let map_len = usize::try_from(len_of_range).map_err(|_| {
         format!("unable to mmap file {path_disp} (range too large for address space)")
     })?;
@@ -284,7 +280,7 @@ pub fn process_file(
             "unable to mmap file {path_disp} ({}), skipping",
             os_err_str(&err)
         ));
-        // Roll back page count? C actually keeps total_pages only AFTER mmap succeeds (main.c:439-447).
+        // Exclude failed mappings from `total_pages` to match vmtouch accounting.
         stats.total_pages = stats.total_pages.saturating_sub(pages_in_range);
         return Ok(());
     }

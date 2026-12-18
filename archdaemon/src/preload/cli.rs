@@ -13,15 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Hand-written POSIX `getopt`-compatible CLI frontend for `vmtouch` v1.4.1 parity.
-//!
-//! Zero external CLI dependencies. Supports two modes:
-//! - `CliMode::StrictCompat` (`argv[0]` = `sys.darkniusx-preloadbin` / `darkniusx-preloadbin` / `preloadbin` / `vmtouch`):
-//!   exact original C behavior (`--help` and `-?` exit 1).
-//! - `CliMode::Subcommand` (`darkniusx-service preload ...`):
-//!   `--help` and `-?` print usage to stdout and exit 0, with only the `Usage:`
-//!   line changed to `Usage: darkniusx-service preload [OPTIONS] ... FILES OR DIRECTORIES ...`.
-//!   `-h` is ALWAYS hardlink counting, never help.
+//! POSIX `getopt`-compatible CLI frontend matching `vmtouch` v1.4.1.
+//! `-h` always counts hardlinks; `--help` and `-?` exit 0 in `Subcommand` mode and 1 in `StrictCompat`.
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
@@ -461,7 +454,6 @@ fn parse_args(args: &[OsString], mode: CliMode, page_size: i64) -> ParseOutcome 
             return ParseOutcome::UsageError(Some("unknown option -- -".to_string()));
         }
 
-        // Short option cluster: `-abc` or `-m500M` or `-vtm 500M`
         let mut pos = 1_usize;
         while pos < bytes.len() {
             let opt = bytes[pos];
@@ -631,8 +623,7 @@ fn crawl_batch(
         match reader.read_until(delim, &mut buf) {
             Ok(0) => break,
             Ok(_) => {
-                // Intentional deviation (Inventory §6 item 10): only strip trailing
-                // delimiter byte matching the active delimiter (do NOT strip '\n' in -0 mode).
+                // Strip only the active delimiter so filenames containing '\n' stay intact in -0 mode.
                 if buf.last() == Some(&delim) {
                     buf.pop();
                 }
@@ -646,7 +637,6 @@ fn crawl_batch(
     Ok(())
 }
 
-/// Entry point for both `StrictCompat` (`argv[0]` shim) and `Subcommand` (`preload`).
 pub fn run_cli(args: &[OsString], mode: CliMode) -> i32 {
     let page_size = system_page_size();
 
@@ -667,7 +657,6 @@ pub fn run_cli(args: &[OsString], mode: CliMode) -> i32 {
         }
     };
 
-    // Validation rules matching preloadbin/jni/main.c:731-744
     if parsed.touch && parsed.evict {
         return fatal_msg("invalid combination: -t and -e");
     }
@@ -703,7 +692,6 @@ pub fn run_cli(args: &[OsString], mode: CliMode) -> i32 {
         return 1;
     }
 
-    // Set up daemon mode (-d) and wait pipe (-w) before crawling.
     let mut exit_pipe_write: Option<i32> = None;
     if parsed.daemon {
         let mut pipe_fds = [-1_i32; 2];
@@ -739,7 +727,6 @@ pub fn run_cli(args: &[OsString], mode: CliMode) -> i32 {
             return 0;
         }
 
-        // Daemon child
         if parsed.wait {
             unsafe {
                 libc::close(pipe_fds[0]);

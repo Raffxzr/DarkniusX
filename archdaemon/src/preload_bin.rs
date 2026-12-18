@@ -13,11 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Lightweight standalone test binary for `preload` (Stage 2 differential harness).
-//!
-//! Compiles only the pure `std + libc` preload modules without pulling in
-//! Android-only `liblog` / bionic system-property FFI, so `cargo test --bin preload`
-//! and `tests/preload_diff.sh` work on plain Linux hosts as well as Termux.
+//! Standalone `preload` binary compiling only pure `std` + `libc` modules without
+//! Android FFI, so `cargo test --bin preload` and `tests/preload_diff.sh` run on Linux hosts and Termux.
 
 #[path = "preload/cli.rs"]
 mod cli;

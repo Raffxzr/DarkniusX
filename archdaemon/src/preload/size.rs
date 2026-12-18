@@ -14,10 +14,8 @@
 
 //! Size parsing and human-readable formatting matching vmtouch v1.4.1.
 
-/// Parse a size string with optional case-insensitive `k`/`m`/`g` suffix.
-///
-/// Matches `preloadbin/jni/main.c:237-261` without mutating the input or
-/// triggering float-to-int undefined behavior at `i64::MAX`.
+/// Parse a byte size with an optional case-insensitive `k`/`m`/`g` suffix.
+/// Rejects values >= 2^63 to avoid float-to-int overflow at `i64::MAX`.
 pub fn parse_size(inp: &str) -> Result<i64, String> {
     if inp.is_empty() {
         return Err("bad size format".to_string());
@@ -43,7 +41,6 @@ pub fn parse_size(inp: &str) -> Result<i64, String> {
     if trimmed.is_empty() {
         return Err("bad size format".to_string());
     }
-    // Reject trailing whitespace or non-numeric words like "inf"/"nan"
     if trimmed.ends_with(|c: char| c.is_ascii_whitespace()) {
         return Err("bad size format".to_string());
     }
@@ -54,8 +51,7 @@ pub fn parse_size(inp: &str) -> Result<i64, String> {
     }
 
     let scaled = val * (mult as f64);
-    // `i64::MAX as f64` rounds up to 2^63 (9223372036854775808.0).
-    // Reject anything >= 2^63 so the cast to `i64` is always in range.
+    // `i64::MAX as f64` rounds up to 2^63, so `>=` guards the `i64` cast.
     if !scaled.is_finite() || scaled >= (i64::MAX as f64) {
         return Err("size too large".to_string());
     }
@@ -63,7 +59,7 @@ pub fn parse_size(inp: &str) -> Result<i64, String> {
     Ok(scaled as i64)
 }
 
-/// Format a byte count into `N`, `NK`, `NM`, or `NG` matching `main.c:225-235`.
+/// Format a byte count into `N`, `NK`, `NM`, or `NG` (binary 1024 units).
 pub fn pretty_print_size(mut inp: i64) -> String {
     if inp < 1024 {
         return format!("{inp}");

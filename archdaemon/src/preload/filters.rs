@@ -79,7 +79,6 @@ impl FilterList {
     }
 }
 
-/// Extract the POSIX `basename` slice without allocation.
 fn posix_basename(mut bytes: &[u8]) -> &[u8] {
     while bytes.len() > 1 && bytes.last() == Some(&b'/') {
         bytes = &bytes[..bytes.len() - 1];

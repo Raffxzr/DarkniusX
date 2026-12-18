@@ -54,9 +54,7 @@ impl PreloadObserver for DaemonPreloadObserver {
     }
 }
 
-// ---------------------------------------------------------------------------
-// GamePreload (native in-process execution, SIGBUS-safe Pread strategy)
-// ---------------------------------------------------------------------------
+/// Preload a package's arm64 libs (or APK fallback) in-process via SIGBUS-safe `pread`.
 #[allow(non_snake_case)]
 pub fn GamePreload(package: &str) {
     std::thread::sleep(std::time::Duration::from_secs(5));

@@ -59,7 +59,7 @@ fn trim_decimal_zeros(s: &str) -> &str {
     }
 }
 
-/// Format the `\r[O o ] X/Y` residency chart matching `preloadbin/jni/main.c:329-350`.
+/// Format the `\r[O o ] X/Y` residency chart matching `vmtouch`.
 pub fn format_residency_chart(mincore: &[u8]) -> String {
     let pages_in_file = mincore.len();
     let pages_per_char = if pages_in_file <= RESIDENCY_CHART_WIDTH {
@@ -109,7 +109,6 @@ pub fn format_residency_chart(mincore: &[u8]) -> String {
     out
 }
 
-/// Format the human-readable summary matching `preloadbin/jni/main.c:773-786`.
 pub fn format_human_summary(
     stats: &Stats,
     action: ActionMode,
@@ -164,11 +163,8 @@ pub fn format_human_summary(
     out
 }
 
-/// Format the `-o kv` machine-readable summary.
-///
-/// Intentional deviation (Inventory §6 item 9): for `Touch` and `Evict`,
-/// reports `stats.total_pages` and `total_size` instead of C's buggy
-/// `total_pages_in_core` (which was pre-touch count for `-t` and `0` for `-e`).
+/// Format the `-o kv` summary; for `Touch`/`Evict`, reports `total_pages` and `total_size`
+/// instead of C vmtouch's pre-touch/zero `total_pages_in_core`.
 pub fn format_kv_summary(
     stats: &Stats,
     action: ActionMode,

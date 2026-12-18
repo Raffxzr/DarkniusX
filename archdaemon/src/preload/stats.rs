@@ -21,14 +21,12 @@ use super::filters::FilterList;
 /// How `-t` touches file pages into the OS page cache.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TouchStrategy {
-    /// `mmap(PROT_READ, MAP_SHARED)` + 1-byte-per-page volatile read.
-    /// Exact parity with C `vmtouch` (note: prone to `SIGBUS` if the file is
-    /// truncated concurrently by another process).
+    /// `mmap(PROT_READ, MAP_SHARED)` with 1-byte-per-page volatile reads (vmtouch parity).
+    /// Can raise `SIGBUS` if another process truncates the file concurrently.
     #[default]
     Mmap,
-    /// `pread(2)` in fixed-size chunks. Brings the same pages into page cache
-    /// without `SIGBUS` risk or virtual-address pressure (recommended inside
-    /// long-running daemons).
+    /// Fixed-size `pread(2)` reads; populates page cache without `SIGBUS` risk
+    /// or virtual-address pressure (preferred in long-running daemons).
     Pread,
 }
 
@@ -98,7 +96,6 @@ pub trait PreloadObserver {
     fn on_file_done(&mut self, _path: &Path, _mincore: &[u8]) {}
 }
 
-/// No-op observer for silent/unit-test runs.
 #[cfg(test)]
 #[derive(Debug, Default)]
 pub struct NullObserver {
