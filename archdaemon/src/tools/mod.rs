@@ -82,7 +82,6 @@ impl ToolResponse {
     }
 }
 
-/// Common interface implemented by native tool handlers.
 pub trait ToolRunner {
     fn name(&self) -> &'static str;
     fn handle_cli(&self, args: &[String]) -> ToolResponse;
@@ -205,7 +204,6 @@ fn reload_wait_pair() -> &'static (Mutex<()>, Condvar) {
     RELOAD_WAIT_PAIR.get_or_init(|| (Mutex::new(()), Condvar::new()))
 }
 
-/// Signal all tool worker threads to reload their JSON configuration files.
 pub fn notify_config_reload() {
     RELOAD_GEN.fetch_add(1, Ordering::Release);
     reload_flag().store(true, Ordering::Release);
@@ -237,7 +235,6 @@ pub fn wait_reload_timeout(flag: &AtomicBool, timeout: Duration) -> bool {
     flag.swap(false, Ordering::AcqRel)
 }
 
-/// Route `tool` CLI arguments (`[<subcmd>, <args...>]`) to the matching handler.
 pub fn execute_tool_command(args: &[String]) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
@@ -285,7 +282,6 @@ pub fn ensure_system_mount_enabled(module_root: &Path) {
     }
 }
 
-/// Apply persisted boot-time tool configurations during daemon startup.
 pub fn restore_on_boot() {
     if let Err(err) = fs::create_dir_all(TOOLS_DIR) {
         crate::log_warn!(
@@ -300,7 +296,6 @@ pub fn restore_on_boot() {
     crate::log_info!("tools", "tool boot restore completed");
 }
 
-/// Spawn background worker threads for scheduled maintenance and deep sleep monitoring.
 pub fn start_tool_workers() {
     if WORKERS_STARTED.swap(true, Ordering::AcqRel) {
         return;
