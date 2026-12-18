@@ -1,5 +1,3 @@
-// [FIX] Menggunakan blok buildscript agar plugin StringFog punya akses ke library XOR
-// [CRITICAL] Blok buildscript harus jadi blok pertama
 buildscript {
     repositories {
         google()
