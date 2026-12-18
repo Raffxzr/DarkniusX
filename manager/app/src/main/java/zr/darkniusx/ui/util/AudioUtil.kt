@@ -176,9 +176,8 @@ object AudioUtil {
         pendingPlays.clear()
         lastFocusStreamId = 0
 
-        // Use USAGE_MEDIA + CONTENT_TYPE_MUSIC (matching BgmManager) so AudioPolicyManager
-        // routes SFX strictly through STRATEGY_MEDIA (BT A2DP / LE Audio / wired headset)
-        // instead of sonification dual-routing that can leak to the phone speaker or drop on BT.
+        // Match BgmManager with USAGE_MEDIA/CONTENT_TYPE_MUSIC so AudioPolicyManager uses STRATEGY_MEDIA.
+        // Sonification dual-routing can leak to the phone speaker or drop on Bluetooth.
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -351,11 +350,7 @@ object AudioUtil {
         playResolved(context, queueIfUnloaded = false) { scrollSoundId }
     }
 
-    /**
-     * Plays the crisp focus-navigation sound (scroll2) for non-ribbon UI focus moves.
-     * Deduplicated against rapid repeats, suppressed briefly after action sounds (ok/cancel/notice),
-     * and stops any still-ringing previous focus stream to avoid muddy overlap.
-     */
+    /** Plays scroll2 for non-ribbon focus moves, stopping any active focus stream to avoid overlap. */
     fun playFocusMove() {
         if (!isGameHubActive) return
         if (!SoundEffectsState.enabled.value || !SoundEffectsState.scrollEnabled.value) return
@@ -397,10 +392,7 @@ object AudioUtil {
 
     fun playNoticeBack(context: Context) = playAction(context, SoundEffectsState.noticeEnabled.value) { noticeBackSoundId }
 
-    /**
-     * Plays the preloaded game-launch sound once if SFX are enabled and the sample is already loaded.
-     * Never queues a delayed play or blocks launch if the sample has not finished loading.
-     */
+    /** Plays the launch sound only if already loaded; never queues a delayed play or blocks launch. */
     fun playGameLaunch() {
         if (!isGameHubActive) return
         if (!SoundEffectsState.enabled.value) return

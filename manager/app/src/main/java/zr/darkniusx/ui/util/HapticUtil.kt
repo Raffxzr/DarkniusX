@@ -39,22 +39,17 @@ private const val PREFS = "settings"
 /** Detents a continuous slider is divided into, so a drag ticks instead of buzzing every frame. */
 private const val CONTINUOUS_TICKS = 100
 
-/** Default ON, so the app buzzes on a tap unless the user turns it off. */
 fun isTapHapticEnabled(context: Context): Boolean =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getBoolean(PREF_TAP_HAPTIC, true)
 
-/**
- * Live flag shared by the Settings row and the haptic hooks, so a change takes effect on the
- * next gesture without recomposing the screens.
- */
+/** Shared toggle state read directly by gesture hooks so changes apply without recomposing screens. */
 object TapHapticState {
     val enabled = mutableStateOf(true)
 
     /**
-     * Set by a control that owns its own feedback for this gesture, so the window hook stands down.
-     * Only meaningful within one gesture: the hook clears it on the next press, so a value that is
-     * never read (a gesture that ends in a drag) cannot leak into a later tap.
+     * Set by controls that handle their own feedback so the window hook stands down.
+     * Cleared on every press so a cancelled drag cannot leak into a later tap.
      */
     var suppressTap = false
     var suppressSound = false
@@ -70,7 +65,7 @@ fun setTapHapticEnabled(context: Context, enabled: Boolean) {
     TapHapticState.enabled.value = enabled
 }
 
-/** One pulse, honouring the toggle. VirtualKey is the tap type and respects the OS setting. */
+/** Uses VirtualKey so the pulse respects the OS haptic setting. */
 fun fireTapHaptic(haptic: HapticFeedback) {
     if (TapHapticState.enabled.value) {
         haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -78,9 +73,8 @@ fun fireTapHaptic(haptic: HapticFeedback) {
 }
 
 /**
- * Confirmation pulse for the toggle that turns haptics on: the switch is off while this runs, so
- * every other hook is gated out and the user would otherwise feel nothing at the moment of
- * enabling. Runs through the window decor view, with vibrator fallback so it reliably pulses.
+ * Fires unconditionally when enabling haptics, while the toggle is still off for other hooks.
+ * Falls back from the decor view to Vibrator if view haptics are suppressed.
  */
 fun fireConfirmHaptic(context: Context) {
     val decorView = (context as? android.app.Activity)?.window?.decorView
@@ -115,22 +109,8 @@ fun fireConfirmHaptic(context: Context) {
 }
 
 /**
- * Tap haptic for everything under the modifier.
- *
- * A whole-window modifier rather than per-control: it reaches the clickables this app passes
- * `indication = null` (the nav pills) and the M3 controls that carry their own ripple (Button,
- * IconButton, Switch), which a `LocalIndication` override would miss.
- *
- * The event is read at [PointerEventPass.Final], the last pass of an event. That is the whole
- * trick: `Final` is the only pass where a descendant's consumption is already visible, so
- * `isConsumed` there means "a control took this press". Reading it earlier (or asking
- * `waitForUpOrCancellation` for the up) returns nothing on this app, because `clickable` and
- * `toggleable` consume both the down and the up.
- *
- * Firing on a consumed up is what keeps a tap on empty space and a scroll silent, and the
- * long-press guard leaves a hold to the system's long-press feedback. The toggle is sampled at
- * the press rather than at the release, so turning the setting off still feels the press that
- * did it.
+ * Window-level tap haptic/SFX hook that reaches controls `LocalIndication` misses (e.g. `indication = null`).
+ * Reads `PointerEventPass.Final` so a consumed up indicates a descendant clickable handled the tap.
  */
 fun Modifier.tapHaptic(): Modifier = composed {
     val viewConfiguration = LocalViewConfiguration.current
@@ -156,15 +136,13 @@ fun Modifier.tapHaptic(): Modifier = composed {
                     up = change
                     break
                 }
-                // The down event arrives already consumed by whichever control took it; only a
-                // later event being consumed means the gesture became a scroll or a drag.
+                // Down is already consumed by the target control; later consumption means scroll or drag.
                 if (sawDownEvent && change.isConsumed) break
                 if (change.uptimeMillis - down.uptimeMillis > longPressTimeout) break
                 sawDownEvent = true
             }
 
-            // Read here, not at the press: the control's own handler runs in the Main pass, which
-            // is before this Final pass, so a flag it sets for this gesture is visible now.
+            // Control handlers run in Main before this Final pass, so gesture suppression flags are set now.
             val released = up
             val suppressedTap = TapHapticState.suppressTap
             val suppressedSound = TapHapticState.suppressSound

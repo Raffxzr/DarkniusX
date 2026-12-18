@@ -199,8 +199,7 @@ object BgmManager {
             val stepMs = fadeDurationMs / steps
             for (i in 1..steps) {
                 val t = i.toFloat() / steps.toFloat()
-                // Quadratic ease-out matches perceptual loudness so the fade-out sounds
-                // smooth all the way to silence instead of dropping off abruptly at the end.
+                // Quadratic ease-out approximates perceptual loudness for a smooth fade to silence.
                 val inv = 1f - t
                 duckMultiplier = target + (start - target) * (inv * inv)
                 applyEffectiveVolume()
@@ -1028,7 +1027,6 @@ object BgmManager {
         val updated = currentList.filterNot { it.id == trackId }
         _playlist.value = updated
 
-        // Move to staging area (including default track)
         _stagedTracks.value = listOf(trackToRemove) + _stagedTracks.value.filterNot { it.id == trackId }
         saveStagedToPrefs(appContext)
         savePlaylistToPrefs(appContext)
@@ -1084,7 +1082,6 @@ object BgmManager {
         val inPlaylist = _playlist.value.firstOrNull { it.id == trackId }
         val track = staged.firstOrNull { it.id == trackId } ?: inPlaylist ?: return
 
-        // Default track cannot be permanently deleted
         if (track.isDefault) return
 
         if (track.relativePath != null) {

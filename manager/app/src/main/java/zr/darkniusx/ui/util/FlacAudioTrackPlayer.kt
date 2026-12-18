@@ -29,11 +29,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
-/**
- * Robust standalone FLAC audio player using MediaExtractor, MediaCodec, and AudioTrack.
- * Handles high-resolution/24-bit FLAC streams and older Stagefright limitations where
- * standard MediaPlayer.prepare() fails.
- */
+/** MediaCodec/AudioTrack fallback for 24-bit FLAC and Stagefright streams where MediaPlayer.prepare() fails. */
 class FlacAudioTrackPlayer(
     private val file: File,
     var isLooping: Boolean = false,
@@ -202,7 +198,6 @@ class FlacAudioTrackPlayer(
                     continue
                 }
 
-                // Handle seek request
                 val seekPos = pendingSeekPositionMs
                 if (seekPos != null) {
                     pendingSeekPositionMs = null
@@ -215,7 +210,6 @@ class FlacAudioTrackPlayer(
                     isInputEOS = false
                 }
 
-                // 1. Feed input buffer
                 if (!isInputEOS) {
                     val inputIdx = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inputIdx >= 0) {
@@ -234,7 +228,6 @@ class FlacAudioTrackPlayer(
                     }
                 }
 
-                // 2. Drain output buffer
                 val outputIdx = codec.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
                 when {
                     outputIdx >= 0 -> {
@@ -244,7 +237,7 @@ class FlacAudioTrackPlayer(
                             outputBuf.position(bufferInfo.offset)
                             outputBuf.get(chunk, 0, bufferInfo.size)
 
-                            // Convert 24-bit PCM or Float to standard 16-bit PCM if needed
+                            // AudioTrack stays 16-bit PCM even when the decoder outputs float.
                             val pcm16Data = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
                                 convertFloatTo16BitPcm(chunk)
                             } else {
