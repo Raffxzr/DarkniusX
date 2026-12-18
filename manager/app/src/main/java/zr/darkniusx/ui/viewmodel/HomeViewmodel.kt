@@ -103,9 +103,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     if (doneApplying) profileApplyTimeoutJob?.cancel()
                     state.copy(
                         currentProfileValue = value,
-                        // The daemon has confirmed the switch, so the spinner has done its job.
-                        // Resolving on value rather than on the call returning is what keeps it
-                        // honest: applyProfile returns before the profile actually changes.
+                        // Clear applying state once the daemon emits the target profile; applyProfile returns asynchronously.
                         isProfileApplying = if (doneApplying) false else state.isProfileApplying
                     )
                 }
@@ -137,9 +135,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun fetchInitialSystemData() {
         viewModelScope.launch(Dispatchers.IO) {
-            // One ordered handshake. requestRootAccess() blocks on the su prompt, so the
-            // module check and the property read must not run before it returns -- reading
-            // them first is what produced a bogus "module not installed" on a rooted device.
+            // Wait for requestRootAccess() before probing the module; reading earlier falsely reports uninstalled.
             val isRooted = RootUtils.requestRootAccess()
             delay(STARTUP_STAGE_DWELL_MS)
 

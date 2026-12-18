@@ -50,10 +50,7 @@ class ApplistViewmodel : ViewModel() {
     companion object {
         private const val TAG = "ApplistViewmodel"
 
-        // A pull-to-refresh that finishes faster than this is held open until
-        // it reaches the floor. Package enumeration is usually quicker than the
-        // spinner takes to appear, so without a floor the indicator appears and
-        // clears in the same frame and the gesture looks like it did nothing.
+        // Minimum spinner visibility so fast package scans don't dismiss pull-to-refresh in one frame.
         private const val MIN_REFRESH_VISIBLE_MS = 1000L
         private val appsLock = Any()
         var apps by mutableStateOf<List<AppInfo>>(emptyList())
@@ -77,9 +74,7 @@ class ApplistViewmodel : ViewModel() {
         val isSystem: Boolean get() = (packageInfo.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) != 0)
         val uid: Int get() = packageInfo.applicationInfo?.uid ?: 0
 
-        // Filtering lowercases every label and package on every keystroke, and
-        // the labels are already resolved, so keep the folded forms alongside
-        // the original rather than reallocating them per search.
+        // Pre-lowercased for search filtering to avoid per-keystroke allocations.
         @IgnoredOnParcel
         internal val searchLabel: String = label.lowercase(Locale.getDefault())
         @IgnoredOnParcel
@@ -90,10 +85,7 @@ class ApplistViewmodel : ViewModel() {
 
     enum class SystemFilter { SHOW_ALL, ONLY_SYSTEM, HIDE_SYSTEM }
 
-    // Filters stack: flags are AND-ed across groups, and the two service-state
-    // flags are OR-ed with each other (neither or both checked = no service
-    // constraint), so Games + Disabled yields exactly the disabled games.
-    // HIDE_SYSTEM is the baseline, matching the old show_system_apps=false default.
+    // Filter groups are AND-ed; filterEnabled/filterDisabled are OR-ed (neither or both = unrestricted).
     var systemFilter by mutableStateOf(SystemFilter.HIDE_SYSTEM)
     var filterGames by mutableStateOf(false)
     var filterEnabled by mutableStateOf(false)
@@ -129,8 +121,7 @@ class ApplistViewmodel : ViewModel() {
 
     private val configPath = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json"
 
-    // One predicate for the list and for the per-option counts, so a count can
-    // never drift from what selecting that option would actually show.
+    // Shared by filteredApps and countIf so preview counts always match displayed results.
     private fun matchesFilters(
         app: AppInfo,
         query: String,
@@ -174,10 +165,7 @@ class ApplistViewmodel : ViewModel() {
         }
     }
 
-    // Built once: Collator.getInstance() is locale data lookup plus allocation,
-    // and it was being constructed inside the comparator, so a sort of a few
-    // hundred apps built one per comparison. The same instance is also reused
-    // for a stable locale ordering across searches.
+    // Reuse one Collator instance to avoid per-comparison locale lookups and allocations.
     private val appComparator: Comparator<AppInfo> = run {
         val collator = Collator.getInstance(Locale.getDefault())
         compareByDescending<AppInfo> { it.isEnabledInConfig }
@@ -218,10 +206,6 @@ class ApplistViewmodel : ViewModel() {
                 synchronized(appsLock) {
                     apps = loadedApps
                 }
-                // Hold the spinner for a beat even when the rebuild was faster
-                // than that. A pull-to-refresh that dismisses in the same frame
-                // it appears reads as a dropped gesture rather than a refresh,
-                // so the result is given a minimum on-screen time.
                 val elapsed = SystemClock.elapsedRealtime() - refreshStarted
                 val remaining = MIN_REFRESH_VISIBLE_MS - elapsed
                 if (remaining > 0) delay(remaining)

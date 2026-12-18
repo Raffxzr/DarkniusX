@@ -20,11 +20,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
 /**
- * Auto mode is a process-wide setting, but the Settings and Home screens each
- * resolve their own ViewModel instance, so a state change on one is invisible
- * to the other until the process restarts. This carries the change between
- * them. The persisted property stays the source of truth -- this only signals
- * that somebody changed it.
+ * Syncs auto-mode changes between the separate Settings and Home ViewModel instances.
+ * Persisted config remains the source of truth; this only broadcasts live updates.
  */
 object AutoModeBus {
 

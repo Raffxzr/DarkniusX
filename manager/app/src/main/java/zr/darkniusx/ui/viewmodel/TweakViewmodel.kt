@@ -63,7 +63,7 @@ class TweakViewModel : ViewModel() {
     var powersaveGovIndex by mutableStateOf<Int?>(null)
     var performanceGovIndex by mutableStateOf<Int?>(null)
     var freqOffsetIndex by mutableStateOf<Float?>(null)
-    val offsetLabels = listOf("Disabled", "90%", "80%", "70%", "60%", "50%", "40%") // These are used as values for PropertyUtils, so we should keep them as is or map them
+    val offsetLabels = listOf("Disabled", "90%", "80%", "70%", "60%", "50%", "40%") // Persisted as config values; do not localize.
 
 
     var availableIOSchedulers by mutableStateOf<List<String>?>(null)
@@ -75,14 +75,7 @@ class TweakViewModel : ViewModel() {
     var isMaliGpuAvailable by mutableStateOf<Boolean?>(null)
     var availableMaliGovernors by mutableStateOf<List<String>?>(null)
 
-    /**
-     * These three lists are interpolated into `Shell.cmd` argument strings for the
-     * module's own CLI, so an entry that is not a bare token would be able to
-     * break out of the argument. The kernel writes them, but they are still file
-     * contents: filter at the point of parsing rather than trusting the source.
-     * Only [A-Za-z0-9._+-] is allowed, which covers every governor, I/O
-     * scheduler and Mali governor name in use.
-     */
+    /** Whitelist kernel node tokens before interpolating them into Shell.cmd arguments. */
     private val SAFE_NODE_TOKEN = Regex("[A-Za-z0-9._+-]+")
 
     private fun parseNodeTokens(raw: String): List<String> =
@@ -241,15 +234,7 @@ class TweakViewModel : ViewModel() {
         }
     }
     
-    /**
-     * Re-reads only the values the renderer and refresh-rate tiles show.
-     *
-     * [loadAllConfiguration] does a full sweep: it also reads governor files and touches
-     * every tweak property, so running it just to notice a prop change made by the module
-     * or another app is wasteful. This lighter read is safe to call repeatedly, and it only
-     * writes when a value actually changed so a poll does not recompose the tiles for
-     * nothing.
-     */
+    /** Lightweight poll for renderer and refresh-rate tiles; updates state only on change. */
     suspend fun refreshDisplayState(context: Context) = withContext(Dispatchers.IO) {
         val rawRenderer = PropertyUtils.get("debug.hwui.renderer")
         val configuredRenderer = ConfigUtils.load().renderer
@@ -384,12 +369,7 @@ class TweakViewModel : ViewModel() {
         if (hasMali) {
             isMaliGpuAvailable = true
 
-            // The node is behind a glob (`*.mali`). Was `cat /sys/class/devfreq/
-            // *.mali/available_governors` through a shell for the expansion.
-            // `SuFile.listFiles()` goes through the root shell, so the matching
-            // no longer needs a process; the read goes through readRootFile
-            // rather than File.readText, which is inherited from java.io.File
-            // and would open an unprivileged FileInputStream.
+            // Use readRootFile instead of SuFile.readText(), which inherits an unprivileged FileInputStream.
             val maliGovs = try {
                 SuFile("/sys/class/devfreq").listFiles()
                     ?.firstOrNull { it.name.endsWith(".mali") }

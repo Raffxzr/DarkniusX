@@ -93,10 +93,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * The toggle owns its own feedback instead of leaning on the window hook. Turning it on pulses
-     * through the decor view, which the hook cannot do because the flag is still false while this
-     * runs; turning it off stays silent, and [TapHapticState.suppressTap] stands the hook down so
-     * switching feedback off cannot be the one action that still buzzes.
+     * Fires confirm haptic manually when enabling (the window hook still sees false during the click)
+     * and sets [TapHapticState.suppressTap] when disabling so turning feedback off stays silent.
      */
     fun onTapHapticToggle(enabled: Boolean) {
         if (enabled) fireConfirmHaptic(getApplication())
@@ -123,8 +121,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setAutoMode(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(autoMode = enabled)
         val state = if (enabled) "0" else "1"
-        // Home and Settings are separate ViewModel instances, so the home
-        // screen cannot see this state change on its own. Broadcast it.
+        // Broadcast to HomeViewModel, which holds a separate instance.
         AutoModeBus.notify(state)
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.setBool("auto_mode", !enabled)
