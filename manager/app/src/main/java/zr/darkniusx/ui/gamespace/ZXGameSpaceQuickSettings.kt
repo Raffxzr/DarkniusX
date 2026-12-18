@@ -132,12 +132,7 @@ import zr.darkniusx.ui.component.RegisterGamepadActions
 import zr.darkniusx.ui.component.ZenithSlider
 import zr.darkniusx.ui.component.gamepadFocusOutline
 
-/**
- * Material 3 Expressive Quick Settings panel anchored to the right edge.
- *
- * Displays real-time Network and Bluetooth status, dynamic Input Mode hero,
- * and draggable Media Volume and Screen Brightness sliders.
- */
+/** Right-edge Quick Settings overlay for network, Bluetooth, input mode, volume, and brightness. */
 @Composable
 internal fun ZXGameSpaceQuickSettingsOverlay(
     visible: Boolean,
@@ -151,14 +146,12 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val inputManager = remember(context) { context.getSystemService(Context.INPUT_SERVICE) as? InputManager }
     val bluetoothManager = remember(context) { context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager }
 
-    // Volume control state (0f..1f fraction matching ZenithSlider)
     val maxVol = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
     var volFraction by remember(audioManager) {
         val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
         mutableFloatStateOf((curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f))
     }
 
-    // Display brightness control state (0.01f..1f fraction matching ZenithSlider)
     val activity = context as? Activity
     var brightnessFraction by remember(activity) {
         val windowAttr = activity?.window?.attributes?.screenBrightness ?: -1f
@@ -172,7 +165,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         mutableFloatStateOf(currentBrightness.coerceIn(0.01f, 1f))
     }
 
-    // Hardware status monitoring
     val network = rememberQuickNetworkState(connectivityManager)
     val systemWifiEnabled = rememberQuickWifiEnabled(context, refreshKey = visible)
     var wifiSsidRefreshTick by remember { mutableIntStateOf(0) }
@@ -259,7 +251,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         name = "QuickSettings",
         modifier = Modifier.fillMaxSize()
     ) {
-        // Scrim overlay - dismiss on tap outside
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(animationSpec = motion.defaultEffectsSpec()),
@@ -278,7 +269,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             )
         }
 
-        // Floating panel sliding in from right side with spring bouncy animation
         AnimatedVisibility(
             visible = visible,
             enter = slideInHorizontally(
@@ -325,7 +315,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 16.dp)
                     ) {
-                        // Header
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -375,19 +364,16 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             }
                         }
 
-                        // Bento Widgets Scrollable Container
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .verticalScroll(scrollState),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                        // Bento Row 1: Network (Wi-Fi Toggle / Hold for Dialog) & Bluetooth (BT Toggle / Hold for Dialog)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Wi-Fi / Network Bento Card (tap to toggle Wi-Fi, hold to open Wi-Fi dialog)
                             val netCategory = when {
                                 isWifiOn -> stringResource(R.string.quick_settings_net_wifi)
                                 network.isCellular -> stringResource(R.string.quick_settings_net_cellular)
@@ -449,7 +435,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 }
                             }
 
-                            // Bluetooth Bento Card (tap to toggle Bluetooth, hold to open Bluetooth dialog)
                             val btHeadline = when {
                                 !isBtOn -> stringResource(R.string.quick_settings_value_none)
                                 connectedBtNames.size == 1 -> connectedBtNames[0]
@@ -510,7 +495,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             }
                         }
 
-                        // Bento Row 2: Input Mode Hero Bento Card
                         val connectedGamepad = inputDevices.firstOrNull {
                             it.kind == QuickInputKind.Controller
                         }
@@ -521,7 +505,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Bento Row 3: Media Volume Slider Bento Card
                         BentoSliderCard(
                             icon = when {
                                 volFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
@@ -543,7 +526,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Bento Row 4: Display Brightness Slider Bento Card
                         BentoSliderCard(
                             icon = when {
                                 brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
@@ -596,10 +578,6 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     }
 }
 
-/**
- * Pure Material 3 Bento Stat Card.
- * Compact, borderless filled surface with prominent icon container, category label, and headline status.
- */
 @Composable
 internal fun BentoStatCard(
     icon: ImageVector,
@@ -713,10 +691,6 @@ internal fun BentoStatCard(
     }
 }
 
-/**
- * Pure Material 3 Input Mode Hero Bento Card.
- * Expressively morphs between Touch Screen and Gamepad modes upon user input or controller detection.
- */
 @Composable
 internal fun BentoInputHeroCard(
     isGamepad: Boolean,
@@ -811,10 +785,6 @@ internal fun BentoInputHeroCard(
     }
 }
 
-/**
- * Pure Material 3 Slider Bento Card.
- * Borderless filled container with real-time value percentage and haptic ZenithSlider.
- */
 @Composable
 internal fun BentoSliderCard(
     icon: ImageVector,

@@ -128,7 +128,7 @@ internal data class QuickBtDeviceEntry(
 private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
 private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry> = withContext(Dispatchers.IO) {
-    // 1. Read saved networks ONLY as metadata lookup (networkId + security) for in-range networks.
+    // Load saved networks for networkId and security lookup; only scanned in-range networks are shown.
     val savedBySsid = LinkedHashMap<String, Pair<Int, String>>()
     val savedOut = Shell.cmd("cmd wifi list-networks 2>/dev/null").exec().out
     val savedRegex = Regex("^(\\d+)\\s+(.+?)\\s{2,}(\\S+)\\s*$")
@@ -146,8 +146,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    // 2. Read live connected SSID + RSSI + Frequency directly from `cmd wifi status` FIRST
-    // so a stale `connectedSsid` parameter can never shadow a freshly switched network.
+    // Prefer live status from cmd wifi status so a stale connectedSsid does not shadow a recent switch.
     val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
     var liveConnectedSsid: String? = null
     var liveConnectedRssi: Int? = null
@@ -173,7 +172,6 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         liveConnectedSsid = connectedSsid?.takeIf { it.isNotBlank() && it != "Wi-Fi" && it != "<unknown ssid>" }
     }
 
-    // 3. Parse ONLY actually nearby / in-range networks from live scan results.
     val entriesBySsid = LinkedHashMap<String, QuickWifiEntry>()
 
     fun recordScanEntry(ssid: String, rssi: Int?, freqMhz: Int?, flags: String) {
@@ -204,8 +202,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    // Primary: `cmd wifi list-scan-results`
-    // AOSP columns: BSSID  Frequency  RSSI  Age(sec)  SSID  Flags
+    // AOSP list-scan-results columns: BSSID  Frequency  RSSI  Age(sec)  SSID  Flags
     val scanOut = Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
     val scanPrefixRegex = Regex("^([0-9a-fA-F:]{17})\\s+(\\d+)\\s+(-?\\d+)\\s+([0-9.]+)\\s+(.*)$")
     for (raw in scanOut) {
@@ -223,7 +220,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         recordScanEntry(ssidPart, rssi, freqMhz, flagsPart)
     }
 
-    // Fallback: `wpa_cli -i wlan0 scan_results` (tab-separated: bssid \t freq \t rssi \t flags \t ssid)
+    // Fallback wpa_cli scan_results columns (tab-separated): bssid, freq, rssi, flags, ssid.
     if (entriesBySsid.isEmpty()) {
         val wpaOut = Shell.cmd("wpa_cli -i wlan0 scan_results 2>/dev/null").exec().out
         for (raw in wpaOut) {
@@ -237,7 +234,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    // Ensure currently connected SSID is always present at top with live RSSI & band.
+    // Keep the currently connected SSID in the list even if missing from scan results.
     val activeSsid = liveConnectedSsid
     if (!activeSsid.isNullOrBlank()) {
         val existing = entriesBySsid[activeSsid]
@@ -283,9 +280,8 @@ private val WIFI_CONFIG_STORE_PATHS = listOf(
 )
 
 /**
- * Looks up a saved network's security type and passphrase in memory from Android's
- * WifiConfigStore.xml so `cmd wifi connect-network` can switch to it natively via WifiService.
- * Never logs or persists the passphrase.
+ * Reads a saved network's security and passphrase from WifiConfigStore.xml for `cmd wifi connect-network`.
+ * Kept in memory only; never logged or persisted.
  */
 private fun readSavedWifiCredentials(targetSsid: String): SavedWifiCred? {
     for (path in WIFI_CONFIG_STORE_PATHS) {
@@ -421,7 +417,7 @@ private suspend fun toggleBluetoothDeviceConnection(
     val device: BluetoothDevice = runCatching { adapter.getRemoteDevice(mac) }.getOrNull() ?: return false
     val methodName = if (connect) "connect" else "disconnect"
 
-    // Try A2DP and HEADSET profile proxies first (covers audio & headsets when permitted).
+    // Connect or disconnect via hidden A2DP/HEADSET proxy methods when permitted.
     for (profileId in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
         val proxy = withTimeoutOrNull(1500L) {
             suspendCancellableCoroutine<BluetoothProfile?> { cont ->
@@ -522,14 +518,12 @@ internal fun QuickSettingsWifiDialog(
         }
     }
 
-    // Quietly refresh list when connected SSID changes after Wi-Fi has settled.
     LaunchedEffect(connectedSsid) {
         if (visible && isWifiOn && !isSettlingWifi) {
             entries = loadWifiEntries(connectedSsid)
         }
     }
 
-    // Clear connecting state immediately once the target SSID reports connected.
     LaunchedEffect(connectedSsid, entries, busySsid) {
         val target = busySsid ?: return@LaunchedEffect
         if (connectedSsid == target || entries.any { it.ssid == target && it.isConnected }) {
@@ -541,7 +535,6 @@ internal fun QuickSettingsWifiDialog(
         busySsid = entry.ssid
         scope.launch {
             connectWifiEntry(entry)
-            // Poll briefly until Wi-Fi links up (exits immediately once connected).
             for (attempt in 0 until 15) {
                 delay(400L)
                 if (busySsid != entry.ssid) break
@@ -560,7 +553,6 @@ internal fun QuickSettingsWifiDialog(
         }
     }
 
-    // Trigger a fresh hardware scan when opening while Wi-Fi is already enabled & settled.
     LaunchedEffect(visible, isWifiOn, isSettlingWifi) {
         if (!visible || !isWifiOn || isSettlingWifi) return@LaunchedEffect
         withContext(Dispatchers.IO) {
@@ -588,7 +580,6 @@ internal fun QuickSettingsWifiDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -650,7 +641,6 @@ internal fun QuickSettingsWifiDialog(
                 }
             }
 
-            // Body
             if (!isWifiOn) {
                 Box(
                     modifier = Modifier
@@ -753,7 +743,6 @@ internal fun QuickSettingsWifiDialog(
                 }
             }
 
-            // Footer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -958,7 +947,6 @@ internal fun QuickSettingsBluetoothDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1016,7 +1004,6 @@ internal fun QuickSettingsBluetoothDialog(
                 }
             }
 
-            // Body
             if (!isBtOn) {
                 Box(
                     modifier = Modifier
@@ -1151,7 +1138,6 @@ internal fun QuickSettingsBluetoothDialog(
                 }
             }
 
-            // Footer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

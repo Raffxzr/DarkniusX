@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import zr.darkniusx.ui.component.GamepadInput
 
-/** Active GameSpace stage / tab driving context-sensitive button hints. */
 internal enum class GameSpaceScreenId {
     Welcome,
     WelcomeExpanded,
@@ -32,7 +31,6 @@ internal enum class GameSpaceScreenId {
     Settings,
 }
 
-/** Focused control kind inside GameSpace, when observable from focus callbacks. */
 internal enum class GameSpaceFocusKind {
     None,
     RibbonTile,
@@ -48,11 +46,8 @@ internal enum class GameSpaceFocusKind {
 }
 
 /**
- * GameSpace-only observable state for the bottom [GameSpaceHintBar].
- *
- * Mutations must happen only from side effects / callbacks (never during
- * composition). Every slot tracks its last writer token so a late blur or
- * screen exit cannot clear a newer owner's state.
+ * Mutate only from side effects or callbacks, never during composition.
+ * Each slot tracks its owner token so a late blur or exit cannot clear a newer owner's state.
  */
 internal object GameSpaceHintState {
     var screen: GameSpaceScreenId by mutableStateOf(GameSpaceScreenId.Welcome)

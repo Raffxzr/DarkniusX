@@ -32,13 +32,7 @@ import zr.darkniusx.ui.component.LocalGamepadFocusEnabled
 import zr.darkniusx.ui.component.RootAppDialog
 import zr.darkniusx.ui.util.AudioUtil
 
-/**
- * GameSpace bridge over [AZenithDialog] hosted in [RootAppDialog].
- *
- * Centralizes [GameSpaceOverlayState] acquisition/release, [LocalGamepadFocusEnabled],
- * dismiss cancel SFX, haze blur backdrop, scrim, corner personalization (`azShape`), and
- * enter/exit motion so every GameSpace modal matches Main Manager.
- */
+/** Wraps [AZenithDialog] so Game Space modals share Main Manager's dialog chrome while tracking overlay state and gamepad focus. */
 @Composable
 internal fun GameSpaceDialog(
     visible: Boolean,

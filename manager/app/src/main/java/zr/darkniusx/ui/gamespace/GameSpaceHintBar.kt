@@ -63,11 +63,7 @@ internal data class GameSpaceHintItem(
     @param:StringRes val labelRes: Int,
 )
 
-/**
- * Maps the active GameSpace screen + focused control to the buttons that are
- * genuinely handled on that screen. L1/R1, Select, L2, and R2 are omitted
- * because `ZXGameSpaceTopBar` already renders badges for them.
- */
+/** Omits L1/R1, Select, L2, and R2 because `ZXGameSpaceTopBar` already renders badges for them. */
 internal fun resolveGameSpaceHints(
     screen: GameSpaceScreenId,
     focusKind: GameSpaceFocusKind,
@@ -123,11 +119,8 @@ internal fun resolveGameSpaceHints(
 }
 
 /**
- * Compact console-style button legend placed in `ZXGameSpaceTopBar` to the
- * right of the `AZenith [GAME SPACE]` wordmark (or directly beside the category
- * tabs while the wordmark is hidden). Uses the same spring geometry as the
- * wordmark so its horizontal position glides smoothly as the wordmark appears
- * or hides. Purely decorative: never takes focus and never consumes touches.
+ * Non-interactive top-bar button legend (never takes focus or touches).
+ * Matches the wordmark spring specs so its position glides in sync when the logo toggles.
  */
 @Composable
 internal fun GameSpaceHintBar(
