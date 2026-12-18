@@ -5,22 +5,14 @@ use nix::time::{ clock_gettime, ClockId };
 use std::fs;
 use std::path::PathBuf;
 
-use super::android_ffi::__system_property_get; // Import FFI
-use super::constants::*; // Import constants
-
-// ============================================================================
-// MONOTONIC TIME UTILITIES
-// ============================================================================
+use super::android_ffi::__system_property_get;
+use super::constants::*;
 
 pub fn get_monotonic_time() -> u64 {
     clock_gettime(ClockId::CLOCK_MONOTONIC)
         .map(|ts| ts.tv_sec() as u64)
         .unwrap_or(0)
 }
-
-// ============================================================================
-// UTILITY FUNCTIONS
-// ============================================================================
 
 pub fn get_system_property(key: &str, default: &str) -> String {
     let prop_name = CString::new(key).unwrap();
@@ -70,8 +62,7 @@ pub fn get_data_path() -> PathBuf {
         return PathBuf::from(DEFAULT_DATA_PATH);
     }
 
-    // One-time brand migration: if the new dir has no learning.dat yet, copy
-    // one over from a legacy rianixia dir so history isn't lost on upgrade.
+    // One-time upgrade migration: copy learning.dat from legacy rianixia dirs when absent.
     let new_dat = path.join(LEARNING_DATA_FILENAME);
     if !new_dat.exists() {
         for legacy in LEGACY_DATA_PATHS {
@@ -106,10 +97,6 @@ pub fn get_int_property(key: &str, default: i32) -> i32 {
     let val = get_system_property(key, &default.to_string());
     val.parse().unwrap_or(default)
 }
-
-// ============================================================================
-// TEMPERATURE FILTER
-// ============================================================================
 
 pub struct TemperatureFilter {
     pub values: VecDeque<i32>,

@@ -1,10 +1,6 @@
 use std::fs;
 use super::android_ffi::Logger;
 
-// ============================================================================
-// EXTERNAL CONTEXT AWARENESS
-// ============================================================================
-
 const CURRENT_NOW_PATH: &str = "/sys/class/power_supply/battery/current_now";
 const CHARGER_TYPE_PATH: &str = "/sys/class/power_supply/charger/type";
 const CHARGER_ONLINE_PATH: &str = "/sys/class/power_supply/charger/online";

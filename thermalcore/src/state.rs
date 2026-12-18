@@ -1,9 +1,5 @@
 use serde::{ Deserialize, Serialize };
 
-// ============================================================================
-// THERMAL STATE DEFINITIONS
-// ============================================================================
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum ThermalState {
     Normal,

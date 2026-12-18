@@ -2,10 +2,6 @@ use std::ffi::{ CString, CStr };
 use std::os::raw::{ c_char, c_int, c_uchar };
 use super::constants::PROP_AUDIT_LOGS_ENABLED;
 
-// ============================================================================
-// FFI BINDINGS - Android System Properties and Logging
-// ============================================================================
-
 pub const ANDROID_LOG_DEBUG: c_int = 3;
 pub const ANDROID_LOG_INFO: c_int = 4;
 pub const ANDROID_LOG_WARN: c_int = 5;
@@ -20,10 +16,6 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn __system_property_get(name: *const c_uchar, value: *mut c_uchar) -> c_int;
 }
-
-// ============================================================================
-// LOGGING UTILITIES
-// ============================================================================
 
 pub struct Logger {
     pub tag: CString,

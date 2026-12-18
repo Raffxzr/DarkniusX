@@ -8,10 +8,6 @@ use super::learning::ThermalAI;
 use super::utils::TemperatureFilter;
 use super::context::ExternalContext;
 
-// ============================================================================
-// SIMULATOR FOR TESTING
-// ============================================================================
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SimulationTrace {
     timestamp: u64,

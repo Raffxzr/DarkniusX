@@ -1,16 +1,11 @@
 pub const PROP_BIGDATA_PATH: &str = "persist.sys.rynx.thermalcore-bigdata.path";
 pub const DEFAULT_DATA_PATH: &str = "/data/vendor/rynx_thermal_data";
-/// Previous-brand data dirs. On first run with an empty new dir, a readable
-/// `learning.dat` found here is copied over (one-time migration).
+/// Legacy data dirs checked for one-time `learning.dat` migration on first run.
 pub const LEGACY_DATA_PATHS: &[&str] = &[
     "/data/vendor/rianixia_thermal_data",
     "/data/local/tmp/rianixia_thermal_data",
 ];
 pub const LEARNING_DATA_FILENAME: &str = "learning.dat";
-
-// ============================================================================
-// CONTEXT AWARENESS & AI CONSTANTS
-// ============================================================================
 
 pub const VAR_HIGH_THRESHOLD: f32 = 0.15;
 pub const VAR_LOW_THRESHOLD: f32 = 0.05;
@@ -32,10 +27,6 @@ pub const PID_KD_MAX: f32 = 0.05;
 pub const PID_INTEGRAL_LIMIT: f32 = 100.0;
 pub const PID_DEADBAND_RAW: f32 = 30.0; // 3.0C hysteresis below target before throttling
 pub const COOLING_FLOOR: f32 = 0.02; // below this intensity, force full release
-
-// ============================================================================
-// SYSTEM CONSTANTS
-// ============================================================================
 
 pub const HISTORY_WINDOW: usize = 200;
 pub const CPU_LOAD_WINDOW: usize = 10;
@@ -75,7 +66,6 @@ pub const PREDICT_BIAS_HORIZON_SECS: u64 = 45;
 pub const PREDICT_STATS_LOG_INTERVAL: usize = 50;
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
 
-// DVFSRC actuation
 pub const DVFSRC_SYSFS_PATH: &str = "/sys/kernel/helio-dvfsrc";
 pub const DVFSRC_FLOOR: f32 = 0.05; // below this intensity, release (OPP 0)
 pub const PROP_ACTUATOR_MODE: &str = "persist.sys.rynx.actuator";
