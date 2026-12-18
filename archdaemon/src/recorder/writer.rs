@@ -23,7 +23,6 @@ pub fn parse_session_name(csv_name: &str) -> (String, u64) {
     let stem = csv_name.strip_suffix(".csv").unwrap_or(csv_name);
     let parts: Vec<&str> = stem.rsplitn(3, '_').collect();
     if parts.len() == 3 {
-        // parts[0] = time, parts[1] = date, parts[2] = rest of pkg
         let (date, time) = (parts[1], parts[0]);
         if date.len() == 8 && time.len() == 6 && date.chars().all(|c| c.is_ascii_digit()) && time.chars().all(|c| c.is_ascii_digit()) {
             let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
@@ -78,11 +77,8 @@ pub fn build_summary_json(sess: &Session, reason: StopReason, incomplete: bool) 
 }
 
 pub fn build_summary_json_rows(csv: &str, pkg: &str, profile: &str, start_epoch: u64, duration: u64, reason: StopReason, incomplete: bool) -> String {
-    // Recovery path (daemon died mid-session): the CSV holds only
-    // per-second ft_avg/ft_max, not the per-frame histograms, so
-    // low1/low01/jank stay null here. Only the live session path can
-    // merge delta histograms. Keys/values otherwise identical to
-    // build_summary_json.
+    // Recovery summary from a leftover CSV: histograms are unavailable, so low1/low01/jank
+    // stay null while the remaining schema matches `build_summary_json`.
     let samples = parse_csv_rows(csv);
     let st = stats(&samples);
     format!(
@@ -107,7 +103,7 @@ pub fn build_summary_json_rows(csv: &str, pkg: &str, profile: &str, start_epoch:
     )
 }
 
-/// temps are tenths of °C; -1 is the missing sentinel (kept numeric).
+/// Temps are tenths of °C; -1 is kept numeric as the missing sentinel.
 fn temp_json(tenths: i64) -> String {
     if tenths < 0 {
         "-1".to_string()
@@ -139,7 +135,7 @@ fn temp_delta_json(tenths: Option<i64>) -> String {
 pub struct SummaryStats {
     pub fps_avg: i64,
     pub fps_min: i64,
-    /// avg/min over samples with fps > 0 (excludes warmup/loading zeros).
+    /// Average/min over samples with `fps > 0` (excludes warmup/loading zeros).
     pub fps_active_avg: i64,
     pub fps_active_min: i64,
     pub cpu_max: i64,
@@ -161,9 +157,8 @@ fn fps_avg_min(values: &[i64]) -> (i64, i64) {
     (avg, min)
 }
 
-/// Streaming equivalent of `stats()`: keeps only aggregates, so a long
-/// recording does not need to retain one `Sample` per second in memory.
-/// The values produced by `to_stats()` are identical to `stats(&samples)`.
+/// Streaming equivalent of `stats()` that retains only aggregates instead of every sample.
+/// Produces identical values to `stats(&samples)`.
 #[derive(Debug, Clone, Default)]
 pub struct SampleAccum {
     fps_all_sum: i64,
@@ -284,9 +279,8 @@ pub fn stats(samples: &[Sample]) -> SummaryStats {
     }
 }
 
-/// `bat_temp` is stored in tenths of °C with about 1 °C resolution, so a
-/// computed delta carries roughly ±1 °C of noise. The -1 sentinel and values
-/// outside a sane -20..100 °C range are ignored.
+/// Filter out the `-1` sentinel and readings outside -20..100 °C (in tenths of °C).
+/// Battery sensors have ~1 °C resolution, so deltas carry ~±1 °C quantization noise.
 fn valid_bat_temp(tenths: i64) -> Option<i64> {
     if tenths != -1 && (-200..=1000).contains(&tenths) {
         Some(tenths)
@@ -330,7 +324,7 @@ fn parse_temp(s: &str) -> i64 {
         s.parse::<f64>().map(|v| (v * 10.0).round() as i64).unwrap_or(-1)
     } else if let Ok(v) = s.parse::<i64>() {
         if v > 20000 {
-            v / 100 // legacy milli-degree integers
+            v / 100
         } else {
             v
         }
@@ -342,10 +336,8 @@ fn parse_temp(s: &str) -> i64 {
 pub fn parse_csv_rows(content: &str) -> Vec<Sample> {
     let mut it = content.lines();
     let header = it.next().unwrap_or("");
-    // Parse by header name, not position: recovery must handle the legacy
-    // 16-column files (with gpu_temp), the 15-column ones, the current
-    // 16-column ones (cpu_freq_m), and v1 files without refresh_hz. Missing
-    // optional columns read -1.
+    // Resolve columns by header name so recovery handles legacy 15/16-column and v1 CSV layouts.
+    // Missing optional columns default to -1.
     let names: Vec<&str> = header.split(',').map(|s| s.trim()).collect();
     let col = |name: &str| names.iter().position(|n| *n == name);
     let t_i = col("t").unwrap_or(0);
@@ -374,8 +366,7 @@ pub fn parse_csv_rows(content: &str) -> Vec<Sample> {
             t: get(t_i),
             fps: get(fps_i),
             refresh_hz: get_opt(refresh_i),
-            // Per-second frametime is only needed for the live path;
-            // the recovery summary cannot rebuild histograms from it.
+            // Recovery cannot reconstruct histograms from per-second frametime cells.
             ft_avg_tenths: frametime::FT_MISSING,
             ft_max_tenths: frametime::FT_MISSING,
             cpu_temp: temp_opt(cpu_i),
@@ -424,23 +415,20 @@ mod tests {
     fn csv_row_frametime_render() {
         let mut s = sample(120, 500, 1000, 4000);
         s.t = 7;
-        s.ft_avg_tenths = 167; // 16.7 ms
-        s.ft_max_tenths = 335; // 33.5 ms
+        s.ft_avg_tenths = 167;
+        s.ft_max_tenths = 335;
         let line = s.to_csv();
         let cols: Vec<&str> = line.split(',').collect();
         assert_eq!(cols.len(), 16);
         assert_eq!(cols[3], "16.7");
         assert_eq!(cols[4], "33.5");
-        // Order preserved: t,fps,refresh_hz,ft_avg,ft_max,...
         assert_eq!(s.to_csv().split(',').take(5).collect::<Vec<_>>(),
             vec!["7", "120", "120", "16.7", "33.5"]);
-        // Overflow max renders as >=500.0 and keeps 16 columns.
         let mut o = sample(60, 500, 1000, 4000);
         o.ft_max_tenths = frametime::FT_OVERFLOW;
         let ol = o.to_csv();
         assert!(ol.split(',').nth(4).unwrap() == ">=500.0", "{}", ol);
         assert_eq!(ol.split(',').count(), 16);
-        // Missing values stay -1.
         let m = sample(60, 500, 1000, 4000).to_csv();
         let mc: Vec<&str> = m.split(',').collect();
         assert_eq!(mc[3], "-1");
@@ -459,8 +447,8 @@ mod tests {
         assert_eq!(st.fps_min, 60);
         assert_eq!(st.fps_active_avg, 75);
         assert_eq!(st.fps_active_min, 60);
-        assert_eq!(st.cpu_max, 600); // 60.0°C
-        assert_eq!(st.bat_start, Some(400)); // 40.0°C
+        assert_eq!(st.cpu_max, 600);
+        assert_eq!(st.bat_start, Some(400));
         assert_eq!(st.bat_end, Some(400));
         assert_eq!(st.bat_delta, Some(0));
         assert_eq!(st.bat_min, Some(400));
@@ -470,7 +458,6 @@ mod tests {
 
     #[test]
     fn fps_active_excludes_zero_fps() {
-        // 18 warmup zeros + real frames: plain avg is dragged down, active is not.
         let mut rows = Vec::new();
         for _ in 0..18 {
             rows.push(sample(0, 600, 1000, 4000));
@@ -493,7 +480,7 @@ mod tests {
 
     #[test]
     fn csv_row_roundtrip() {
-        let mut rows = vec![sample(60, 1032, 1000, 4000)]; // 103.2°C
+        let mut rows = vec![sample(60, 1032, 1000, 4000)];
         rows[0].t = 3;
         let line = rows[0].to_csv();
         assert!(line.contains(",103.2,"), "temp rendered as decimal: {}", line);
@@ -501,18 +488,16 @@ mod tests {
         let back = parse_csv_rows(&csv);
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].fps, 60);
-        assert_eq!(back[0].cpu_temp, 1032); // round-trips back to tenths
+        assert_eq!(back[0].cpu_temp, 1032);
     }
 
     #[test]
     fn csv_row_roundtrip_legacy_mc() {
-        // Pre-units files stored milli-°C integers.
         let csv = "t,fps,ft_avg,ft_max,cpu_temp,gpu_temp,bat_temp,gpu_freq,gpu_load,cpu_freq_l,cpu_freq_b,cpu_load,ma,mv,bat_lvl\n1,55,-1,-1,100322,-1,43000,350000000,-1,1450000,2284000,-1,737,3925,11";
         let back = parse_csv_rows(csv);
         assert_eq!(back.len(), 1);
-        assert_eq!(back[0].cpu_temp, 1003); // 100°C read back from 100322 mc (approx)
+        assert_eq!(back[0].cpu_temp, 1003);
         assert_eq!(back[0].bat_temp, 430);
-        // normalize check: legacy gpu_freq is raw Hz → kept as-is on parse; new files store kHz later via sampler scaling
     }
 
     #[test]
@@ -524,7 +509,7 @@ mod tests {
         let st = stats(&rows);
         assert_eq!(st.bat_start, Some(430));
         assert_eq!(st.bat_end, Some(460));
-        assert_eq!(st.bat_delta, Some(30)); // +3.0 °C
+        assert_eq!(st.bat_delta, Some(30));
         assert_eq!(st.bat_min, Some(430));
         assert_eq!(st.bat_max, Some(460));
     }
@@ -536,7 +521,7 @@ mod tests {
             with_bat(sample(60, 500, 1000, 4000), 390),
         ];
         let st = stats(&rows);
-        assert_eq!(st.bat_delta, Some(-40)); // -4.0 °C (cooler)
+        assert_eq!(st.bat_delta, Some(-40));
         assert_eq!(st.bat_min, Some(390));
         assert_eq!(st.bat_max, Some(430));
     }
@@ -595,7 +580,6 @@ mod tests {
 
     #[test]
     fn bat_stats_out_of_range_ignored() {
-        // -300 and 1200 tenths are outside the sane -20..100 °C range.
         let rows = vec![
             with_bat(sample(60, 500, 1000, 4000), 430),
             with_bat(sample(60, 500, 1000, 4000), -300),
@@ -622,7 +606,7 @@ mod tests {
         assert_eq!(cols.len(), 16);
         assert_eq!(cols[5], "50.0"); // cpu_temp
         assert_eq!(cols[6], "40.0"); // bat_temp
-        assert_eq!(cols[7], "-1"); // gpu_freq stays, GPU temp is gone
+        assert_eq!(cols[7], "-1"); // gpu_freq
         assert_eq!(cols[10], "2200000"); // cpu_freq_m
     }
 

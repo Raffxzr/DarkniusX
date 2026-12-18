@@ -13,50 +13,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! FPS Recorder — owns recording state, sampling and file writing.
+//! FPS recorder: manages recording state, 1 Hz sampling, and CSV/JSON output.
 //!
-//! Triggered from the floating monitor: the app writes `start` | `stop` to
-//! API/record_cmd (inotify file watch), the daemon writes API/record_state
-//! (`idle` | `recording <csv filename>`) for the overlay to read.
+//! IPC: app writes `start` | `stop` to `API/record_cmd`; daemon writes
+//! `idle` | `recording <csv>` to `API/record_state`. Output lands in
+//! `frameratedata/<pkg>_<yyyyMMdd_HHmmss>.{csv,json}`.
 //!
-//! Storage (root config base, e.g. /data/adb/.config/DarkniusX):
-//!   frameratedata/<pkg>_<yyyyMMdd_HHmmss>.csv   — one row per second
-//!   frameratedata/<pkg>_<yyyyMMdd_HHmmss>.json  — session summary
-//!
-//! CSV column units (header is fixed; unavailable values are always -1):
-//!   t        seconds since session start
-//!   fps      frames/second (from API/current_fps, stale >3s reads -1)
-//!   ft_avg   ms, 1 decimal (from API/current_frametime delta; -1 if invalid)
-//!   ft_max   ms, 1 decimal — upper edge of worst bucket; ">=500.0" for
-//!            the >= 500 ms overflow bucket; -1 if invalid
-//!   cpu_temp °C (thermal zone matched by type name; milli-°C / 100, 1 decimal)
-//!   bat_temp °C (thermal zone *battery*, else supply temp; ~1 °C resolution)
-//!   gpu_freq kHz (GED current_freqency, actual current; devfreq/kgsl cur_freq
-//!            is in Hz → /1000)
-//!   gpu_load percent 0-100 (devfreq gpu_load, else load/10; -1 if absent)
-//!   cpu_freq_l kHz (lowest cpufreq policy; scaling_cur_freq, actual current)
-//!   cpu_freq_m kHz (middle cpufreq policy on 3+ cluster SoCs; -1 otherwise)
-//!   cpu_freq_b kHz (highest cpufreq policy; actual current)
-//!   cpu_load percent 0-100 (from /proc/stat deltas)
-//!   ma       milliamps (current_now uA / 1000, signed)
-//!   mv       millivolts (voltage_now uV / 1000)
-//!   bat_lvl  percent
-//! Every numeric column is rendered as-is, so no reader has to guess units;
-//! the JSON summary repeats them under its `units` object.
-//!
-//! Sampling performs no shell forks — every input is a direct file read.
-//! Frame-time metrics (low1/low01/jank) are computed from the per-frame
-//! histogram in API/current_frametime (see the `frametime` submodule):
-//! delta histograms are merged into one session histogram and the worst
-//! 1% / 0.1% means are taken at stop. `fps.avg`/`fps.min` stay per-second
-//! FPS based. jank counts frames over twice the refresh period; low1
-//! needs >= 100 valid frames and low01 >= 1000, otherwise null — never
-//! a fabricated value. The recovery path (summary rebuilt from a leftover
-//! CSV) has no histograms, so its low1/low01/jank stay null.
-//!
-//! Submodules: `sampler` (sysfs reads), `frametime` (current_frametime
-//! diff + session histogram + lows), `writer` (CSV/JSON output +
-//! summary math), `retention` (session cleanup).
+//! CSV units (missing values are `-1`, no shell forks during sampling):
+//! - `t`: seconds since start; `fps`: frames/s (stale >3s -> -1); `refresh_hz`: Hz
+//! - `ft_avg`, `ft_max`: ms, 1 decimal (`>=500.0` for >= 500 ms overflow)
+//! - `cpu_temp`, `bat_temp`: °C, 1 decimal; `gpu_freq`, `cpu_freq_{l,m,b}`: kHz
+//! - `gpu_load`, `cpu_load`, `bat_lvl`: percent 0-100; `ma`: mA; `mv`: mV
 
 pub mod frametime;
 pub mod retention;
@@ -79,14 +46,11 @@ pub const CURRENT_FRAMETIME_PATH: &str = "/data/adb/.config/DarkniusX/API/curren
 pub const SESSION_CSV_HEADER: &str =
     "t,fps,refresh_hz,ft_avg,ft_max,cpu_temp,bat_temp,gpu_freq,gpu_load,cpu_freq_l,cpu_freq_m,cpu_freq_b,cpu_load,ma,mv,bat_lvl";
 
-/// Minimum session length — shorter sessions are discarded (no JSON).
+/// Sessions shorter than this are discarded without writing a JSON summary.
 pub const MIN_SESSION_SECS: u64 = 30;
-/// Retention budget kept by finalize.
 pub const RETENTION_MAX_SESSIONS: usize = 30;
 pub const RETENTION_MAX_BYTES: u64 = 20 * 1024 * 1024;
-/// Flush the CSV every N samples (rows), not every row.
 pub const FLUSH_EVERY: usize = 5;
-/// Debounce repeated start/stop commands.
 pub const CMD_DEBOUNCE_MS: u64 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -123,9 +87,7 @@ pub struct Sample {
     pub refresh_hz: i64,
     /// Per-second mean frame time in tenths of a ms; -1 = no valid delta.
     pub ft_avg_tenths: i64,
-    /// Per-second worst frame time in tenths of a ms (upper edge of the
-    /// highest non-empty bucket); -1 = no valid delta, -2 = >= 500 ms
-    /// overflow bucket (rendered ">=500.0").
+    /// Tenths of a ms (upper edge of highest bucket); -1 = invalid, -2 = >= 500 ms overflow.
     pub ft_max_tenths: i64,
     pub cpu_temp: i64,
     pub bat_temp: i64,
@@ -162,8 +124,7 @@ impl Sample {
         }
     }
 
-    /// Temp columns are stored in tenths of °C (milli-°C/100) and rendered
-    /// as a decimal ("103.2"); -1 stays the missing-value sentinel.
+    /// Renders temps from tenths of °C to one decimal ("103.2"), keeping -1 as missing.
     pub fn to_csv(&self) -> String {
         format!(
             "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
@@ -193,8 +154,7 @@ pub struct Session {
     pub csv_path: PathBuf,
     pub json_path: PathBuf,
     pub writer: BufWriter<std::fs::File>,
-    /// Streaming aggregates for the JSON summary. Replaces the old
-    /// `Vec<Sample>` that grew by one entry per second for the whole session.
+    /// Streaming aggregates for the JSON summary to avoid retaining all rows in memory.
     pub sample_accum: writer::SampleAccum,
     pub rows_since_flush: usize,
     /// One sample per second, deadline-based: next_deadline += 1s after each
@@ -202,8 +162,7 @@ pub struct Session {
     pub next_deadline: Instant,
     /// `t` of the most recently written row (for finalize's last sample).
     pub last_written_t: i64,
-    /// Wall-clock ms of the previous `sample_once` call, for the
-    /// frametime diagnostic (`dt_ms`); 0 before the first tick.
+    /// Wall-clock ms of the previous `sample_once` call for `dt_ms` logging (0 before first tick).
     pub last_sample_ms: i64,
     pub began_at: Instant,
     cpu_temp_path: Option<PathBuf>,
@@ -221,11 +180,9 @@ pub struct Session {
     pub session_hist: Vec<u64>,
     /// Total valid frames in `session_hist` (low1/low01 gates on this).
     pub session_frames: u64,
-    /// Accumulated jank frames (see `frametime::count_jank`).
     pub session_jank: u64,
     /// Whether any tick ever had a usable refresh rate for jank counting.
     pub session_jank_known: bool,
-    /// Whether any valid frametime delta was seen at all.
     pub has_frametime: bool,
 }
 
@@ -261,8 +218,7 @@ impl Recorder {
         self.active.is_some()
     }
 
-    /// Reset record_state to "idle" if the previous daemon left it saying
-    /// "recording" (and build the summary from the leftover CSV).
+    /// Rebuild summary from any leftover recording CSV after a crash and reset state to "idle".
     pub fn recover(&self, _ctx: &DaemonContext) {
         let _ = std::fs::create_dir_all(FRAMERATEDATA_DIR);
         let state = read_trimmed(RECORD_STATE_PATH);
@@ -270,7 +226,6 @@ impl Recorder {
             if let Some(rest) = s.strip_prefix("recording ") {
                 let csv_name = rest.trim();
                 if !csv_name.is_empty() {
-                    // Sanitize: we only look inside frameratedata/.
                     let csv_path = Path::new(FRAMERATEDATA_DIR).join(csv_name);
                     if csv_path.exists() {
                         if let Err(e) = Self::build_summary_from_csv(&csv_path, csv_name) {
@@ -286,7 +241,6 @@ impl Recorder {
         retention::apply_retention();
     }
 
-    /// Handle a record_cmd write ("start" | "stop").
     pub fn handle_cmd(&mut self, ctx: &mut DaemonContext, cmd_raw: &str) {
         let cmd = cmd_raw.trim();
         if cmd.is_empty() {
@@ -406,10 +360,8 @@ impl Recorder {
         Ok(csv_name)
     }
 
-    /// Per-loop tick: deadline-based sampling, never silently skip a t.
-    /// Milliseconds (rounded up) until the next sample deadline, or `None`
-    /// when not recording. The main loop polls for exactly this long so the
-    /// loop's own work never accumulates lag against the 1 s deadlines.
+    /// Milliseconds (rounded up) until the next sample deadline, or `None` when idle.
+    /// Used as the main loop poll timeout so loop work does not drift the 1 s schedule.
     pub fn ms_until_next_tick(&self) -> Option<i32> {
         self.active.as_ref().map(|s| {
             let d = s.next_deadline.saturating_duration_since(Instant::now());
@@ -422,7 +374,6 @@ impl Recorder {
             return;
         }
 
-        // Game session checks every tick (ticks run at ~1s while recording).
         match read_gameinfo_pkg() {
             None => {
                 self.finalize(ctx, StopReason::GameClosed);
@@ -437,8 +388,7 @@ impl Recorder {
             }
         }
 
-        // Deadline catch-up: write every overdue row (written late if the
-        // loop fell behind, never skipped).
+        // Catch up overdue deadlines so no `t` is silently skipped.
         let now = Instant::now();
         if let Some(sess) = self.active.as_mut() {
             while now >= sess.next_deadline {
@@ -450,14 +400,12 @@ impl Recorder {
         }
     }
 
-    /// Always-run teardown: flush CSV, (maybe) write JSON, retention, notify.
     pub fn finalize(&mut self, _ctx: &mut DaemonContext, reason: StopReason) {
         let Some(mut sess) = self.active.take() else {
             return;
         };
 
-        // Catch up all overdue ticks so no `t` is silently skipped, then
-        // write the final sample so duration matches the rows.
+        // Drain overdue deadlines and emit a final sample so rows cover the full duration.
         let now = Instant::now();
         while now >= sess.next_deadline {
             let t = sess.next_deadline.duration_since(sess.began_at).as_secs() as i64;
@@ -474,7 +422,6 @@ impl Recorder {
         let duration = sess.began_at.elapsed().as_secs();
         let duration_str = format!("{:02}:{:02}", duration / 60, duration % 60);
 
-        // Flush the CSV writer before reading the file.
         if let Err(e) = sess.writer.flush() {
             crate::log_error!("recorder", "csv flush failed path={:?} error={}", sess.csv_path, e);
         }
@@ -517,10 +464,6 @@ impl Recorder {
 fn read_trimmed(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok().map(|s| s.trim().to_string())
 }
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
 
 fn read_gameinfo_pkg() -> Option<String> {
     let content = std::fs::read_to_string(GAME_INFO_PATH).ok()?;

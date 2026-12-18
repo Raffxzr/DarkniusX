@@ -25,8 +25,7 @@ fn mtime_secs(p: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Retention: keep the last 30 sessions / 20 MB total, delete the oldest.
-/// Called from finalize and from startup recovery.
+/// Enforce session count and byte budgets (called from finalize and startup recovery).
 pub fn apply_retention() {
     let dir = Path::new(FRAMERATEDATA_DIR);
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -41,9 +40,8 @@ pub fn apply_retention() {
             let mtime = mtime_secs(&path);
             pairs.push((path, mtime, bytes));
         } else if ext == "json" || ext == "tmp" {
-            // A failed write_json_atomic leaves `<name>.json.tmp`, and a
-            // recovered/manually trimmed session can leave an orphan `.json`.
-            // Neither is ever counted or removed by the CSV-only sweep.
+            // Clean up orphan `.json` and leftover `.json.tmp` files without a paired `.csv`,
+            // since the CSV sweep below never visits them.
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let stem = name
                 .strip_suffix(".json.tmp")
@@ -94,17 +92,14 @@ mod tests {
             std::fs::write(dir.join(format!("{}.csv", base)), format!("{}\n0,60,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1\n", crate::recorder::SESSION_CSV_HEADER)).unwrap();
             std::fs::write(dir.join(format!("{}.json", base)), "{}").unwrap();
         }
-        // fake old CSVs (40 files > 30)
         for i in 0..5 {
             let base = format!("pkg_{:04}", i);
             let p = dir.join(format!("{}.csv", base));
-            // age them
             let _ = p;
         }
         let kept = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(kept, (RETENTION_MAX_SESSIONS + 5) * 2);
         let _ = std::fs::remove_dir_all(&dir);
-        // NOTE: apply_retention targets FRAMERATEDATA_DIR in production; this test
-        // only guards the sort/count logic via the same file layout.
+        // `apply_retention` targets `FRAMERATEDATA_DIR` directly; this test only verifies fixture layout.
     }
 }
