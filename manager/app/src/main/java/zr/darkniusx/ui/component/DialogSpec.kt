@@ -55,10 +55,7 @@ enum class DialogStyle {
     BodyOnly,
 }
 
-/**
- * A dialog's appearance, so call sites pick a preset instead of restating colours and metrics.
- * Only the fields a given style actually reads are meaningful.
- */
+/** Appearance preset for [AZenithDialog]; only fields read by [style] take effect. */
 data class DialogSpec(
     val style: DialogStyle = DialogStyle.Basic,
     val minWidth: Dp = 280.dp,
@@ -77,10 +74,8 @@ data class DialogSpec(
         /** Backup / restore options and plain confirmations. */
         val Confirm = DialogSpec(minWidth = 350.dp, maxWidth = 500.dp)
 
-        /** The exit confirmation, with its leading icon disc. */
         val Exit = DialogSpec(style = DialogStyle.IconTop, minWidth = 280.dp, maxWidth = 340.dp)
 
-        /** Blocking progress. Not dismissable. */
         val Loading = DialogSpec(
             style = DialogStyle.BodyOnly,
             minWidth = 100.dp,
@@ -89,7 +84,6 @@ data class DialogSpec(
             dismissible = false
         )
 
-        /** Blocking install progress. Not dismissable. */
         val Installing = DialogSpec(
             style = DialogStyle.BodyOnly,
             minWidth = 280.dp,
@@ -99,7 +93,6 @@ data class DialogSpec(
     }
 }
 
-/** The M3 icon disc: a filled circle behind a tinted icon, which is how dialogs lead with an icon. */
 @Composable
 fun DialogIconDisc(
     icon: ImageVector,
@@ -161,7 +154,6 @@ fun DialogActions(
     }
 }
 
-/** Standard M3 dialog title. */
 @Composable
 fun DialogTitle(text: String, centered: Boolean = false) {
     Text(
@@ -173,7 +165,6 @@ fun DialogTitle(text: String, centered: Boolean = false) {
     )
 }
 
-/** Body copy on [MaterialTheme.colorScheme.onSurfaceVariant]. */
 @Composable
 fun DialogBody(text: String, centered: Boolean = false) {
     Text(

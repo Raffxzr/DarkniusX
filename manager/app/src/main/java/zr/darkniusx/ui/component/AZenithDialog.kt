@@ -76,18 +76,8 @@ import zr.darkniusx.ui.theme.accentTint
 import zr.darkniusx.ui.theme.azShape
 
 /**
- * The one dialog shell. Every dialog in the app goes through here, so motion, layout and the
- * global animation toggle are decided in one place instead of per call site.
- *
- * Two rules the layout depends on, both learned by breaking them first: the scrim and the card
- * are separate [AnimatedVisibility] nodes, and the card's node carries the card's own bounds — a
- * fullscreen parent would resolve [origin] against screen coordinates and the dialog would grow
- * from the middle of the screen instead of the control that opened it.
- *
- * [origin] is the trigger position normalised against the root (0..1), which is what
- * `DialogOriginState.origin` produces. It is rebased into card-local space before use.
- *
- * [animate] false drops straight to a plain M3 popup with no motion.
+ * Shared dialog shell. Scrim and card stay in separate [AnimatedVisibility] nodes sized to the card so [origin] scales from the trigger.
+ * [origin] is normalized to root bounds (0..1) and rebased into card-local space.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -139,12 +129,9 @@ fun AZenithDialog(
             Log.d("PAD", "dialog opened dismissible=${spec.dismissible}")
             if (!GamepadInput.active) return@LaunchedEffect
             dialogRequester.requestFocus()
-            // Focusing the root is not enough: Cross invokes the activation of
-            // an outlined control, so step into the first button/checkbox and
-            // retry briefly while the dialog's content is being laid out.
+            // Step into the first outlined control (Cross requires row activation) and retry while layout settles.
+            // Always attempt at least once because the previous screen's row may still hold activation on frame 1.
             val seedStart = android.os.SystemClock.uptimeMillis()
-            // Always make at least one attempt: the previous screen's row can
-            // still be the published activation during the frame the dialog opens.
             for (attempt in 0 until 16) {
                 withFrameNanos { }
                 val moved = runCatching {
@@ -162,14 +149,9 @@ fun AZenithDialog(
                     "ms=${android.os.SystemClock.uptimeMillis() - seedStart}"
             )
         } else if (wasVisible) {
-            // The dialog's focused node is disposed along with it and nothing re-seeds focus,
-            // so without this the d-pad has nothing to move from once a dialog closes.
             wasVisible = false
             if (!GamepadInput.active) return@LaunchedEffect
-            // The card's exit transition is Motion.DurationShort4 (200ms). Restoring
-            // before it finishes focuses a dialog row that is still composed but on
-            // its way out; when that row is disposed focus vanishes with it and X
-            // has nothing left to activate. Wait for the rows to be gone first.
+            // Wait past the exit transition (DurationShort4) so focus does not restore onto a dying dialog row.
             kotlinx.coroutines.delay(Motion.DurationShort4.toLong() + 80L)
             if (!GamepadInput.active) return@LaunchedEffect
             val returned = GamepadFocusNav.restoreFocus()
@@ -182,8 +164,7 @@ fun AZenithDialog(
             .onGloballyPositioned { rootSize = it.size }
             .focusRequester(dialogRequester)
             .focusGroup()
-            // Circle / B: the shared key watch defers to the dialog shell while
-            // one is open, so dismiss here and keep the animated hide path.
+            // Shared key watch defers to the dialog shell while open, so handle dismiss here to keep animated hide.
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
                     event.nativeKeyEvent.repeatCount == 0 &&
@@ -206,9 +187,7 @@ fun AZenithDialog(
             }
             .gamepadKeyWatch()
             .focusProperties {
-                // A dialog is modal: while it is up a d-pad may not walk out to the
-                // screen behind. canFocus cannot express this — a deactivated node is
-                // searched into, not pruned — so the exit is cancelled outright.
+                // Trap d-pad focus inside the modal dialog (canFocus = false does not stop focus from escaping).
                 if (visible) onExit = { cancelFocusChange() }
             }
     ) {
@@ -237,8 +216,7 @@ fun AZenithDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(scrimColor)
-                    // Tapping the scrim dismisses, but it must not be a d-pad stop:
-                    // it covers the screen, so focus would land on the dim layer.
+                    // Keep the full-screen scrim out of d-pad focus search while remaining tap-to-dismiss.
                     .focusProperties { canFocus = false }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -303,8 +281,7 @@ fun AZenithDialog(
                         .background(
                             if (isBlurEnabled) Color.Transparent else containerColor
                         )
-                        // Block pointer input while the dialog is animating out so rapid taps
-                        // on the same spot cannot trigger options inside the closing card.
+                        // Swallow pointer events during exit animation so rapid taps cannot hit closing controls.
                         .then(
                             if (!visible) {
                                 Modifier.pointerInput(Unit) {

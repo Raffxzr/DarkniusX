@@ -49,8 +49,7 @@ fun ExitConfirmDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        // A dialog window is its own composition: the activity's key watch never
-        // sees these keys, so the outline would stay off without this.
+        // Dialog window is a separate composition, so attach key watch here or the focus outline stays off.
         modifier = Modifier.gamepadKeyWatch(),
         icon = {
             Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)

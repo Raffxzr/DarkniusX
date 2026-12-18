@@ -79,9 +79,7 @@ fun RootDialogsProvider(content: @Composable () -> Unit) {
             LocalRootDialogs provides dialogs,
             LocalSharedTransitionScope provides this
         ) {
-            // The whole main window, dialogs included, so one tap hook covers everything
-            // composed inline. The bottom sheet and Dialog hosts are separate windows and
-            // carry their own.
+            // Covers inline content and dialogs in the main window; bottom sheets and Dialog windows attach their own.
             Box(modifier = Modifier.fillMaxSize().tapHaptic()) {
                 content()
                 dialogs.values.forEach { it() }
@@ -395,10 +393,7 @@ private fun ConfirmDialog(
     }
 }
 
-/**
- * Thin wrapper over [AZenithDialog] for confirm-style dialogs: title, body, and a cancel/confirm
- * row. Kept so existing call sites keep working — they just get the shared motion now.
- */
+/** Confirm-style [AZenithDialog] wrapper with title, custom body, and cancel/confirm actions. */
 @Composable
 fun CustomContentDialog(
     visible: Boolean,

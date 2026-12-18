@@ -84,13 +84,6 @@ import zr.darkniusx.ui.theme.ACCENT_TINT_BLUR
 import zr.darkniusx.ui.theme.accentTint
 import zr.darkniusx.ui.util.tapHaptic
 
-/**
- * How a sheet presents its rows.
- *
- * [Action] is a tap-to-run list, [SingleSelect] a radio group, [MultiSelect] a
- * checkbox group. One sheet surface serves all three so callers do not hand-roll
- * a fourth container.
- */
 enum class SheetRowStyle(val isSelectable: Boolean) {
     /** Tap-to-run list. */
     Action(false),
@@ -102,11 +95,6 @@ enum class SheetRowStyle(val isSelectable: Boolean) {
     MultiSelect(true),
 }
 
-/**
- * One row in [AZenithSheet].
- *
- * [selected] drives the radio/check affordance and is ignored for [SheetRowStyle.Action].
- */
 data class SheetItem(
     val label: String,
     val summary: String? = null,
@@ -117,19 +105,7 @@ data class SheetItem(
     val animateLabel: Boolean = false,
 )
 
-/**
- * The app's one bottom sheet.
- *
- * Replaces the hand-rolled sheet in `OptionPickerSheet` and the callers of
- * the hand-rolled sheet, so the corner radius, drag handle, blur and inset padding
- * are defined once and every sheet matches.
- *
- * Blur follows the `expressive_blur_ui` pref like the rest of the app. The input
- * is [HazeInput.Backdrop], not [HazeInput.Sources]: a `ModalBottomSheet` is its
- * own Dialog window, so the page's source lives in the window behind it and
- * `Sources` resolves to nothing there. `Backdrop` samples whatever is behind the
- * window and falls back to the sources.
- */
+/** Shared modal bottom sheet; uses [HazeInput.Backdrop] since its dialog window cannot sample page [HazeInput.Sources]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AZenithSheet(
@@ -160,13 +136,7 @@ fun AZenithSheet(
     )
 }
 
-/**
- * Variant for sheets whose body is free-form scrolling content (a log list, a
- * rendered changelog) rather than a fixed item list.
- *
- * The caller owns the scroll container and pads its own bottom for spacing; the
- * sheet already lifts it clear of the navigation bars.
- */
+/** Free-form content variant of [AZenithSheet]; caller owns scrolling while the sheet handles navigation bar padding. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AZenithSheetContent(
@@ -224,10 +194,7 @@ private fun AZenithSheet(
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    // Hides the sheet with an animation, then calls the caller's onDismiss and the
-    // afterHide callback. Material invokes onDismissRequest only after its own
-    // scrim/drag hide has completed, so that callback must not try to hide again.
-    // This helper is only for in-content/programmatic dismissals.
+    // For programmatic/in-content dismissal only; scrim/drag already hides before onDismissRequest.
     val hideSheet: (() -> Unit) -> Unit = hideSheet@{ afterHide ->
         if (sheetState.targetValue == SheetValue.Hidden) return@hideSheet
         scope.launch {
@@ -255,33 +222,21 @@ private fun AZenithSheet(
     val scheme = MaterialTheme.colorScheme
 
     ModalBottomSheet(
-        // ModalBottomSheet already animates itself to Hidden before invoking this
-        // callback for scrim taps, drag dismissal, and back. Hiding again here
-        // races the dialog teardown and can leave the app window non-interactive.
+        // Do not call sheetState.hide() here: M3 already hid before invoking this, and hiding again races teardown.
         onDismissRequest = currentOnDismiss,
         sheetState = sheetState,
-        // Paint the sheet base on ModalBottomSheet's own Surface instead of
-        // Color.Transparent so Material 3's expressive spring overshoot on open
-        // fills the bottom extension seamlessly instead of revealing a gap.
-        // When blur is enabled, HazeInput.Backdrop draws over the content
-        // Column on top of this base.
+        // Paint base color on the sheet Surface so spring overshoot on open does not reveal a bottom gap.
+        // When blur is on, HazeInput.Backdrop draws over this base on the content Column.
         containerColor = sheetSurface.base,
         scrimColor = if (scheme.surfaceContainerLowest == Color.Black) Color.Black.copy(alpha = 0.5f) else scheme.scrim.copy(alpha = 0.32f),
         shape = shape,
         dragHandle = null,
-        // The sheet is its own dialog window, so its system-bar appearance is
-        // not inherited from the activity. The surface painted here is dark
-        // (rememberSheetBase), so force light status/nav icons; otherwise M3
-        // derives them from the content color and renders dark-on-dark.
+        // Dialog window does not inherit activity bar appearance; force light icons over the dark sheet surface.
         properties = ModalBottomSheetProperties(
             isAppearanceLightStatusBars = false,
             isAppearanceLightNavigationBars = false,
         ),
-        // Status bar only: safeDrawing would also inset the navigation bars, and
-        // this sheet's surface is applied to the content Column, so M3's own
-        // inset padding lands outside the surface and the sheet is cut off
-        // nav-bar-height short when dragged to the top. The rows and the
-        // free-form callers pad for the navigation bars themselves.
+        // Status bar only so nav-bar inset stays inside the styled Column instead of cutting the sheet short.
         contentWindowInsets = { WindowInsets.statusBars }
     ) {
         Column(
@@ -293,9 +248,7 @@ private fun AZenithSheet(
                 .tapHaptic()
                 .navigationBarsPadding()
         ) {
-            // Drawn rather than Material's own dragHandle: the stock handle is a
-            // pill sized for the stock sheet shape and does not sit right against
-            // this sheet's wider corner radius.
+            // Custom drag handle sized for the wider 28dp sheet corner radius.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -305,8 +258,6 @@ private fun AZenithSheet(
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
             )
 
-            // With blur on, an opted-in title rides in its own rounded pill
-            // surface; the gate keeps it plain text on the opaque sheet.
             if (titleBlurBoxed && isBlurEnabled) {
                 SolidSectionBox(
                     shape = azShape(24.dp),
@@ -347,9 +298,6 @@ private fun AZenithSheet(
             if (content != null) {
                 content(dismissSheet)
             } else {
-                // A long governor or scheduler list is taller than the sheet, so
-                // the rows live in a lazy column rather than a Column that
-                // measures every child up front.
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -363,12 +311,7 @@ private fun AZenithSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(items) { index, sheetItem ->
-                        // One container for the whole group rather than a pill per
-                        // row: the grouping is what makes the sheet read as a radio
-                        // group, and per-row pills break it into unrelated items.
-                        // Only the outer rows paint the fill, squaring their inner
-                        // corners, so the rows read as one rounded surface -- and
-                        // they stay lazy, which a single eager item would not.
+                        // Outer rows round outer corners and inner rows stay square so lazy items read as one grouped surface.
                         SheetRow(
                             item = sheetItem,
                             style = style,
@@ -378,8 +321,7 @@ private fun AZenithSheet(
                             last = index == items.lastIndex,
                             onClick = {
                                 if (style != SheetRowStyle.MultiSelect) {
-                                    // Start hide animation immediately for instant close feel,
-                                    // then run the action in parallel (don't wait for animation).
+                                    // Start closing immediately and fire the action in parallel instead of waiting for hide.
                                     hideSheet {}
                                     onItemClick(index)
                                 } else {
@@ -394,32 +336,10 @@ private fun AZenithSheet(
     }
 }
 
-/**
- * The sheet's own background and its grouping fill, both derived from the row
- * style rather than passed in.
- *
- * A modal bottom sheet sits at MD3 elevation level 1, and M3 draws elevation as a
- * tint of [androidx.compose.material3.ColorScheme.surfaceTint] over the surface
- * -- that overlay is why an M3 dark surface is a deep tint of the theme rather
- * than the grey/black an OEM wallpaper hands back. The theme here pins its
- * neutral roles to the device surface, so the sheet derives its own ladder from
- * the seed instead of reading `surfaceContainer*` straight, and stays in the
- * theme's hue family whatever the OEM ships.
- *
- * A selectable sheet groups its rows, because that grouping is what makes it read
- * as a radio group, so the rows share one fill a step above the sheet. An action
- * sheet is a plain menu of things you can do, so its rows stay flat on the sheet.
- *
- * Blur replaces the flat fill when enabled, keeping the tint the same either way
- * so toggling blur does not change the sheet's apparent colour.
- */
 @Immutable
 private data class SheetSurface(val base: Color, val group: Color)
 
-/**
- * The tinted colour sheets paint with: surfaceContainerLow lifted a step toward
- * the accent, so the sheet reads as the theme's hue rather than flat near-black.
- */
+/** Lifts surfaceContainerLow toward the theme accent (MD3 level 1) so sheets keep the theme hue. */
 @Composable
 private fun rememberSheetBase(): Color {
     val scheme = MaterialTheme.colorScheme
@@ -462,13 +382,7 @@ private fun Modifier.sheetSurface(
     }
 }
 
-/**
- * One solid section of a filter-style sheet: an opaque rounded card that sits
- * on the sheet's blurred body, so its content stays readable. Sections take
- * the app list's split shapes (first/middle/last) and stack with 2dp gaps to
- * read as one smooth split; the sections themselves are never haze-applied,
- * only the sheet behind them blurs.
- */
+/** Opaque rounded card sitting on a blurred sheet body so section content stays legible without blurring itself. */
 @Composable
 fun SolidSectionBox(
     shape: Shape,
@@ -488,7 +402,7 @@ fun SolidSectionBox(
     )
 }
 
-/** MD3 elevation level 1 -- the level a modal bottom sheet occupies. */
+/** MD3 elevation level 1 tint strength for modal bottom sheets. */
 private const val TINT_MD3_LEVEL_1 = 0.05f
 
 /** MD3's elevation overlay, expressed as a lerp toward [tint]. */
@@ -499,7 +413,6 @@ private fun Color.tonalElevation(tint: Color, strength: Float): Color = Color(
     alpha = alpha,
 )
 
-/** One row, in whichever of the three styles the sheet was opened with. */
 @Composable
 private fun SheetRow(
     item: SheetItem,
@@ -566,8 +479,6 @@ private fun SheetRow(
             }
         }
 
-        // The trailing affordance is drawn only where the style calls for one, so
-        // an action list carries no column of dead controls.
         when (style) {
             SheetRowStyle.SingleSelect -> RowRadioIndicator(selected = selected)
             SheetRowStyle.MultiSelect -> Checkbox(
@@ -590,14 +501,6 @@ private fun SheetRow(
     }
 }
 
-/**
- * The M3 radio control: an outer ring around a filled centre dot, on a primary
- * colour when selected.
- *
- * A bare filled dot on a bare ring is MD2's radio and the reason the old sheet
- * read as a column of grey dots -- M3 draws the ring around a dot and leaves the
- * whole control clear of the row behind it, so the ring is what the eye reads.
- */
 @Composable
 private fun RowRadioIndicator(selected: Boolean) {
     val scheme = MaterialTheme.colorScheme
@@ -626,10 +529,6 @@ private fun RowRadioIndicator(selected: Boolean) {
     }
 }
 
-/**
- * The row's own clip. The outer rows inherit the group's rounded outline; the
- * rows between them stay square so the group reads as one surface.
- */
 @Composable
 @ReadOnlyComposable
 private fun rowShape(first: Boolean, last: Boolean): Shape {

@@ -80,14 +80,8 @@ import zr.darkniusx.ui.util.tapHaptic
 private const val CONFIRM_TIMEOUT_SECONDS = 10
 
 /**
- * Window-level dialog that asks the user to confirm an app scale change.
- *
- * Uses [Dialog] (a separate window) with a fixed [Density] override derived
- * from the device's unscaled physical DisplayMetrics so the dialog renders at
- * the exact same consistent physical size regardless of the current app scale
- * (from 60% to 150%).
- *
- * A 10-second countdown auto-reverts when it reaches zero without confirmation.
+ * Overrides [LocalDensity] with unscaled physical DisplayMetrics so the dialog stays a fixed size across app scales.
+ * Auto-reverts after [CONFIRM_TIMEOUT_SECONDS] seconds if the user does not confirm.
  */
 @Composable
 fun ScaleConfirmationDialog(

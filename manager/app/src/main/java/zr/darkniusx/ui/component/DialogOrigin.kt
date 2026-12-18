@@ -30,12 +30,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
-/**
- * Tracks where a trigger control sits on screen so [AZenithDialog] can expand out of it.
- *
- * Attach [modifier] to the control and hand [origin] to the dialog. Until the control has been
- * laid out the origin stays centred, which is the same resting place as before.
- */
+/** Tracks a trigger's normalized window center for [AZenithDialog] expansion; defaults to screen center until laid out. */
 @Stable
 class DialogOriginState internal constructor() {
     var origin by mutableStateOf(Offset(0.5f, 0.5f))

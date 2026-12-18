@@ -48,11 +48,7 @@ import androidx.compose.ui.unit.dp
 const val RESET_DEFAULT_TITLE = "Reset to default?"
 const val RESET_DEFAULT_MESSAGE = "This discards your current customization for this screen."
 
-/**
- * Modal reset confirmation: scrim, centred card, Cancel + destructive Reset.
- * Must be hosted by a full-screen node — inside a panel-sized Box the scrim only
- * covers the panel and the card centres on the panel instead of the screen.
- */
+/** Must be hosted in a full-screen node so the scrim and centered card cover the entire screen. */
 @Composable
 fun ResetConfirmDialog(
     visible: Boolean,
