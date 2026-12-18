@@ -17,12 +17,7 @@ package zr.darkniusx.ui.theme
 
 import com.materialkolor.dynamiccolor.ColorSpec
 
-/**
- * The colour engine the user picks from, decoupled from what the library ships.
- *
- * materialkolor 5.0.0-alpha07 exposes SPEC_2021 and SPEC_2025. The UI shows
- * Material Expressive for the SPEC_2025 mapping.
- */
+/** User-facing color engine decoupled from MaterialKolor's internal spec enum. */
 enum class ColorEngine(
     val persistedName: String,
     val librarySpec: ColorSpec.SpecVersion
@@ -34,11 +29,7 @@ enum class ColorEngine(
     companion object {
         val Default = MaterialExpressive
 
-        /**
-         * Reads a persisted name. Unrecognised values -- including the bare
-         * "DEFAULT" older builds wrote -- fall back to [Default] rather than
-         * throwing, so a downgrade or a hand-edited pref cannot brick the theme.
-         */
+        /** Maps a persisted name to an engine, falling back to [Default] for unknown or legacy values. */
         fun fromPersisted(value: String?): ColorEngine =
             entries.firstOrNull { it.persistedName == value } ?: Default
     }

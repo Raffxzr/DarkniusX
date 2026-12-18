@@ -25,22 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import zr.darkniusx.R
 
-/**
- * App-wide personalization state that is not colour: shape scale, text scale and
- * motion intensity. Everything here is pure client-side theming -- no props, no
- * daemon keys -- so it can be changed live from the Personalization screen.
- *
- * Shape scale interpolates the M3 shape ramp instead of swapping between two
- * hand-written shape sets, so every step stays on-spec. Motion is a scale
- * factor rather than an on/off because the interesting middle is "halve every
- * duration", which an on/off switch cannot express.
- */
-/**
- * How far the palette is pushed from what Material You generated. Tone goes the
- * other way from the usual "vivid" slider: a dynamic scheme derived from a
- * wallpaper is often already near-neutral, so the useful knob is how much
- * saturation is added on top, not removed.
- */
+/** Accent saturation preset applied on top of the generated dynamic palette. */
 enum class AccentIntensity(val labelRes: Int) {
     Neutral(R.string.pers_accent_neutral),
     Balanced(R.string.pers_accent_balanced),
@@ -61,11 +46,7 @@ enum class AccentIntensity(val labelRes: Int) {
     }
 }
 
-/**
- * The three corner presets shared by every surface that follows the app's shape
- * ramp. Each is an authored radius; [multiplier] scales the stock 26dp ramp so a
- * card authored at 26dp lands exactly on its preset radius.
- */
+/** App-wide corner presets; [multiplier] scales the 26dp baseline so cards land on [radiusDp]. */
 enum class CornerStyle(val radiusDp: Float, val labelRes: Int) {
     Rounded(26f, R.string.pers_corner_rounded),
     Smooth(16f, R.string.pers_corner_smooth),
@@ -80,11 +61,7 @@ enum class CornerStyle(val radiusDp: Float, val labelRes: Int) {
     }
 }
 
-/**
- * Migration-only: the old continuous roundness dial's slider positions and the
- * multiplier curve it produced. Kept solely so an install that stored the old
- * float can be mapped to the nearest [CornerStyle] on first read.
- */
+// Migration constants for mapping legacy float roundness prefs to the nearest CornerStyle.
 private const val LEGACY_SHARP_END = 0f
 private const val LEGACY_CENTER = 0.5f
 private const val LEGACY_ROUND_END = 1f
@@ -92,31 +69,17 @@ private const val LEGACY_CENTER_MULTIPLIER = 1f
 private const val LEGACY_SHARP_MULTIPLIER = 0.15f
 private const val LEGACY_ROUND_MULTIPLIER = 2.4f
 
-/**
- * Navbar size slider travel. The real range is deliberately narrow at the top --
- * the bar is already near the width four tabs need, so it can only grow 5% past
- * the original -- and generous at the bottom, where a compact bar is a real
- * request.
- */
+// Navbar scale caps at 1.05f to prevent tab overflow while allowing compact downscaling.
 const val NAV_SCALE_MIN = 0.60f
 const val NAV_SCALE_MAX = 1.05f
 
-/**
- * Rest point of the size dial: the shipped bar.
- */
 const val NAV_SCALE_DEFAULT = 1f
 
 /** Tab spacing dial travel, as a multiple of the shipped gap. */
 const val NAV_SPACING_MIN = 0f
 const val NAV_SPACING_MAX = 2.5f
 
-/**
- * The size readout as a percentage, which is not the same number as the scale.
- *
- * [NAV_SCALE_MAX] is only 5% taller than the default in reality, but the readout
- * treats the whole travel as a boost, so the top end reads 150%. A raw 105%
- * understates the range the slider actually offers.
- */
+/** Maps physical [scale] travel ([NAV_SCALE_MIN]..[NAV_SCALE_MAX]) onto a 60%..150% UI readout. */
 fun navScalePercent(scale: Float): Int =
     (NAV_SCALE_MIN_READOUT +
         (scale - NAV_SCALE_MIN) / (NAV_SCALE_MAX - NAV_SCALE_MIN) *
@@ -131,29 +94,12 @@ data class Personalization(
     val accentIntensity: AccentIntensity = AccentIntensity.Balanced,
     val navStyle: NavStyle = NavStyle.Floating,
     val navRadius: Float = NAV_CENTER_RADIUS,
-    // SelectedOnly is the shipped behaviour: the pill interpolates its label open
-    // with the swipe and every unselected tab shows the icon alone.
     val navLabels: NavLabelMode = NavLabelMode.SelectedOnly,
-    // Off by default: the stock neutral surface is what most themes want, and an
-    // accent-tinted bar is a deliberate choice rather than the baseline.
     val vibrantNav: Boolean = false,
-    // 1f is the shipped bar. The travel is deliberately lopsided -- it can shrink
-    // but only grows 5% past the original, because the bar is already near the
-    // width the four tabs need.
     val navScale: Float = 1f,
-    // Gap between tabs, as a multiple of the shipped 6dp. Separate from
-    // navScale because the bar hugging its content means a tight gap reads as
-    // cramped even at a comfortable size, and widening it does not need a bigger
-    // icon to justify it.
     val navSpacing: Float = 1f
 ) {
-    /**
-     * The M3 shape ramp, scaled by the selected [cornerStyle].
-     *
-     * The ramp follows the same multiplier as every widget corner, so changing
-     * the preset moves Material components and hand-authored cards together.
-     * Rounded leaves the ramp exactly as shipped.
-     */
+    /** M3 shape ramp scaled by [cornerMultiplier] so Material components track card corners. */
     val shapes: Shapes
         get() {
             val m = cornerMultiplier
@@ -170,37 +116,16 @@ data class Personalization(
     val isStockShape: Boolean
         get() = cornerStyle == CornerStyle.Rounded
 
-    /** Corner scale of the extraLarge ramp step, exposed so a preview can keep its
-     *  corners proportional while it shrinks. */
+    /** Corner multiplier exposed so scaled previews keep corners proportional. */
     val cornerMultiplier: Float get() = cornerStyle.multiplier
 
-    /**
-     * A widget corner that tracks [cornerStyle], from a radius the surface would
-     * have used on its own.
-     *
-     * Widgets cannot read [shapes] directly: the card surfaces are authored
-     * against a 26dp radius that sits between the large and extraLarge ramp
-     * steps, so scaling a ramp step moves them off the shape they were designed
-     * for. Scaling the authored radius instead keeps the widget's proportions at
-     * the stock setting and moves every corner with the same preset.
-     */
+    /** Scales a card's authored [base] radius by [cornerMultiplier] (cards sit between M3 large and extraLarge). */
     fun widgetCorner(base: Dp): Shape = RoundedCornerShape(base * cornerMultiplier)
 
-    /**
-     * A widget corner that cannot exceed half of [height]: past that the ends
-     * meet and a rectangle stops being a rectangle.
-     */
+    /** Scales [base] radius while clamping to half of [height] so short surfaces stay pill-safe. */
     fun widgetCorner(base: Dp, height: Dp): Shape =
         RoundedCornerShape((base * cornerMultiplier).coerceAtMost(height / 2))
 
-    /**
-     * The banner's corner follows the same [cornerStyle] as every other card.
-     *
-     * The banner is authored at the same 26dp radius as the cards around it, so
-     * reusing [widgetCorner] keeps them identical for every preset. A separate
-     * dial used to let the image drift away from the surrounding cards, which is
-     * why it was removed.
-     */
     fun bannerCorner(): Shape = widgetCorner(BANNER_CORNER_DP.dp)
 
     companion object {
@@ -214,10 +139,7 @@ data class Personalization(
         const val PREF_NAV_SCALE = "pers_nav_scale"
         const val PREF_NAV_SPACING = "pers_nav_spacing"
 
-        /**
-         * Reads the corner preset: an ordinal string for new installs, or a legacy
-         * slider float mapped to the nearest preset so an existing look survives.
-         */
+        /** Reads an ordinal preset string, or maps a legacy float slider value to the nearest preset. */
         private fun SharedPreferences.cornerStyle(): CornerStyle = when (val stored = all[PREF_ROUNDNESS]) {
             is String -> CornerStyle.fromValue(stored.toIntOrNull() ?: CornerStyle.Rounded.ordinal)
             is Float -> CornerStyle.fromMultiplier(legacyCornerMultiplier(stored))
@@ -232,13 +154,7 @@ data class Personalization(
             return LEGACY_CENTER_MULTIPLIER + (extreme - LEGACY_CENTER_MULTIPLIER) * t
         }
 
-        /**
-         * Reads a boolean a previous build may have stored as the string "1".
-         *
-         * A String is accepted because an earlier version of the nav prefs wrote
-         * every value through getString, and reading such a key with
-         * getBoolean throws ClassCastException on this platform.
-         */
+        /** Reads a boolean or legacy string ("1"/"true") without triggering SharedPreferences ClassCastException. */
         private fun SharedPreferences.booleanOr(key: String, fallback: Boolean): Boolean =
             when (val stored = all[key]) {
                 is Boolean -> stored
@@ -246,13 +162,7 @@ data class Personalization(
                 else -> fallback
             }
 
-        /**
-         * Reads a float that a previous build may have stored as a String.
-         *
-         * Returns [fallback] for anything that is not a finite number in range,
-         * which covers the ordinal-string case, a String that was never a number,
-         * and a value a future version wrote that this one does not understand.
-         */
+        /** Reads a numeric pref (Float, Int, or legacy String) and falls back if non-finite or out of [range]. */
         private fun SharedPreferences.floatOr(
             key: String,
             fallback: Float,
@@ -276,18 +186,13 @@ data class Personalization(
         fun read(context: Context): Personalization {
             val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
             return Personalization(
-                // Ordinal for new installs; a legacy slider float is mapped to the
-                // nearest preset so an existing look is not thrown away.
                 cornerStyle = p.cornerStyle(),
                 textScale = p.floatOr(PREF_TEXT, 1f, 0.85f..1.3f),
                 accentIntensity = AccentIntensity.fromValue(
                     p.getString(PREF_ACCENT, null)?.toIntOrNull() ?: AccentIntensity.Balanced.ordinal
                 ),
-                // The style is no longer user-selectable: the floating bar is the
-                // only one shipped. Read as a constant so an install that saved
-                // Pinned comes back on the floating bar instead of an orphan mode.
+                // Force Floating so installs that previously saved Pinned don't restore an unshipped mode.
                 navStyle = NavStyle.Floating,
-                // Nav corners keep their own continuous dial and slider.
                 navRadius = p.floatOr(PREF_NAV_SHAPE, NAV_CENTER_RADIUS),
                 navLabels = NavLabelMode.fromValue(
                     p.getString(PREF_NAV_LABELS, null)?.toIntOrNull() ?: NavLabelMode.SelectedOnly.ordinal
@@ -317,11 +222,7 @@ fun rememberPersonalization(): Personalization {
     }
     return state.value
 }
-/**
- * Moves a colour toward the opposite pole of its own scheme. Pushing luminance
- * alone would clip in wide-gamut, so the mix is done in sRGB against the colour's
- * own black/white rather than toward a fixed constant.
- */
+/** Mixes this color toward black or white in sRGB to avoid wide-gamut luminance clipping. */
 private fun Color.push(amount: Float): Color {
     val target = if (luminance() > 0.5f) Color.Black else Color.White
     return Color(
@@ -336,13 +237,7 @@ private fun Color.push(amount: Float): Color {
 @ReadOnlyComposable
 fun currentPersonalization(): Personalization = LocalPersonalization.current
 
-/**
- * Scales an authored radius by the live roundness dial.
- *
- * Surfaces that used to hard-code `RoundedCornerShape(26.dp)` now call this, so
- * one dial moves every card, sheet, dialog and list row together. At the stock
- * position the multiplier is 1 and the original radius is unchanged.
- */
+/** Scales an authored [base] radius by the active [Personalization.cornerMultiplier]. */
 @Composable
 @ReadOnlyComposable
 fun azShape(base: Dp): Shape = scaledShape(base, currentPersonalization().cornerMultiplier)
@@ -369,13 +264,8 @@ fun azShapeCorners(
 fun scaledShape(base: Dp, multiplier: Float): Shape = RoundedCornerShape(base * multiplier)
 
 /**
- * Scales saturation of every accent role while leaving neutrals alone.
- *
- * Saturation is adjusted in HSL rather than by mixing toward a fixed hue: mixing
- * toward a constant drags the hue with it, which is exactly the wrong behaviour
- * when the user picked a specific accent and only asked for it to read louder.
- * Surface roles are excluded on purpose -- a tinted surface at 1.55x saturation
- * stops reading as a background.
+ * Scales accent role saturation in HSL to preserve hue.
+ * Surface roles are excluded so high intensity does not oversaturate backgrounds.
  */
 fun ColorScheme.withAccentIntensity(intensity: AccentIntensity): ColorScheme {
     if (intensity == AccentIntensity.Balanced) return this
@@ -441,13 +331,7 @@ private fun hslToColor(hsl: FloatArray, alpha: Float): Color {
     return Color(channel(h + 1f / 3f), channel(h), channel(h - 1f / 3f), alpha)
 }
 
-/**
- * A spring carries its character in stiffness/damping, not in a duration, so
- * stretching one would need the physics re-derived. Specs that do have a
- * duration get it multiplied; springs are returned untouched, which keeps every
- * interactive transition feeling like the same material while the timed ones
- * (expands, fades, crossfades) honour the user's preference.
- */
+/** Scales duration on [TweenSpec]; springs are returned untouched because their motion is physics-based. */
 private fun <T> FiniteAnimationSpec<T>.stretched(factor: Float): FiniteAnimationSpec<T> =
     if (factor == 1f) this
     else when (this) {
@@ -461,15 +345,7 @@ private fun <T> FiniteAnimationSpec<T>.stretched(factor: Float): FiniteAnimation
     }
 
 
-/**
- * How the navigation bar is presented.
- *
- * [Pinned] is the pre-M3 bar: full width, edge to edge, icons only.
- * [Floating] is the current pill that floats clear of the screen edges.
- * The app always uses [Floating]; the toggle that used to choose between them
- * has been removed, so [Pinned] is retained only for the bar's layout code
- * path and is never selected from the UI or from saved settings.
- */
+/** Navigation bar presentation; only [Floating] ships, while [Pinned] stays for the bar layout path. */
 enum class NavStyle(val labelRes: Int) {
     Floating(R.string.nav_style_floating),
     Pinned(R.string.nav_style_pinned);
@@ -479,30 +355,17 @@ enum class NavStyle(val labelRes: Int) {
     }
 }
 
-/**
- * Corner treatment for the navigation bar surface, as a fraction of the
- * surface's own height so a fully rounded bar stays a capsule at any bar height,
- * which a fixed dp radius cannot guarantee.
- */
 /** Radius the banner and the cards around it are authored against, in dp. */
 private const val BANNER_CORNER_DP = 26f
 
-// Rest point of the bar-corners dial: fully rounded, which is the Material
-// capsule the stock floating bar uses.
+// Default bar corner fraction (1f = full capsule).
 const val NAV_CENTER = 1f
 
 private const val NAV_CENTER_RADIUS = NAV_CENTER
 
-/**
- * Which edge the bar is docked to when the screen is landscape.
- *
- * Unused: landscape is [zr.darkniusx.ui.component.NavDock], which is a different
- * item layout rather than this bar stacked. Kept because both edges are still a
- * meaningful axis for the bar's own layout and nothing else depends on it.
- */
+/** Unused dock edge axis; landscape uses [zr.darkniusx.ui.component.NavDock] instead. */
 enum class NavEdge { Bottom, Start, End }
 
-/** Whether the tab labels are drawn at all. */
 enum class NavLabelMode(val labelRes: Int) {
     Always(R.string.nav_label_always),
     SelectedOnly(R.string.nav_label_selected),
@@ -513,18 +376,10 @@ enum class NavLabelMode(val labelRes: Int) {
     }
 }
 
-/**
- * How far a blurred surface is pulled toward the accent. A plain blur over a
- * neutral surface goes grey regardless of the theme's accent, so every blurred
- * surface in the app carries a tint at this strength.
- */
+/** Accent blend strength applied to blurred surfaces so neutral blurs don't turn grey. */
 const val ACCENT_TINT_BLUR = 0.14f
 
-/**
- * Blends [amount] of the accent into this colour, keeping its alpha. Blur is a
- * translucent pass, so the tint has to be applied before the alpha is used or it
- * washes out entirely.
- */
+/** Blends [amount] of primary accent into RGB while preserving alpha so translucent blur tints don't wash out. */
 @Composable
 fun Color.accentTint(amount: Float): Color {
     val accent = MaterialTheme.colorScheme.primary

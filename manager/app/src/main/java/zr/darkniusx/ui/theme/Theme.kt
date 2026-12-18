@@ -39,37 +39,18 @@ import zr.darkniusx.ExpressiveShapes
 import zr.darkniusx.ui.component.rememberBounceOverscrollFactory
 
 
-/**
- * Cross-fades the whole [ColorScheme] as a single unit.
- *
- * Animating each of the ~30 roles with its own animateColorAsState starts 30
- * independent coroutines and rebuilds the ColorScheme on every animation
- * frame, so every composable that reads a theme color recomposes for the full
- * duration of the tween — which is what made a theme switch feel sluggish.
- *
- * Here a single Animatable drives one interpolation fraction, and the scheme
- * is only rebuilt twice: once at the start of the cross-fade and once when it
- * lands. That loses the per-role independent timing, which was not visible,
- * and keeps the cross-fade itself.
- */
+/** Cross-fades the entire [ColorScheme] with one [Animatable] instead of ~30 per-role coroutines. */
 @Composable
 fun animateColorSchemeAsState(
     targetColorScheme: ColorScheme,
     animationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(400)
 ): ColorScheme {
-    // Hold the scheme currently on screen alongside the one being switched to,
-    // plus a single interpolation fraction. One Animatable drives the whole
-    // cross-fade, so there is one animation driver instead of thirty.
     var from by remember { mutableStateOf(targetColorScheme) }
     var to by remember { mutableStateOf(targetColorScheme) }
     val progress = remember { Animatable(1f) }
 
-    // ColorScheme has no equals(), so the guard has to compare the roles
-    // themselves. Testing the instance instead restarts the cross-fade on every
-    // recomposition, which rebases `from` onto the live scheme and turns the
-    // tween into a swap -- visible whenever the accent intensity is not
-    // Balanced, because withAccentIntensity() then hands back a fresh copy()
-    // each recomposition rather than the same instance.
+    // ColorScheme lacks structural equals(), and withAccentIntensity() returns a new copy each recomposition.
+    // Key on the role values so recomposition does not restart the cross-fade.
     val key = targetColorScheme.roleColors()
 
     LaunchedEffect(key) {
@@ -87,9 +68,6 @@ fun animateColorSchemeAsState(
     }
 }
 
-/**
- * The roles [lerpScheme] blends, as a value list so two schemes can be compared.
- */
 private fun ColorScheme.roleColors(): List<Color> = listOf(
     primary, onPrimary, primaryContainer, onPrimaryContainer, inversePrimary,
     secondary, onSecondary, secondaryContainer, onSecondaryContainer,
@@ -103,13 +81,7 @@ private fun ColorScheme.roleColors(): List<Color> = listOf(
     surfaceContainerLow, surfaceContainerLowest
 )
 
-/**
- * Blend every role of [from] toward the matching role of [to] by [t].
- *
- * The roles are interpolated in straight sRGB, which is what
- * animateColorAsState did per role, so a theme switch looks the same as
- * before — it just stops rebuilding the scheme on every frame.
- */
+/** Linearly blends every role from [from] to [to] in sRGB. */
 private fun lerpScheme(from: ColorScheme, to: ColorScheme, t: Float): ColorScheme = ColorScheme(
     primary = lerpColor(from.primary, to.primary, t),
     onPrimary = lerpColor(from.onPrimary, to.onPrimary, t),
@@ -271,7 +243,7 @@ fun AZenithTheme(
             surface = rawColorScheme.surfaceVariant
         )
     } else {
-        // Enforce true Material 3 tonal dark surfaces: NEVER pitch black unless AMOLED mode is explicitly enabled
+        // Keep dark mode on tonal surfaces; reserve pure black for AMOLED mode.
         if (rawColorScheme.surfaceContainerLowest == Color.Black || rawColorScheme.surface == Color.Black || rawColorScheme.background == Color.Black) {
             val safeSurface = if (rawColorScheme.surface == Color.Black) Color(0xFF141218) else rawColorScheme.surface
             val safeLowest = if (rawColorScheme.surfaceContainerLowest == Color.Black) Color(0xFF0F0D13) else rawColorScheme.surfaceContainerLowest
@@ -318,10 +290,8 @@ fun AZenithTheme(
 
     CompositionLocalProvider(
         LocalPersonalization provides pers,
-        // Text scale is applied at the theme root so every descendant -- including
-        // screens composed outside this composition -- inherits one multiplier.
+        // Apply text scale at the theme root so all descendants inherit a single multiplier.
         LocalDensity provides Density(density.density, density.fontScale * pers.textScale),
-        // Replace Android's default stretch overscroll globally with rubber-band bounce.
         LocalOverscrollFactory provides rememberBounceOverscrollFactory()
     ) {
         MaterialExpressiveTheme(
