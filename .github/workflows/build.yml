@@ -392,17 +392,22 @@ jobs:
           EOF
 
       - name: Upload APK To Telegram
-        if: needs.check-flag.outputs.compile_apk == 'true'
+        if: needs.check-flag.outputs.compile_apk == 'true' && github.event_name != 'pull_request'
         env:
-          CHAT_ID: ${{ secrets.CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          NOTIFY_TYPE: ci
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           COMMIT_URL: ${{ github.event.head_commit.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: DarkniusX
+          BRANCH_NAME: ${{ github.ref_name }}
+          TITLE: DarkniusX Manager APK
         run: |
           if [ -n "$CHAT_ID" ] && [ -n "$BOT_TOKEN" ]; then
-            export VERSION=$(git rev-list --count HEAD)
+            export VERSION="$(git rev-list --count HEAD)"
+            export BUILD_VERSION="$(tr -d '\n\r ' < version)"
+            export BUILD_TYPE="$(tr -d '\n\r ' < version_type)"
+            export SHORT_SHA="$(git rev-parse --short HEAD)"
             bash .github/scripts/telebot.sh "$APK_PATH"
           else
             echo "Telegram secrets not configured; skipping APK Telegram upload."
@@ -478,16 +483,22 @@ jobs:
           if-no-files-found: error
 
       - name: Upload To Telegram
+        if: github.event_name != 'pull_request'
         env:
-          CHAT_ID: ${{ secrets.CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          NOTIFY_TYPE: ci
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           COMMIT_URL: ${{ github.event.head_commit.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BRANCH_NAME: ${{ github.ref_name }}
           TITLE: DarkniusX
         run: |
           if [ -n "$CHAT_ID" ] && [ -n "$BOT_TOKEN" ]; then
-            export VERSION=$(git rev-list --count HEAD)
+            export VERSION="$(git rev-list --count HEAD)"
+            export BUILD_VERSION="$(tr -d '\n\r ' < version)"
+            export BUILD_TYPE="$(tr -d '\n\r ' < version_type)"
+            export SHORT_SHA="$(git rev-parse --short HEAD)"
             bash .github/scripts/telebot.sh "${{ steps.compileZip.outputs.zipName }}"
           else
             echo "Telegram secrets not configured; skipping zip Telegram upload."
