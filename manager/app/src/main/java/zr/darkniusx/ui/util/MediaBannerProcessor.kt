@@ -39,9 +39,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Non-destructive transform & optional trim metadata for animated banners (GIF / Video).
- * Offsets are normalized fractions of the crop viewport width/height so framing stays
- * consistent across different container sizes and densities.
+ * Non-destructive framing and trim metadata for GIF/video banners.
+ * Offsets are fractions of the crop viewport so framing matches across container sizes.
  */
 data class MediaBannerTransform(
     val scale: Float = 1f,
@@ -118,11 +117,7 @@ object MediaBannerProcessor {
         return File(bannerDir, "palette_$safeName.jpg")
     }
 
-    /**
-     * Extracts a downsampled 128px initial frame for [targetUriString] (frame 0 for Photo/GIF,
-     * or the frame at [trimStartMs] for Video), persists it to [paletteFrameFile] so palette
-     * extraction never has to re-open a video extractor, and returns the decoded [Bitmap].
-     */
+    /** Extracts and caches a 128px frame on disk so palette lookup does not reopen video extractors. */
     fun extractAndSavePaletteFrame(
         context: Context,
         targetUriString: String,
@@ -307,11 +302,7 @@ object MediaBannerProcessor {
         thumbs
     }
 
-    /**
-     * Computes a [Matrix] for [android.view.TextureView.setTransform] that applies base
-     * ContentScale.Crop relative to [cropWidth]x[cropHeight] (defaults to the full view),
-     * plus user zoom, 90-degree rotation, flip, and clamped normalized pan.
-     */
+    /** Builds a TextureView transform matrix applying ContentScale.Crop to [cropWidth]x[cropHeight] plus user framing. */
     fun buildTextureViewMatrix(
         viewWidth: Float,
         viewHeight: Float,
@@ -356,10 +347,7 @@ object MediaBannerProcessor {
         return matrix
     }
 
-    /**
-     * Exports a static image with crop aspect ratio, zoom, pan, rotation, and flip baked
-     * into a JPEG file inside `files/banners/`.
-     */
+    /** Bakes crop, zoom, pan, rotation, and flip into a JPEG under `files/banners/`. */
     suspend fun exportCroppedImage(
         context: Context,
         sourceUri: Uri,
@@ -431,9 +419,6 @@ object MediaBannerProcessor {
         }
     }
 
-    /**
-     * Exports a GIF by copying the original file and saving non-destructive framing metadata.
-     */
     suspend fun exportGif(
         context: Context,
         sourceUri: Uri,
@@ -449,11 +434,8 @@ object MediaBannerProcessor {
     }
 
     /**
-     * Exports a video banner:
-     * - If trimmed (subset of duration), attempts fast lossless keyframe trim via [MediaExtractor] + [MediaMuxer].
-     * - If muxer fails on an unusual codec/container, falls back to copying the file and storing
-     *   `trimStartMs`/`trimEndMs` in [MediaBannerTransform] so playback still loops the chosen segment.
-     * - Always saves non-destructive framing transform (zoom/pan/rotate/flip) for the output URI.
+     * Trims video losslessly via MediaMuxer when the requested range is a subset of the clip.
+     * Falls back to copying the file with metadata trim bounds if muxing fails.
      */
     suspend fun exportVideo(
         context: Context,
@@ -546,8 +528,7 @@ object MediaBannerProcessor {
                 }
             }
 
-            // Banners play muted, so muxing only the video track keeps output smaller and avoids
-            // audio codec incompatibilities in MP4 muxing.
+            // Omit audio: banners play muted and some audio codecs fail MP4 muxing.
             extractor.selectTrack(videoTrackIndex)
             val dstTrack = muxer.addTrack(videoFormat)
             val maxBufSize = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {

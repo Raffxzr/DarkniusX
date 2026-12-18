@@ -55,12 +55,8 @@ fun Context.getCachedBannerSeedColor(uriString: String?): Color? {
 }
 
 /**
- * Resolves the dominant Material You seed [Color] for [uriString] (or the default
- * `R.drawable.banner_bg` when null) using `material-kolor`'s [themeColorOrNull].
- *
- * For video and GIF banners, the initial frame is extracted once and saved on disk by
- * [MediaBannerProcessor.extractAndSavePaletteFrame], and the resulting seed colour is
- * cached in SharedPreferences so subsequent compositions are instant.
+ * Resolves and caches the Material You seed color for [uriString] (default banner when null).
+ * Extracts and persists one frame on disk for video and GIF banners.
  */
 suspend fun Context.resolveBannerSeedColor(uriString: String?): Color? = withContext(Dispatchers.IO) {
     getCachedBannerSeedColor(uriString)?.let { return@withContext it }

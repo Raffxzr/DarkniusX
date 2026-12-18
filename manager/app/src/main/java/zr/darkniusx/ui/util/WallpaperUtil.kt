@@ -42,10 +42,7 @@ import kotlinx.coroutines.withContext
 object WallpaperCache {
     val bitmapState: MutableState<ImageBitmap?> = mutableStateOf(null)
 
-    /**
-     * Guards the expensive decode, and is only set on success. A failed decode
-     * must not be cached, or the missing value sticks for the life of the process.
-     */
+    /** Set only after a successful decode so transient failures can retry. */
     private var isLoaded = false
 
     /** Set while a load is in flight so concurrent callers await the same one. */
@@ -85,10 +82,6 @@ object WallpaperCache {
         inFlight = null
     }
 
-    /**
-     * Reloads the cached wallpaper if the system wallpaper ID, active live wallpaper
-     * component, or underlying wallpaper file (root or live provider) changed.
-     */
     suspend fun refreshIfChanged(context: Context) {
         if (!isLoaded) {
             init(context)
@@ -131,10 +124,7 @@ object WallpaperCache {
         )
     }
 
-    /**
-     * Candidate image paths inside the active live wallpaper engine's data directory
-     * (e.g. AxionOS MagicPortrait, Pixel effects, Transsion custompictorial, etc.).
-     */
+    /** Probes image paths used by OEM live wallpaper engines (AxionOS MagicPortrait, Pixel, Transsion). */
     private fun providerCandidatePaths(livePkg: String?): List<String> {
         val uid = currentUserId()
         val pkgs = buildList {
@@ -194,9 +184,7 @@ object WallpaperCache {
         val liveInfo = runCatching { wallpaperManager.wallpaperInfo }.getOrNull()
 
         if (liveInfo != null) {
-            // When a live wallpaper is active, WallpaperManager.drawable returns the stale
-            // static wallpaper left over from before switching (or the ROM default). Prefer
-            // the active live engine's stored image or its own thumbnail first.
+            // WallpaperManager.drawable returns the stale static wallpaper under live wallpapers; try engine files first.
             readProviderFiles(liveInfo.packageName)?.let { return it }
             val liveThumb = runCatching {
                 decodeDrawableToTarget(liveInfo.loadThumbnail(context.packageManager))
@@ -205,9 +193,8 @@ object WallpaperCache {
             return decodeRootWallpaper() ?: renderWallpaperColorsFallback(wallpaperManager)
         }
 
-        // Static wallpaper: Android 13+ throws SecurityException from WallpaperManager.drawable
-        // when storage permission is unavailable, and some OEMs return invalid intrinsic bounds.
-        // Catch all errors here so we always fall through cleanly to the root fallback.
+        // Android 13+ throws SecurityException here without storage permission.
+        // Some OEMs also return invalid intrinsic bounds, so fall through to root paths on failure.
         val platformBitmap = runCatching {
             decodeDrawableToTarget(wallpaperManager.drawable)
         }.getOrNull()
@@ -236,11 +223,7 @@ object WallpaperCache {
         return null
     }
 
-    /**
-     * Last-resort fallback for pure-shader live wallpapers that have neither a static
-     * image file on disk nor a static thumbnail: render a smooth vertical gradient
-     * from the system's extracted WallpaperColors so the header is never blank.
-     */
+    /** Renders a gradient from system WallpaperColors for pure-shader live wallpapers without files or thumbnails. */
     private fun renderWallpaperColorsFallback(wallpaperManager: WallpaperManager): ImageBitmap? = runCatching {
         val colors = wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
             ?: return@runCatching null
@@ -261,7 +244,6 @@ object WallpaperCache {
         bmp.asImageBitmap()
     }.getOrNull()
 
-    /** Reads one file through the root shell and decodes it, bounded in size. */
     private fun readRootBitmap(path: String): Bitmap? {
         return try {
             val file = SuFile(path)
