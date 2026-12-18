@@ -219,13 +219,6 @@ import zr.darkniusx.ui.util.getGameSpaceHomeWallpaper
 
 internal const val HOME_EXPAND_AT = 90
 
-/**
- * Top horizontal ribbon of app and section tiles.
- * - Unselected tiles are compact 54dp rounded squares aligned to the top of the ribbon.
- * - Selected/focused tile expands smoothly to 88dp with a crisp outer focus ring.
- * - The selected item's badge + title sits immediately to the right of the expanded tile,
- *   directly underneath the adjacent compact tiles, matching the ZXGameSpace home layout.
- */
 @Composable
 internal fun ZXGameSpaceTileRibbon(
     entries: List<RibbonEntry>,
@@ -260,7 +253,6 @@ internal fun ZXGameSpaceTileRibbon(
         }
     }
 
-    // Haptic and audio feedback on each game scrolled/passed
     var lastHapticIndex by remember { mutableIntStateOf(selectedIndex) }
     LaunchedEffect(carouselPos.value) {
         val currentNearest = carouselPos.value.roundToInt().coerceIn(0, entries.lastIndex.coerceAtLeast(0))
@@ -342,10 +334,7 @@ internal fun ZXGameSpaceTileRibbon(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                // Unbounded width: a Row clamped to the screen hands the tiles past the
-                // right edge only the leftover width, which squashes or collapses them
-                // (worse at large UI scale). Measure every tile at full size and let the
-                // offset below decide which part is visible.
+                // Unbounded width prevents off-screen tiles from being squashed; offset handles viewport scrolling.
                 .wrapContentWidth(align = Alignment.Start, unbounded = true)
                 .offset { IntOffset(x = totalOffsetPx.roundToInt(), y = 0) }
                 .then(
@@ -433,7 +422,7 @@ internal fun ZXGameSpaceTileRibbon(
                 }
 
                 is RibbonEntry.Game -> {
-                    // No ENABLED label
+                    // Game titles render in GameHeroStage instead of the ribbon label.
                 }
 
                 RibbonEntry.Library -> {
@@ -516,9 +505,6 @@ internal fun ZXGameSpaceRibbonTile(
     }
 }
 
-/**
- * The signature 2x2 controller symbol quad (Triangle, Circle, Cross, Square) on the Welcome tile.
- */
 @Composable
 internal fun WelcomeGlyphTileContent(selectedFraction: Float) {
     val scheme = MaterialTheme.colorScheme
@@ -542,7 +528,6 @@ internal fun WelcomeGlyphTileContent(selectedFraction: Float) {
             val stroke = Stroke(width = 3f + (1.2f * selectedFraction), cap = StrokeCap.Round)
             val color = scheme.onSurface
 
-            // Top-Left: Square
             drawRoundRect(
                 color = color,
                 topLeft = Offset(w * 0.08f, h * 0.08f),
@@ -550,7 +535,6 @@ internal fun WelcomeGlyphTileContent(selectedFraction: Float) {
                 cornerRadius = CornerRadius(3f, 3f),
                 style = stroke
             )
-            // Top-Right: Triangle
             val tri = Path().apply {
                 moveTo(w * 0.75f, h * 0.08f)
                 lineTo(w * 0.93f, h * 0.42f)
@@ -559,7 +543,6 @@ internal fun WelcomeGlyphTileContent(selectedFraction: Float) {
             }
             drawPath(path = tri, color = color, style = stroke)
 
-            // Bottom-Left: Cross (X)
             drawLine(
                 color = color,
                 start = Offset(w * 0.08f, h * 0.58f),
@@ -575,7 +558,6 @@ internal fun WelcomeGlyphTileContent(selectedFraction: Float) {
                 cap = StrokeCap.Round
             )
 
-            // Bottom-Right: Circle
             drawCircle(
                 color = color,
                 radius = w * 0.17f,
@@ -639,9 +621,6 @@ internal fun WrapToFirstTileContent(selectedFraction: Float = 0f) {
     }
 }
 
-/**
- * Terminal wrap-around stage that returns the user directly to the home screen.
- */
 @Composable
 internal fun WrapToFirstStage(
     onReturnToFirst: () -> Unit,
@@ -758,11 +737,6 @@ internal fun WrapToFirstStage(
     }
 }
 
-/**
- * Stage 1: the home sheet. The bento wall used to sit in the stage's leftover height and clipped
- * at its edge, so what the normal-mode home reports is carried here instead -- one widget per
- * reading, and the sheet scrolls rather than cutting anything off.
- */
 @Composable
 internal fun WelcomeHubStage(
     scroll: ScrollState,
@@ -820,10 +794,7 @@ internal fun WelcomeHubStage(
                     }
                     return Offset.Zero
                 }
-                // Touch drag down at the top closes the wall, but a focus-driven
-                // scroll does not: Compose reports focus scrolls as SideEffect, so
-                // the UserInput guard keeps gamepad Up from closing it. A fling is
-                // never allowed to close it (see onPreFling below).
+                // Only UserInput drags collapse the wall; focus-driven scrolls report SideEffect and must not close it.
                 if (fromDrag && available.y > 0f && scroll.value <= 0) {
                     dragExpandDistance = (dragExpandDistance + available.y).coerceAtLeast(0f)
                     if (dragExpandDistance >= expandThresholdPx) {
@@ -836,19 +807,14 @@ internal fun WelcomeHubStage(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // No gesture collapse here; onPreScroll's threshold handles drags.
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 val draggedUp = dragExpandDistance > 0f
                 dragExpandDistance = 0f
-                // Expanding by an upward fling is fine, but only when the user
-                // actually dragged up. A collapse from Circle runs scrollTo(0),
-                // and the resulting programmatic/focus scroll can surface here as
-                // an upward fling — with focus on a lower tile (library, support,
-                // learn more) that would immediately reopen the wall. Requiring a
-                // real drag keeps those closes closed.
+                // Require a prior upward drag: collapsing via Circle runs scrollTo(0),
+                // which can surface as an upward fling and reopen the wall.
                 if (!expandedNow.value && draggedUp && available.y < -200f) {
                     notifyExpanded.value(true)
                     return available
@@ -931,10 +897,7 @@ internal fun WelcomeHubStage(
         suspended
     }
 
-    // The menu's overlay must sit in a plain full-size Box. As a direct child of the
-    // AnimatedContent stage it inherited the stage's measured bounds, which are the content's
-    // size rather than the stage's, and the panel was clipped to them. The settings panes
-    // already wrap their content this way and render full height.
+    // Full-size Box prevents the dropdown overlay from clipping to AnimatedContent's content bounds.
     Box(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -1075,8 +1038,7 @@ internal fun WelcomeHubStage(
         )
     )
 
-    // Rendered outside the scrolling Column: the menu has to overlay the whole stage, and a
-    // child of a verticalScroll is clipped to the scroll viewport.
+    // Placed outside verticalScroll so the dropdown overlay is not clipped to the scroll viewport.
     ZXDropDownMenu(
         state = profileDropDown,
         options = profileModes,
@@ -1098,7 +1060,6 @@ internal fun WelcomeHubStage(
     )
 }
 
-/** One entry in the home profile picker. */
 private data class ProfileMode(
     val value: String,
     val label: String,
@@ -1106,7 +1067,6 @@ private data class ProfileMode(
     val icon: ImageVector
 )
 
-/** The wordmark at rest: hero size while the sheet is whole. */
 @Composable
 internal fun HomeWordmark(
     scroll: ScrollState,
@@ -1240,8 +1200,7 @@ internal fun HomeWordmark(
                 }
                 .size(penSize)
                 .clip(penShape)
-                // The wordmark pen sits above the Bento grid. A focusable node here
-                // is where Up from the top card escapes, so keep it touch-only.
+                // Touch-only so pressing Up from the top bento card cannot escape focus onto this button.
                 .pointerInput(onOpenHomeWallpaper) {
                     detectTapGestures { onOpenHomeWallpaper() }
                 }
@@ -1612,7 +1571,6 @@ internal fun OptimizationTrophiesBentoCard(
                 )
             }
 
-            // 4 Trophy-style stat columns
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1903,11 +1861,6 @@ internal fun SpotlightBentoCard(
     }
 }
 
-/**
- * Stage 2: ZXGameSpace game hero stage.
- * - Left hero column: icon, title, tuned/untuned line with the package name
- * - Far right corner: Play and App Settings
- */
 @Composable
 internal fun GameHeroStage(
     app: ApplistViewmodel.AppInfo,
@@ -1919,14 +1872,12 @@ internal fun GameHeroStage(
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
 
-    // In-place bounce animatables for action buttons (Play, Pen, Gear)
     val playPageBounce = remember { Animatable(1f) }
     val penPageBounce = remember { Animatable(1f) }
     val gearPageBounce = remember { Animatable(1f) }
     val gearRotation = remember { Animatable(0f) }
 
     LaunchedEffect(app.packageName) {
-        // Action buttons: stay in place (no translation), subtle quick pop!
         launch {
             playPageBounce.animateTo(
                 targetValue = 1.05f,
@@ -2118,15 +2069,11 @@ internal fun GameHeroStage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Two-stack of circular action buttons: Pen (wallpaper) & Gear (settings).
-                // On a gamepad these actions are bound to X (Square), Y (Triangle) and Start,
-                // so keep the buttons touch-only to prevent stray focus landing on Pen after
-                // closing an overlay.
+                // Touch-only because gamepad uses X/Y/Start here, preventing stray focus after closing overlays.
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top: Pen icon (Personalize game wallpaper)
                     Surface(
                         shape = CircleShape,
                         color = scheme.surfaceContainerHigh,
@@ -2150,7 +2097,6 @@ internal fun GameHeroStage(
                         }
                     }
 
-                    // Bottom: Original app settings gear icon
                     Surface(
                         shape = CircleShape,
                         color = scheme.surfaceContainerHigh,
@@ -2178,7 +2124,6 @@ internal fun GameHeroStage(
 
                 val playButtonShape = RoundedCornerShape(22.dp)
 
-                // Expressive colorful Play button with rounded corner square shape (reduced by 25%)
                 Surface(
                     shape = playButtonShape,
                     color = scheme.primary,

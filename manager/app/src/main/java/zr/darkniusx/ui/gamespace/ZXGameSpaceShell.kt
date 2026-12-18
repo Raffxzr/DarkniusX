@@ -58,9 +58,7 @@ import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 val LocalGameSpaceSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
 
 /**
- * Lets non-Composable GameSpace helpers (e.g. [GameLauncher], [GameLaunchController])
- * post messages to the active [ZenithSnackbarHost], falling back to [Toast] if the shell
- * is not currently attached.
+ * Bridges non-Composable helpers to [ZenithSnackbarHost], falling back to [Toast] when detached.
  */
 internal object GameSpaceSnackbarBridge {
     private var hostState: SnackbarHostState? = null
@@ -92,11 +90,8 @@ internal object GameSpaceSnackbarBridge {
 }
 
 /**
- * Game Space in one place: the boot intro hands off to the hub, and both sit on the same scheme
- * surface the manager fades through, so there is no seam between the two.
- *
- * The install side of the mode (the manager covering the screen and starting this) lives in
- * `ui/subscreens/ExperimentalScreen.kt`; this composable only owns the shell itself.
+ * Hosts the boot intro and hub on the same surface the manager fades through to avoid a seam.
+ * Entry into Game Space is handled by `ui/subscreens/ExperimentalScreen.kt`.
  */
 @Composable
 fun ZXGameSpaceShell(
@@ -170,9 +165,8 @@ fun ZXGameSpaceShell(
             .let { if (rootHazeState != null) it.hazeSource(rootHazeState) else it }
             .background(MaterialTheme.colorScheme.surface)
         Box(modifier = shellModifier) {
-            // The Hub sits at full layout scale underneath so HomeWordmark reports its
-            // exact final window bounds for the wordmark morph, while the ribbon and UI
-            // chrome animate in sequentially via LocalIntroRevealState.
+            // Keep Hub at full scale underneath so HomeWordmark reports final bounds for the intro morph.
+            // Ribbon and chrome reveal sequentially via LocalIntroRevealState.
             Box(modifier = Modifier.fillMaxSize()) {
                 ZXGameSpaceHub(
                     introActive = introActive,
@@ -216,9 +210,6 @@ fun ZXGameSpaceShell(
     }
 }
 
-/**
- * Hands the game to the launcher through the single [GameLauncher] entry point.
- */
 internal fun launchGame(
     scope: kotlinx.coroutines.CoroutineScope,
     context: android.content.Context,

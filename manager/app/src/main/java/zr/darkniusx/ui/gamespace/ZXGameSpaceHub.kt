@@ -124,10 +124,6 @@ import zr.darkniusx.ui.util.getRealDeviceName
 import zr.darkniusx.ui.util.getSupportedRefreshRatesPicker
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 
-/**
- * ZXGameSpace Material 3 Expressive home screen with full touch and controller support.
- * Coordinates the Ribbon, Hero/Hub/Library Stages, Overlays, and Settings panels.
- */
 @Composable
 fun ZXGameSpaceHub(
     introActive: Boolean = false,
@@ -248,8 +244,7 @@ fun ZXGameSpaceHub(
         }
     }
 
-    // Keep selectedRibbonIndex anchored to the same logical entry (especially Library
-    // and the current Game) when enabling/disabling a game shifts ribbonEntries indices.
+    // Re-anchor selectedRibbonIndex when adding or removing games shifts ribbonEntries indices.
     var trackedEntryKey by remember { mutableStateOf<Any>(RibbonEntry.Welcome) }
     var lastRibbonEntries by remember { mutableStateOf(ribbonEntries) }
     if (lastRibbonEntries !== ribbonEntries) {
@@ -297,9 +292,7 @@ fun ZXGameSpaceHub(
         if (activeEntry != RibbonEntry.Library) libraryExpanded = false
     }
 
-    // Keep an invisible focus anchor on the collapsed Games ribbon so Compose always
-    // delivers key events to GamepadFocusRoot's onPreviewKeyEvent (especially on
-    // GameHeroStage where action buttons are touch-only).
+    // Keep focus anchored on the collapsed ribbon so onPreviewKeyEvent still receives keys when stage buttons are touch-only.
     val shouldFocusRibbon = category == TopCategory.Games &&
         !homeExpanded &&
         !libraryExpanded &&
@@ -352,8 +345,7 @@ fun ZXGameSpaceHub(
         ZXDropDownNav.isActive ||
         isTopLevelPopupOpen
 
-    // Clear stale Manager main-pager flag while GameSpace owns the foreground so
-    // GamepadFocusRoot's gamepadKeyWatch never blocks horizontal D-pad in popups/settings.
+    // Clear Manager's main-pager flag while foreground so gamepadKeyWatch does not block horizontal D-pad.
     DisposableEffect(Unit) {
         val prevOnMainPager = GamepadShortcuts.isOnMainPager
         GamepadShortcuts.isOnMainPager = false
@@ -389,14 +381,11 @@ fun ZXGameSpaceHub(
     val focusManager = LocalFocusManager.current
     val scaleFactor = appScalePercent.coerceIn(60, 150) / 100f
 
-    // The WrapToFirst stage is the ribbon's end stop: every face button, like
-    // Circle, returns to the first entry instead of running its normal action.
+    // WrapToFirst is the ribbon end stop: all face buttons return to index 0.
     val backToStart: () -> Unit = { selectedRibbonIndex = 0 }
 
     val handleBack: () -> Unit = {
-        // Circle is a plain BackHandler: dismiss an open dropdown first, then
-        // walk the shell's own back stack. This used to live in a manual
-        // onPreviewKeyEvent branch that the Activity consumed before it fired.
+        // Circle/Back routes through BackHandler because the Activity maps BUTTON_B to onBackPressed.
         if (ZXDropDownNav.isActive) {
             ZXDropDownNav.dismissTop()
         } else if (exitPrompt) {
@@ -420,10 +409,8 @@ fun ZXGameSpaceHub(
             searchQuery = ""
         } else if (activeEntry == RibbonEntry.Welcome && homeExpanded) {
             homeExpanded = false
-            // Clear the focused tile right now, not when the collapse animation
-            // crosses 0.5. A lower card (library/support/learn more) still holding
-            // focus makes the scroll container keep it in view, which the stage
-            // gate reads as an upward scroll/fling and expands the wall again.
+            // Clear focus immediately before collapsing: a focused lower card keeps scrolling itself
+            // into view, which the stage gate can read as an upward gesture and reopen the wall.
             focusManager.clearFocus()
         } else if (activeEntry == RibbonEntry.Library && libraryExpanded) {
             libraryExpanded = false
@@ -439,9 +426,7 @@ fun ZXGameSpaceHub(
             density = baseDensity.density * scaleFactor,
             fontScale = baseDensity.fontScale
         ),
-        // GameSpace is being reworked: opt the whole subtree out of gamepad
-        // focus (no ring, no activation, no focus seeding) while keeping the
-        // Activity's back/search and the hub's own L1/R1 keys working.
+        // Opt the base hub out of generic gamepad focus rings/seeding; the hub and popups manage keys directly.
         LocalGamepadFocusEnabled provides false
     ) {
     GamepadFocusRoot(
@@ -463,8 +448,7 @@ fun ZXGameSpaceHub(
                             }
                             true
                         }
-                        // Triggers + Select drive the shell overlays. Consume them
-                        // here so the global watcher can't read Select as Back.
+                        // Consume Select here so the global watcher does not treat it as Back.
                         KeyEvent.KEYCODE_BUTTON_SELECT -> {
                             if (isPopupConfinementActive && !searchOpen) {
                                 false
@@ -479,8 +463,6 @@ fun ZXGameSpaceHub(
                                 true
                             }
                         }
-                        // R2 toggles quick settings, L2 toggles now playing (and also closes
-                        // quick settings when quick settings is the active overlay).
                         KeyEvent.KEYCODE_BUTTON_R2 -> {
                             if (event.nativeKeyEvent.repeatCount == 0) {
                                 if (!isPopupConfinementActive || quickSettingsOpen || nowPlayingOpen || searchOpen) {
@@ -504,9 +486,6 @@ fun ZXGameSpaceHub(
                             }
                             true
                         }
-                        // Face buttons: Triangle = the stage's primary action,
-                        // Square = wallpaper settings, Start = launch the game.
-                        // Suppressed while any popup/overlay is open.
                         KeyEvent.KEYCODE_BUTTON_Y -> {
                             if (isPopupConfinementActive) {
                                 true
@@ -517,8 +496,7 @@ fun ZXGameSpaceHub(
                                 when (activeEntry) {
                                     RibbonEntry.Welcome -> {
                                         homeExpanded = true
-                                        // Drop focus into the Bento cards instead of letting
-                                        // it land back on the (now non-focusable) top bar.
+                                        // Drop focus into the Bento cards so it does not stall on the collapsed ribbon.
                                         scope.launch {
                                             withFrameNanos { }
                                             focusManager.moveFocus(FocusDirection.Down)
@@ -526,8 +504,6 @@ fun ZXGameSpaceHub(
                                     }
                                     is RibbonEntry.Game -> tuningPkg = lastGameApp?.packageName
                                     RibbonEntry.Library -> {
-                                        // Collapse the ribbon and drop focus straight into the
-                                        // filter bar / applist below it.
                                         libraryExpanded = true
                                         scope.launch {
                                             withFrameNanos { }
@@ -558,9 +534,6 @@ fun ZXGameSpaceHub(
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_A -> {
-                            // While a popup is open, pass Cross through to the popup's
-                            // focused control. On the end stop of the base ribbon, return
-                            // to the first entry.
                             if (isPopupConfinementActive) {
                                 false
                             } else if (category == TopCategory.Games &&
@@ -589,18 +562,12 @@ fun ZXGameSpaceHub(
                         KeyEvent.KEYCODE_DPAD_DOWN,
                         KeyEvent.KEYCODE_DPAD_LEFT,
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            // While any popup/overlay is open, never let the base stage or
-                            // ribbon intercept D-pad keys; pass straight through to the
-                            // confined popup and its focused sliders/controls.
+                            // Let active popups/overlays handle D-pad keys without base-stage interception.
                             if (isPopupConfinementActive) {
                                 false
                             } else {
                                 val keyCode = event.nativeKeyEvent.keyCode
-                                // With the Bento wall open, every direction belongs to
-                                // focus navigation between the cards: no outline ring is
-                                // drawn, the lift is the cue, and Cross activates. Move
-                                // focus ourselves and consume the key — letting it fall
-                                // through would hit gamepadKeyWatch's pager block rule.
+                                // Move Bento focus and consume D-pad directly so gamepadKeyWatch does not block it.
                                 if (category == TopCategory.Games &&
                                     !searchOpen && activeEntry == RibbonEntry.Welcome && homeExpanded
                                 ) {
@@ -613,10 +580,7 @@ fun ZXGameSpaceHub(
                                     focusManager.moveFocus(direction)
                                     true
                                 } else if (activeEntry == RibbonEntry.Library && libraryExpanded) {
-                                    // The library is open: every direction walks focus between
-                                    // the filter bar and app tiles. Up that reaches the filter
-                                    // simply stops there — the filter row consumes it — instead
-                                    // of reopening the ribbon.
+                                    // Move focus inside the expanded library; Up stops at the filter bar instead of reopening the ribbon.
                                     val direction = when (keyCode) {
                                         KeyEvent.KEYCODE_DPAD_UP -> FocusDirection.Up
                                         KeyEvent.KEYCODE_DPAD_DOWN -> FocusDirection.Down
@@ -628,9 +592,7 @@ fun ZXGameSpaceHub(
                                 } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP ||
                                     keyCode == KeyEvent.KEYCODE_DPAD_DOWN
                                 ) {
-                                    // On the collapsed ribbon, vertical keys must do nothing:
-                                    // focus search would otherwise land on the top-bar tabs or
-                                    // the collapsed Bento tiles and paint their highlight.
+                                    // Swallow vertical D-pad on the collapsed ribbon so focus cannot stray to top-bar tabs or collapsed tiles.
                                     if (category == TopCategory.Games && !searchOpen) {
                                         true
                                     } else {
@@ -639,8 +601,7 @@ fun ZXGameSpaceHub(
                                 } else if (category != TopCategory.Games || searchOpen) {
                                     false
                                 } else {
-                                    // Horizontal pad walks the ribbon to locate a game.
-                                    // Repeats arrive from GamepadDirectionRepeat accelerating.
+                                    // Horizontal D-pad steps the ribbon (held repeats accelerate via GamepadDirectionRepeat).
                                     val forward = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                                     val next = (safeIndex + if (forward) 1 else -1)
                                         .coerceIn(0, ribbonEntries.lastIndex)
@@ -649,8 +610,7 @@ fun ZXGameSpaceHub(
                                         if (ribbonEntries.getOrNull(next) != RibbonEntry.Welcome) {
                                             homeExpanded = false
                                         }
-                                        // Scroll sound/haptic come from the ribbon's own
-                                        // index-crossing effect; playing it here too doubled it.
+                                        // Skip SFX/haptic here; the ribbon's index-crossing effect already plays them.
                                     }
                                     true
                                 }
@@ -678,10 +638,7 @@ fun ZXGameSpaceHub(
             onDispose { hubPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
         }
 
-        // Dynamic full-bleed atmospheric backdrop driven by the selected ribbon entry.
-        // Both the intro zoom-from-blur (1.03x -> 1.00x) and the game-launch blur are
-        // applied inside this single graphicsLayer so the ramp never recomposes.
-        // In Dynamic Waves Only mode, the wave performs its own subtle pull-back without intro blur.
+        // Apply intro zoom/blur and launch blur in one graphicsLayer so the ramp never recomposes.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -693,9 +650,7 @@ fun ZXGameSpaceHub(
                     val introBlurDp = if (dynamicWavesOnly) 0f else (1f - introBackdrop) * 14f
                     val radiusDp = maxOf(launchController.blurDpAnim.value, introBlurDp)
                     renderEffect = if (radiusDp > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        // Chain up to 4 passes of 25dp each: Skia/HWUI single-pass blur caps out
-                        // around ~25-30dp, so chaining multiple passes makes high-dp blur truly
-                        // smooth and uniform ("rata") all the way up to 100dp.
+                        // Chain up to four 25dp passes because HWUI single-pass blur caps around 25-30dp.
                         val maxPassPx = 25f * density
                         var remainingPx = radiusDp * density
                         var effect: android.graphics.RenderEffect? = null
@@ -739,8 +694,7 @@ fun ZXGameSpaceHub(
             }
         }
 
-        // Hub UI + popups layer: fades and scales down as one layer during game launch
-        // while leaving the wallpaper backdrop underneath untouched (darkened by the scrim).
+        // Fade and scale hub UI + popups together during game launch without affecting the backdrop.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -768,7 +722,6 @@ fun ZXGameSpaceHub(
             else -> 0f
         }
 
-        // Focused background atmospheric blur over the wallpaper when scrolling into widgets, on Library, or in Settings
         val backdropBlurAlpha by animateFloatAsState(
             targetValue = targetBlurAlpha,
             animationSpec = motion.defaultEffectsSpec(),
@@ -800,7 +753,6 @@ fun ZXGameSpaceHub(
             label = "TopBarScrimAlpha"
         )
 
-        // Continuous edge-to-edge top bar gradient scrim merging with the status bar
         if (topBarScrimAlpha > 0.01f && category == TopCategory.Games) {
             Box(
                 modifier = Modifier
@@ -949,7 +901,6 @@ fun ZXGameSpaceHub(
                 ) { currentCategory ->
                     when (currentCategory) {
                         TopCategory.Games -> {
-                            // Games Stage
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1169,8 +1120,7 @@ fun ZXGameSpaceHub(
                                                 onOpenSettings = { tuningPkg = it.packageName },
                                                 onExpandedChange = { if (activeEntry == RibbonEntry.Library) libraryExpanded = it },
                                                 onClose = { selectedRibbonIndex = 0 },
-                                                // Up at the filter row stops there; it must not
-                                                // reopen the ribbon. Closing the library is Circle.
+                                                // Intentionally empty: Up stops at the filter row, and Circle closes the library.
                                                 onNavigateUp = {},
                                                 loading = loading,
                                                 filterFocusRequester = libraryFilterFocusRequester
@@ -1200,7 +1150,6 @@ fun ZXGameSpaceHub(
                     }
                 }
 
-                // Search Overlay
                 ZXGameSpaceSearchOverlay(
                     visible = searchOpen,
                     onClose = {
@@ -1241,13 +1190,11 @@ fun ZXGameSpaceHub(
             }
         }
 
-        // Floating Quick Settings Panel (overlay on right side, does not distort background)
         ZXGameSpaceQuickSettingsOverlay(
             visible = quickSettingsOpen,
             onClose = { quickSettingsOpen = false }
         )
 
-        // Floating Now Playing Media Panel (morphing popover anchored to dot)
         NowPlayingPanelOverlay(
             visible = nowPlayingOpen,
             anchor = nowPlayingAnchor,
@@ -1319,9 +1266,8 @@ fun ZXGameSpaceHub(
                 }
             }
         )
-        } // end Hub UI + popups layer
+        }
 
-        // Scrim, centered AZenith wordmark, and pointer lock overlay during game launch.
         GameLaunchTransitionOverlay(controller = launchController)
 
         BackHandler(enabled = launchController.isRunning) { }

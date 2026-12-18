@@ -162,10 +162,6 @@ import zr.darkniusx.ui.util.BgmManager
 
 private const val SEARCH_RESULT_CAP = 6
 
-/**
- * ZXGameSpace top navigation bar: "Games | System" on the left; Search, Settings, Profile Avatar with live
- * status dot, Exit, and Clock on the right.
- */
 @Composable
 internal fun ZXGameSpaceTopBar(
     selectedCategory: TopCategory,
@@ -270,9 +266,7 @@ internal fun ZXGameSpaceTopBar(
                 .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Segment: Category Navigation Tabs, Scrolled Wordmark & Gamepad Hint Bar
-            // Spacing is owned by each animated child so showing/hiding the wordmark
-            // glides the hint bar continuously without a 12.dp layout-gap snap.
+            // Each animated child owns its own start padding so toggling the wordmark glides the hint bar without a gap snap.
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -334,9 +328,8 @@ internal fun ZXGameSpaceTopBar(
                                         tabBounds = tabBounds + (tab to (parentX to width))
                                     }
                                 }
-                                // Top bar is 100% touch-only. Use a raw tap detector instead
-                                // of clickable so Compose never creates a focusable node here
-                                // at all — category switching is L1/R1 on the pad.
+                                // Top bar is touch-only; use pointerInput instead of clickable so Compose
+                                // creates no focusable node (category switching uses L1/R1 on gamepad).
                                 .pointerInput(tab) {
                                     detectTapGestures {
                                         if (searchOpen) onSearchClose()
@@ -458,7 +451,6 @@ internal fun ZXGameSpaceTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        // Right Segment: Morphing Search Bar, Control Actions & Unified Status Capsule
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -500,13 +492,11 @@ internal fun ZXGameSpaceTopBar(
                     .clip(CircleShape)
                     .then(
                         if (!searchOpen) {
-                            // Collapsed search pill: tap via pointerInput so it never
-                            // becomes a focus target at all.
+                            // Use pointerInput when collapsed so the search pill is not a focus target.
                             Modifier.pointerInput(onSearchClick) {
                                 detectTapGestures { onSearchClick() }
                             }
                         } else {
-                            // Open search keeps its TextField focusable for typing.
                             Modifier
                         }
                     )
@@ -549,9 +539,7 @@ internal fun ZXGameSpaceTopBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .focusProperties {
-                                    // Keep the text field out of gamepad D-pad focus search while
-                                    // the gamepad is active so D-pad stays on the result cards,
-                                    // but allow focus whenever touch/keyboard is the active source.
+                                    // Exclude from D-pad focus while gamepad is active so navigation stays on result cards.
                                     canFocus = !isGamepadLast
                                 }
                                 .focusRequester(searchRequester)
@@ -649,7 +637,6 @@ internal fun ZXGameSpaceTopBar(
                 gamepadFocusable = false
             )
 
-            // Material 3 Expressive Unified System Status Capsule (Clock & Battery) and Now Playing
             val capsuleNudgeX = remember { Animatable(0f) }
 
             Row(
@@ -668,8 +655,7 @@ internal fun ZXGameSpaceTopBar(
                         }
                         .height(38.dp)
                         .clip(CircleShape)
-                        // Clock/battery chip: tap via pointerInput so it never
-                        // becomes a focus target at all.
+                        // Use pointerInput so the status capsule never becomes a focus target.
                         .pointerInput(onStatusClick) {
                             detectTapGestures {
                                 if (searchOpen) onSearchClose()
@@ -830,8 +816,7 @@ internal fun TopBarIconButton(
                         )
                         .clickable(onClick = onClick)
                 } else {
-                    // Top-bar chrome: tap via pointerInput so it never becomes
-                    // a focus target at all.
+                    // Use pointerInput so non-gamepad top-bar icons never become focus targets.
                     Modifier.pointerInput(onClick) {
                         detectTapGestures { onClick() }
                     }
@@ -849,12 +834,6 @@ internal fun TopBarIconButton(
     }
 }
 
-/**
- * Leave prompt for the power button: close the shell and stay on DarkniusX, or close both. Backing
- * out of the dialog leaves the two alone.
- *
- * A dialog is its own window, so it carries [gamepadKeyWatch] - the activity never sees its keys.
- */
 @Composable
 internal fun ZXGameSpaceExitDialog(
     visible: Boolean,
@@ -888,7 +867,6 @@ internal fun ZXGameSpaceExitDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-                // Header Disc & Title
                 Surface(
                     shape = CircleShape,
                     color = scheme.secondaryContainer,
@@ -915,12 +893,10 @@ internal fun ZXGameSpaceExitDialog(
 
                 Spacer(Modifier.height(20.dp))
 
-                // Action Cards Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Option 1: Return to DarkniusX
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = scheme.surfaceContainerHighest,
@@ -979,7 +955,6 @@ internal fun ZXGameSpaceExitDialog(
                         }
                     }
 
-                    // Option 2: Quit DarkniusX Completely
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = scheme.errorContainer,
@@ -1040,7 +1015,6 @@ internal fun ZXGameSpaceExitDialog(
 
                 Spacer(Modifier.height(20.dp))
 
-                // Cancel Pill Button
                 TextButton(
                     onClick = {
                         AudioUtil.playCancel(context)
@@ -1221,7 +1195,6 @@ internal fun ZXGameSpaceSearchPane(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header with Scope Filter Pills and Close Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1289,7 +1262,6 @@ internal fun ZXGameSpaceSearchPane(
                 }
             }
 
-            // Results Container
             LazyColumn(
                 state = searchListState,
                 modifier = Modifier
@@ -1298,7 +1270,6 @@ internal fun ZXGameSpaceSearchPane(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                // Empty search query state
                 if (query.isNotBlank() && matchedApps.isEmpty() && matchedSettings.isEmpty()) {
                     item(key = "empty_search_state") {
                         Column(
@@ -1341,7 +1312,6 @@ internal fun ZXGameSpaceSearchPane(
                     }
                 }
 
-                // Section 1: Games / Apps
                 if (displayedApps.isNotEmpty()) {
                     item(key = "header_apps") {
                         Row(
@@ -1473,7 +1443,6 @@ internal fun ZXGameSpaceSearchPane(
                         }
                     }
 
-                    // Show all / Show less toggle button for Apps when query is blank
                     if (query.isBlank() && matchedApps.size > initialAppLimit) {
                         item(key = "toggle_show_all_apps") {
                             val toggleAppsShape = RoundedCornerShape(16.dp)
@@ -1527,7 +1496,6 @@ internal fun ZXGameSpaceSearchPane(
                     }
                 }
 
-                // Section 2: Settings & Tweak Shortcuts
                 if (displayedSettings.isNotEmpty()) {
                     item(key = "header_settings") {
                         Row(
@@ -1652,7 +1620,6 @@ internal fun ZXGameSpaceSearchPane(
                         }
                     }
 
-                    // Show all / Show less toggle button for Settings when query is blank
                     if (query.isBlank() && matchedSettings.size > initialSettingLimit) {
                         item(key = "toggle_show_all_settings") {
                             val toggleSettingsShape = RoundedCornerShape(16.dp)

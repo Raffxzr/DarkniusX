@@ -159,11 +159,7 @@ internal object BentoShapes {
 /** True while the Bento wall is open; gates tile hover and Cross activation. */
 private val LocalBentoActive = compositionLocalOf { true }
 
-/**
- * Bento container: staggered spring entrance, squish + corner morph on press, lift on d-pad focus.
- * [content] receives the live engagement fraction as a lambda so children animate in the draw
- * phase instead of recomposing every frame.
- */
+/** Passes [engaged] as a lambda so child badges animate in the draw phase without recomposing. */
 @Composable
 internal fun BentoTile(
     order: Int,
@@ -195,16 +191,12 @@ internal fun BentoTile(
         label = "BentoLift"
     )
 
-    // When the wall collapses the tile can stay focused, so drop the hover and
-    // unpublish its Cross activation. Without this the profile tile keeps hovering
-    // and a status/link tile's stale activation can reopen the wall on the next Cross.
+    // Drop focus state and Cross activation on collapse so a hidden tile cannot stay lifted or reopen the wall.
     LaunchedEffect(bentoActive) {
         if (!bentoActive) {
             focused = false
             GamepadShortcuts.clearActivation(requester)
-            // Drop the remembered callback too: restoreFocus() would otherwise
-            // reassert the old activation on a tile that no longer belongs to
-            // the open wall, which can reopen it from a lower card.
+            // Also forget the stored callback so restoreFocus() cannot reassert activation for a collapsed tile.
             GamepadShortcuts.forgetActivation(requester)
         }
     }
@@ -232,9 +224,7 @@ internal fun BentoTile(
                 if (it.isFocused && bentoActive) {
                     GamepadFocusNav.publishLastFocused(requester)
                     GameSpaceOverlayState.recordBaseFocus(requester)
-                    // Cross activates the focused card; no outline ring is drawn
-                    // in GameSpace, the slight lift above is the focus cue. Read the
-                    // click through updated state so a recomposition can't leave a stale one.
+                    // Read onClick via updated state so recomposition cannot leave a stale Cross handler.
                     GamepadShortcuts.publishActivation(requester) { onClickState.value?.invoke() }
                     GameSpaceHintState.setFocus(requester, GameSpaceFocusKind.BentoTile)
                 } else {
@@ -245,8 +235,7 @@ internal fun BentoTile(
             .focusRequester(requester)
             .clickable(
                 interactionSource = interaction,
-                // No ripple: the press squish below is the only feedback, and a
-                // ripple/focus indication would be the unwanted highlight.
+                // Suppress ripple/focus highlight; press squish and focus lift provide the feedback.
                 indication = null,
                 onClick = onClick
             )
@@ -379,7 +368,6 @@ private fun NudgeChevron(engaged: () -> Float, tint: Color, modifier: Modifier =
     )
 }
 
-/** Rolls a number in from zero every time the stage is entered. */
 @Composable
 private fun RollingCount(count: Int, color: Color, modifier: Modifier = Modifier) {
     val shown = remember { Animatable(0f) }
@@ -397,7 +385,7 @@ private fun RollingCount(count: Int, color: Color, modifier: Modifier = Modifier
 
 private fun lerpInt(a: Int, b: Int, t: Float): Int = (a + (b - a) * t).roundToInt()
 
-// Morphs the three primary widgets between compact 1-line top row and full bento deck.
+// Morphs children 0..2 from a compact top row into the bento deck and reveals rows 2..3.
 @Composable
 private fun BentoMorphLayout(
     progress: Float,
@@ -536,7 +524,6 @@ private fun BentoMorphLayout(
     }
 }
 
-// Bento wall morphing and transforming between a compact 72dp top row and the full deck.
 @Composable
 internal fun HubBentoGrid(
     expandProgress: Float,
@@ -572,9 +559,7 @@ internal fun HubBentoGrid(
         compactHeight = compactHeight,
         modifier = modifier
             .fillMaxWidth()
-            // While the wall is open, keep d-pad focus inside the cards: Up on the
-            // top row and Down on the bottom row must stay put instead of jumping
-            // out to the wordmark pen above. Same group-exit guard the dialog uses.
+            // Trap D-pad focus inside the open bento grid so Up/Down cannot escape to chrome above.
             .focusGroup()
             .focusProperties {
                 if (expandProgress > 0.5f) onExit = { cancelFocusChange() }
@@ -710,9 +695,7 @@ private fun MorphedProfileTile(
     val effectiveClick = if (p < 0.35f) {
         if (isManualMode && onClick != null) onClick else onExpandClick
     } else {
-        // In auto mode there is no profile dropdown, but the tile must stay a
-        // focus target so d-pad can reach it. A no-op click keeps it focusable
-        // without opening anything.
+        // Keep a no-op click in auto mode so the tile remains D-pad focusable without opening a menu.
         onClick ?: {}
     }
 
@@ -894,9 +877,7 @@ private fun MorphedStatusTile(
         container = container,
         contentColor = onContainer,
         modifier = modifier,
-        // Status tiles have no detail action, but when the wall is open they must
-        // still be focus targets so d-pad can traverse the whole set instead of
-        // escaping the group (which read-only, non-focusable tiles used to do).
+        // Keep status tiles clickable while open so D-pad focus traverses them instead of escaping the group.
         onClick = onExpandClick,
         restCorner = restCorner,
         engagedCorner = engagedCorner

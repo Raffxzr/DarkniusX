@@ -121,9 +121,6 @@ private val LIBRARY_REST_CORNER = 28.dp
 private val LIBRARY_ENGAGED_CORNER = 12.dp
 
 
-/**
- * Stage 3: Full Game Library Grid when the rightmost Library tile is selected.
- */
 @Composable
 internal fun LibraryGridStage(
     games: List<ApplistViewmodel.AppInfo>,
@@ -410,11 +407,6 @@ internal fun ExpressiveFilterChip(
     }
 }
 
-/**
- * One app in the library. Tuned apps carry the accent fill and a per-app Material shape;
- * untuned apps stay on a quiet surface with a circle. Press and d-pad focus squish the tile,
- * tighten its corners and morph the badge.
- */
 @Composable
 private fun LibraryAppTile(
     app: ApplistViewmodel.AppInfo,
