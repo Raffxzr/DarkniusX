@@ -11,21 +11,9 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- app labels read straight from the APK ----------------
-//
-// Android 16 dropped getApplicationLabel() from IPackageManager.aidl: the label
-// is resolved by the caller from the package resources (PackageItemInfo.loadLabel).
-// This module does the same, without any Android API:
-//
-//   base.apk -> AndroidManifest.xml (binary XML) -> <application android:label>
-//            -> resources.arsc -> the string value
-//
-// Only those two zip entries are read (the manifest is deflated and inflated
-// into memory, resources.arsc is stored and mapped read-only), so a lookup
-// costs a few ms the first time and nothing afterwards (the caller caches the
-// result). No fork, no extra dependency: raw deflate is done by the system libz
-// through dlopen.
+
+// Resolves app labels from base.apk (AndroidManifest.xml + resources.arsc) for Android 16+,
+// which removed IPackageManager.getApplicationLabel; inflates via dlopen'd system libz.
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::fs::File;
@@ -36,17 +24,12 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 
 use crate::log::{debug, warn};
 
-/// android:label attribute id (0x01010001).
 const ANDROID_LABEL_ATTR: u32 = 0x0101_0001;
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
-/// Reference chains longer than this are considered broken.
 const MAX_REF_DEPTH: u8 = 6;
-/// Sanity caps for the entries we have to decompress.
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Human readable label of a package, read from its base APK.
-/// Returns `None` if the APK is unknown/unreadable or the label cannot be
-/// resolved, in which case the caller falls back to the package name.
+/// Reads the human-readable app label from `pkg`'s base APK, or `None` if unavailable.
 pub(crate) fn apk_label(pkg: &str) -> Option<String> {
     let apk = apk_path(pkg)?;
     let manifest = zip_entry(&apk, "AndroidManifest.xml")?;
@@ -69,15 +52,13 @@ fn clean(s: &str) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-// ---------------- package -> base.apk ----------------
+// Package to base.apk index
 
 static APK_PATHS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 const MAX_APK_PATHS: usize = 512;
 
-/// base.apk of a package. The index is (re)scanned when a package is not in it,
-/// so apps installed while the daemon runs are found too. The scan happens
-/// outside the lock: holding the mutex across the whole `/data/app` walk used
-/// to block every concurrent label lookup.
+/// Looks up `base.apk` for `pkg`, rescanning `/data/app` on cache miss for newly installed apps.
+/// The directory walk runs outside `APK_PATHS` so concurrent lookups do not block.
 fn apk_path(pkg: &str) -> Option<PathBuf> {
     {
         let map = APK_PATHS.lock().unwrap_or_else(|e| e.into_inner());
@@ -136,7 +117,7 @@ fn dir_pkg(dir: &Path) -> Option<String> {
     (!pkg.is_empty()).then(|| pkg.to_string())
 }
 
-// ---------------- zip ----------------
+// ZIP reader
 
 struct ZipEntry {
     method: u16,
@@ -213,8 +194,7 @@ fn read_zip_data(f: &mut File, e: &ZipEntry) -> Option<Bytes> {
     let data_off = e.local + 30 + name_len + extra_len;
 
     match e.method {
-        // Stored entries (resources.arsc is always stored): map the bytes
-        // instead of copying them, some resource tables are 100 MB+.
+        // Stored entries (resources.arsc) are mmap'd because resource tables can exceed 100 MB.
         0 => {
             if e.comp != e.uncomp || e.uncomp == 0 {
                 return None;
@@ -234,7 +214,6 @@ fn read_zip_data(f: &mut File, e: &ZipEntry) -> Option<Bytes> {
     }
 }
 
-/// One zip entry: either decompressed into memory or mapped from the APK.
 enum Bytes {
     Owned(Vec<u8>),
     Mapped(Mapped),
@@ -292,7 +271,7 @@ fn mmap_range(f: &File, off: u64, len: usize) -> Option<Mapped> {
     Some(Mapped { ptr, len, skip })
 }
 
-// ---------------- zlib (dlopen) ----------------
+// zlib via dlopen
 
 #[repr(C)]
 struct ZStream {
@@ -322,8 +301,7 @@ struct Zlib {
     end: InflateEnd,
     version: *const c_char,
 }
-// The function pointers and the version string are immutable for the lifetime
-// of the process.
+// Function pointers and version string are immutable for the process lifetime.
 unsafe impl Send for Zlib {}
 unsafe impl Sync for Zlib {}
 
@@ -383,7 +361,7 @@ fn inflate_raw(data: &[u8], out_len: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// ---------------- string pools ----------------
+// String pools
 
 struct Pool<'a> {
     b: &'a [u8],
@@ -452,7 +430,7 @@ fn len8(b: &[u8], p: usize) -> Option<(usize, usize)> {
     }
 }
 
-// ---------------- binary AndroidManifest.xml ----------------
+// Binary AndroidManifest.xml
 
 enum Label {
     Text(String),
@@ -559,14 +537,13 @@ fn resmap_value(map: &[u8], idx: u32) -> Option<u32> {
     u32at(map, idx as usize * 4).filter(|&v| v != 0)
 }
 
-// ---------------- resources.arsc ----------------
+// resources.arsc
 
 const CHUNK_TABLE: u16 = 0x0002;
 const CHUNK_TABLE_PACKAGE: u16 = 0x0200;
 const CHUNK_TABLE_TYPE: u16 = 0x0201;
 
-/// Resolve a resource id to its string value, preferring the device locale and
-/// falling back to the default (locale-less) configuration.
+/// Resolves a resource id, preferring the device locale over the default config.
 fn arsc_string(arsc: &[u8], id: u32, depth: u8) -> Option<String> {
     if depth > MAX_REF_DEPTH || u16at(arsc, 0)? != CHUNK_TABLE {
         return None;
@@ -643,8 +620,7 @@ fn scan_package(
     }
 }
 
-/// Value of entry `entry_idx` in a ResTable_type chunk: (config score, data
-/// type, data). Score 0 means "config does not apply to this device".
+/// Reads `entry_idx` from a ResTable_type chunk as `(score, dtype, data)`; score 0 means inapplicable.
 fn type_entry(b: &[u8], off: usize, hdr: usize, entry_idx: usize) -> Option<(i32, u8, u32)> {
     let flags = *b.get(off + 9)?;
     let count = u32at(b, off + 12)? as usize;
@@ -652,7 +628,7 @@ fn type_entry(b: &[u8], off: usize, hdr: usize, entry_idx: usize) -> Option<(i32
     let score = config_score(b, off + 20)?;
 
     let rel = if flags & 0x01 != 0 {
-        // sparse: (u16 index, u16 offset/4) pairs, sorted by index
+        // Sparse: sorted (u16 index, u16 offset/4) pairs.
         let mut found = None;
         for k in 0..count {
             let e = u32at(b, off + hdr + k * 4)?;
@@ -667,7 +643,7 @@ fn type_entry(b: &[u8], off: usize, hdr: usize, entry_idx: usize) -> Option<(i32
         }
         found?
     } else if flags & 0x02 != 0 {
-        // 16 bit offsets, in units of 4 bytes
+        // 16-bit offsets in units of 4 bytes.
         let v = u16at(b, off + hdr + entry_idx * 2)?;
         if v == 0xffff {
             return None;
@@ -684,10 +660,10 @@ fn type_entry(b: &[u8], off: usize, hdr: usize, entry_idx: usize) -> Option<(i32
     let e = off + entries_start + rel;
     let eflags = u16at(b, e + 2)?;
     if eflags & 0x0001 != 0 {
-        return None; // complex (bag) entry, app labels are never bags
+        return None; // Complex (bag) entry; app labels are never bags.
     }
     let (dtype, data) = if eflags & 0x0008 != 0 {
-        // compact entry: data type in the high byte of flags, value inline
+        // Compact entry: data type in the high byte of flags, value inline.
         (((eflags >> 8) & 0xff) as u8, u32at(b, e + 4)?)
     } else {
         let esize = u16at(b, e)? as usize;
@@ -741,8 +717,6 @@ fn prop(name: &std::ffi::CStr) -> String {
     }
     String::from_utf8_lossy(&buf[..n as usize]).into_owned()
 }
-
-// ---------------- little endian helpers ----------------
 
 fn u16at(b: &[u8], o: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?))

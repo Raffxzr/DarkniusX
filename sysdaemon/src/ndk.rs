@@ -11,8 +11,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- libbinder_ndk via dlsym (like BinderNDK.cpp in encore) ----------------
+
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
 use std::ptr::{null, null_mut};
@@ -63,12 +62,8 @@ macro_rules! ndk {
     };
 }
 
-// Every symbol listed below must be exported by libbinder_ndk on Android 10
-// (API 29 / LIBBINDER_NDK), the oldest release the module supports. A symbol
-// that only exists on newer Android is not just a missing feature: dlsym()
-// fails and the whole monitor aborts, which in turn makes archdaemon time out
-// waiting for java.lock. Add new symbols with that in mind. (AParcel_marshal is
-// API 33, AParcel_getDataSize is API 31, AStatus_getDescription is API 30.)
+// Every symbol here must exist on Android 10 (API 29): a missing dlsym() aborts the daemon.
+// Avoid newer APIs such as AStatus_getDescription (30), AParcel_getDataSize (31), AParcel_marshal (33).
 ndk! {
     AServiceManager_getService(*const c_char) -> P;
     AIBinder_Class_define(*const c_char, unsafe extern "C" fn(P) -> P,
@@ -102,10 +97,7 @@ pub(crate) fn n() -> &'static Ndk {
     N.get_or_init(load)
 }
 
-// ---------------- synchronous transactions ----------------
-// Outgoing transactions carry no interface token: AParcel_writeInterfaceToken is not
-// available in libbinder_ndk, and Java services accept transactions like this (verified
-// directly on device).
+// Outgoing calls omit the interface token because libbinder_ndk has no writeInterfaceToken.
 
 pub(crate) fn call(b: P, code: u32, fill: impl FnOnce(P)) -> Option<P> {
     let n = n();
@@ -124,8 +116,7 @@ pub(crate) fn call(b: P, code: u32, fill: impl FnOnce(P)) -> Option<P> {
         let hr = (n.AParcel_readStatusHeader)(o, &mut sp);
         let ok = hr == 0 && !sp.is_null() && (n.AStatus_isOk)(sp);
         if !ok {
-            // AStatus_getDescription/deleteDescription only exists from Android 11
-            // (LIBBINDER_NDK30); Android 10 has only the exception code and message.
+            // AStatus_getDescription requires API 30; use exception code and message for Android 10.
             let ec = if sp.is_null() { 0 } else { (n.AStatus_getExceptionCode)(sp) };
             let msg_ptr = if sp.is_null() { null() } else { (n.AStatus_getMessage)(sp) };
             let msg = if msg_ptr.is_null() { String::new() }
@@ -145,19 +136,8 @@ pub(crate) fn call_i32(b: P, code: u32) -> Option<i32> {
     (r == 0).then_some(v)
 }
 
-/// The bytes of the reply payload that are left after the status header.
-///
-/// `AParcel_marshal` cannot be used on a received parcel (it returns ENOSYS)
-/// and does not exist before Android 13 (LIBBINDER_NDK33), so the payload is
-/// read word by word until the parcel runs out. A word is just four bytes,
-/// whatever AIDL type it belongs to: the UTF-16 text of a string, an int, a
-/// binder handle. Reassembling them gives the same blob that `AParcel_marshal`
-/// would have returned, which is all the task parcel scanner needs.
-///
-/// `AParcel_getDataSize` is not used either: it is only exported from Android
-/// 12 (LIBBINDER_NDK31) while the module supports Android 10. `AParcel_readInt32`
-/// fails once the parcel is exhausted, which is a version independent end
-/// marker.
+/// Reads remaining reply bytes word-by-word until `AParcel_readInt32` fails at EOF.
+/// Avoids `AParcel_marshal` (ENOSYS on received parcels, API 33) and `AParcel_getDataSize` (API 31).
 pub(crate) fn parcel_words(parcel: P) -> Option<Vec<u8>> {
     const MAX_BYTES: usize = 10 * 1024 * 1024;
     let n = n();
@@ -184,8 +164,7 @@ pub(crate) fn service_try(name: &CStr, desc: &CStr, tries: u32) -> P {
     for attempt in 1..=tries {
         let b = unsafe { (n().AServiceManager_getService)(name.as_ptr()) };
         if !b.is_null() && unsafe { (n().AIBinder_associateClass)(b, cl) } {
-            // Callers that re-resolve the service on every poll would otherwise flood the log;
-            // only a lookup that needed retries is worth an info line.
+            // Log first-try lookups at debug so polling callers do not flood info logs.
             if attempt == 1 {
                 debug!("service {} acquired", name.to_string_lossy());
             } else {
@@ -202,8 +181,6 @@ pub(crate) fn service_try(name: &CStr, desc: &CStr, tries: u32) -> P {
 
 pub(crate) fn service(name: &CStr, desc: &CStr) -> P { service_try(name, desc, 100) }
 
-/// Invokes `AIBinder_dump` on a ServiceManager service and captures its text
-/// output via an OS pipe + reader thread (zero shell fork, no pipe deadlock).
 pub(crate) fn dump_service(name: &CStr, args: &[&CStr]) -> Option<String> {
     let n = n();
     let binder = unsafe { (n.AServiceManager_getService)(name.as_ptr()) };
@@ -242,9 +219,8 @@ pub(crate) fn dump_service(name: &CStr, args: &[&CStr]) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-// size already includes the NUL terminator; size <= 0 means a null string.
-// For a null string libbinder_ndk passes buffer == null, so `out` is only
-// written when it is valid.
+// libbinder_ndk allocator: `size` includes NUL and `<= 0` means null string.
+// For null strings `out` may itself be null, so only write `*out` when non-null.
 pub(crate) unsafe extern "C" fn str_alloc(data: P, size: i32, out: *mut *mut c_char) -> bool {
     unsafe {
         if out.is_null() { return size <= 0; }

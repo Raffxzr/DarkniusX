@@ -11,13 +11,9 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-//
-// ---------------- native VDEX / DEX static-int resolver ----------------
-//
-// Resolves `static final int TRANSACTION_*` fields directly from the device's
-// `/system/framework/boot-framework.vdex` (Android 10-11 embedded DEX/CDEX)
-// and `/system/framework/framework.jar` (Android 12+ Stored DEX entries) via
-// read-only `mmap` — zero external crates, zero `app_process` / JVM forks.
+
+// Resolves `static final int TRANSACTION_*` constants via read-only mmap from
+// boot-framework.vdex (Android 10-11 DEX/CDEX) and framework.jar (Android 12+).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -30,7 +26,6 @@ use crate::log::{debug, warn};
 const VDEX_PATH: &str = "/system/framework/boot-framework.vdex";
 const FRAMEWORK_JAR_PATH: &str = "/system/framework/framework.jar";
 
-/// Read-only memory-mapped file view; unmaps automatically on drop.
 struct MmapFile {
     ptr: *mut libc::c_void,
     len: usize,
