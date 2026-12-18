@@ -37,15 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import zr.darkniusx.R
 
-/**
- * One titled group of personalization controls.
- *
- * Every group goes through this so they read as siblings: the same header, the
- * same 16dp inset, the same vertical rhythm. A group's header sits *outside* its
- * card -- a label sitting on the container it names makes the boundary
- * ambiguous, and ragged per-section header padding is what made the page read as
- * clutter.
- */
+/** Titled settings group with its header placed outside the content card for consistent rhythm. */
 @Composable
 internal fun SettingsGroup(
     titleRes: Int,
@@ -86,9 +78,7 @@ internal fun SettingsGroup(
                 )
             }
         }
-        // A group header is a search result too, so it can be the landing row.
-        // It sits outside the card containers, so the highlight gets its own
-        // rounded clip rather than the square the card rows rely on.
+        // Headers sit outside card containers, so search-jump highlights need their own rounded clip.
         if (entryId != null) {
             JumpRow(
                 activeId = activeId,

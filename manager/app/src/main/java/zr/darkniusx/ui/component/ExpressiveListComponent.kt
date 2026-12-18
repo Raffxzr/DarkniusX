@@ -105,8 +105,7 @@ import zr.darkniusx.ui.theme.currentPersonalization
 private val largeCorner = 26.dp
 private val smallCorner = 4.dp
 
-// Group outlines are built per composition so the single roundness dial moves
-// the first/last rows together instead of leaving hard-coded group corners.
+// Computed per composition so the roundness multiplier updates outer and inner group corners together.
 internal fun topShape(m: Float) = RoundedCornerShape(
     topStart = largeCorner * m,
     topEnd = largeCorner * m,
@@ -461,8 +460,7 @@ fun ExpressiveSwitchItem(
     summary: String? = null,
     checked: Boolean,
     enabled: Boolean = true,
-    // A disabled switch still has to explain itself, so the row stays clickable
-    // when this is set and the tap does not reach onCheckedChange.
+    // Keeps the row clickable when disabled without triggering onCheckedChange.
     onDisabledClick: (() -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit,
     focusKey: String? = null,
@@ -531,13 +529,6 @@ fun ExpressiveSwitchItem(
     )
 }
 
-/**
- * How [ExpressiveDropdownItem] presents its options.
- *
- * [Sheet] suits the longer option lists (governors, schedulers, refresh rates)
- * where an anchored popup either scrolls off-screen or gets clipped by the row.
- */
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveDropdownItem(
@@ -553,8 +544,7 @@ fun ExpressiveDropdownItem(
     focusKey: String? = null,
     focusIndex: Int? = null,
 ) {
-    // With an external state the caller renders the menu outside whatever scrolls this row,
-    // because an in-window overlay inside a lazy item is clipped to the list viewport.
+    // External state lets callers host the menu outside lazy containers that clip overlays.
     val ownState = remember { ZXDropDownState() }
     val menuState = externalMenuState ?: ownState
 
@@ -585,8 +575,7 @@ fun ExpressiveDropdownItem(
         }
         Log.d("PAD", "dropdown popup ${if (menuState.expanded) "opened" else "closed"} title=$title")
         if (!menuState.expanded && externalMenuState == null) {
-            // Return focus to the dropdown row after the sheet/popup closes.
-            // External ZXDropDownMenu handles its own focus restoration after releasing its focus trap.
+            // External ZXDropDownMenu restores focus itself after releasing its focus trap.
             menuState.restoreReturnFocus()
             Log.d("PAD", "dropdown focus restore requested title=$title focusKey=$focusKey")
         }
@@ -845,14 +834,7 @@ fun SmallLeadingIcon(icon: ImageVector) {
     }
 }
 
-/**
- * Renders the gradient progress track behind a [Slider].
- *
- * The animated progress is read inside [drawBehind] rather than in the
- * composable body: the track is the only thing that changes while dragging, so
- * reading the animation in the draw phase keeps the row's title, subtitle and
- * badge out of the per-frame recomposition.
- */
+/** Reads [progress] inside [drawBehind] so dragging updates the track in the draw phase without recomposing the row. */
 @Composable
 fun SliderTrack(
     progress: () -> Float,

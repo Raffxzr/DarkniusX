@@ -46,10 +46,7 @@ fun LookAndFeelSection(
     colorModeContent: (@Composable () -> Unit)? = null
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        // One section: what the palette is built from, which accent is pulled
-        // out of it, how bright the app is lit and how strongly it speaks are a
-        // single colour decision, so they share one card rather than two headers
-        // that name the same thing.
+        // Palette, accent, color mode, and intensity share one card instead of splitting across headers.
         SettingsGroup(
             titleRes = R.string.personalization_colors_header,
             icon = Icons.Filled.ColorLens,

@@ -41,17 +41,7 @@ import zr.darkniusx.R
 import kotlin.math.abs
 import kotlin.math.round
 
-/**
- * Icon + label + value readout over the slider.
- *
- * [commitOnRelease] exists for sliders whose value re-lays out the whole app.
- * Text scale rewrites the density of every screen, so driving it from
- * [onValueChange] means each frame of the drag re-measures the entire
- * composition and the thumb moves under a lagging finger. With the flag set the
- * thumb and readout still follow the finger from local state, and the caller is
- * only told the new value once the finger lifts -- one recomposition per drag
- * instead of one per frame.
- */
+/** Labeled slider; set [commitOnRelease] to defer [onValueChange] until release when updates re-layout the app (e.g. text scale). */
 @Composable
 internal fun LabeledSlider(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -69,9 +59,7 @@ internal fun LabeledSlider(
     var dragValue by remember(value) { mutableFloatStateOf(value) }
     val shown = if (commitOnRelease) dragValue else value
     val shownText = if (commitOnRelease) valueTextOf(dragValue) else valueText
-    // A tap-to-seek reports its value and finishes within one event, before Compose
-    // recomposes, so [shown] would still hold the pre-tap value and the finish would
-    // overwrite the seek. Track the newest reported value synchronously instead.
+    // Track newest value synchronously: tap-to-seek finishes before recomposition, where [shown] is still stale.
     val latest = remember { mutableFloatStateOf(value) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -91,14 +79,10 @@ internal fun LabeledSlider(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            // Same restore affordance the gradient and banner-corner sliders use,
-            // so a slider that has been dragged knows its way back.
             if (resetDefault != null) {
                 IconButton(
                     onClick = {
-                        // These sliders commit on release, so the thumb and readout are
-                        // driven from local state; a reset that skipped it would snap
-                        // the value back on the next drag.
+                        // Sync local drag state as well so the next drag does not snap back to the old value.
                         latest.floatValue = resetDefault
                         if (commitOnRelease) dragValue = resetDefault
                         onValueChange(resetDefault)
@@ -154,13 +138,7 @@ private fun snapNear(value: Float, target: Float, range: ClosedFloatingPointRang
 
 private const val SNAP_WINDOW = 0.06f
 
-/**
- * The corner sliders name their zones rather than printing a number: what a
- * fraction of the surface height means is not something the user can hold in their
- * head. [center] is the slider's rest point, and the bands are measured outward
- * from it in whichever direction the track actually has room for -- the bar dial
- * rests at full round, so its upper band would fall off the end.
- */
+/** Maps a corner fraction to Sharp/Default/Round bands around the slider's rest point [center]. */
 @Composable
 internal fun cornerLabel(fraction: Float, center: Float): String = when {
     fraction > center + CORNER_LABEL_BAND -> stringResource(R.string.pers_roundness_round)

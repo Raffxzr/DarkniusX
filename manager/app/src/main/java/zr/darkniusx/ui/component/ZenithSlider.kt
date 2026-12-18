@@ -49,25 +49,8 @@ import zr.darkniusx.ui.util.fireTapHaptic
 import zr.darkniusx.ui.util.sliderTick
 
 /**
- * The app's single slider implementation, so every slider matches instead of
- * each screen hand-rolling its own.
- *
- * This is the stock Material 3 slider with no custom track or thumb slot, which
- * is what makes it the current design rather than the 2023 one. The library
- * draws a wide bar handle with a gap in the active track and a stop indicator
- * under the finger, and widens all three while pressed; supplying a slot
- * replaces that whole treatment, so this deliberately passes none.
- *
- * The track is straight. The wavy treatment in this library belongs to the
- * progress indicators, not the slider, so the stock component already satisfies
- * that without a custom shape.
- *
- * Only the colour is customised, via the [SliderDefaults.colors] arguments, so
- * screens that tint a slider keep working while the geometry stays Material's.
- *
- * The focus outline comes from [gamepadFocusOutline], which only draws while
- * [GamepadInput.active] is true (a real d-pad/gamepad key was pressed), so touch
- * sessions never show it.
+ * Shared Material 3 slider with tap-to-seek, per-tick haptics, and D-pad stepping.
+ * Deliberately omits custom track/thumb slots so M3 retains its built-in handle, gap, and press animation.
  */
 @Composable
 internal fun ZenithSlider(
@@ -81,12 +64,9 @@ internal fun ZenithSlider(
     accent: Color = MaterialTheme.colorScheme.primary,
 ) {
     val haptic = LocalHapticFeedback.current
-    // Buzzing from onValueChange would fire once per frame of a drag, which reads as a rattle
-    // rather than as detents. Tick on the index instead, so there is exactly one pulse per step.
+    // Fire haptics on tick-index changes rather than every drag frame.
     var lastTick by remember { mutableIntStateOf(Int.MIN_VALUE) }
 
-    // D-pad left/right is the slider's own keyboard gesture: one tick per press
-    // (one step when the slider has steps, otherwise a twentieth of the range).
     val keyStep = run {
         val span = valueRange.endInclusive - valueRange.start
         if (steps > 0) span / (steps + 1) else span / 20f
@@ -94,15 +74,11 @@ internal fun ZenithSlider(
 
     Box(
         modifier = modifier.pointerInput(enabled, valueRange, steps) {
-            // Material's own slider seeks only after the finger passes touch slop, so a
-            // plain tap on the track highlights it and leaves the thumb where it was.
-            // This is an ancestor of the Slider, so it still sees the event after the
-            // child consumes it, and it only fires when nothing was dragged -- every
-            // real drag is already handled by the slider itself.
+            // M3 Slider ignores plain taps below touch slop; intercept taps on the parent Box.
+            // Real drags exceed tapSlop and stay owned by Slider.
             if (!enabled) return@pointerInput
             awaitEachGesture {
-                // Main pass: Material's Slider consumes the down, so an unconsumed
-                // wait on Initial would never fire for us.
+                // Slider consumes down events, so listen with requireUnconsumed = false on Main.
                 val down = awaitFirstDown(
                     requireUnconsumed = false,
                     pass = PointerEventPass.Main
@@ -114,8 +90,6 @@ internal fun ZenithSlider(
                     (valueRange.endInclusive - valueRange.start)
                 val snapped = snapToTick(raw, valueRange, steps)
                 val tapSlop = TAP_SLOP.toPx()
-                // Only a press that never became a drag seeks: the slider itself owns
-                // real drags, and it consumed the movement this branch never sees.
                 var dragged = false
                 var pointer = down.id
                 while (true) {

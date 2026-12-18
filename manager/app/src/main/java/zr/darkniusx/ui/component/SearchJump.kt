@@ -44,26 +44,12 @@ import kotlinx.coroutines.delay
 data class SearchJumpRequest(val entryId: String, val atUptimeMs: Long)
 
 /**
- * The row a tapped search result should land on.
- *
- * Search runs in its own route, so there is no composition-time hand-off: the
- * request is left here and whichever screen owns the row picks it up. A plain
- * property rather than a nav argument, because the screen that takes the jump is
- * often not the one being navigated to.
- *
- * Keyed by entry id, which is unique across the whole index, so a screen only
- * has to name the ids it owns.
- *
- * Only the owning screen consumes a request. Non-owners must leave it alone:
- * the pager keeps every tab composed at once, so a screen that clears a request
- * it does not own destroys it before the real owner ever sees it. The age stamp
- * keeps an unclaimed request from firing later -- it expires instead of blinking
- * on whatever screen the user wandered to next.
+ * Cross-route bus for search-result jumps, since search cannot hand off directly via nav arguments.
+ * Only the owning screen may clear a request; other composed pager tabs must leave it untouched.
  */
 object SearchJump {
     private val state = mutableStateOf<SearchJumpRequest?>(null)
 
-    /** The pending request, or null if none is outstanding. */
     val pending: SearchJumpRequest? get() = state.value
 
     fun request(entryId: String) {
@@ -75,26 +61,15 @@ object SearchJump {
     }
 }
 
-/** How long the landing row pulses. */
 private const val PULSE_MS = 1400L
 
-/** Settling time after the scroll, before the pulse starts. */
 private const val SETTLE_MS = 220L
 
-/** A request older than this belongs to a tap the user has moved on from. */
 private const val REQUEST_TTL_MS = 3000L
 
 /**
- * Scrolls to the row search asked for and returns the entry id to pulse.
- *
- * [owns] answers whether this screen is the one the entry id belongs to, and
- * [indexOf] maps it to the LazyColumn item holding that row. An id this screen
- * does not own is ignored rather than cleared -- the pager keeps several screens
- * composed at once, so clearing here would take the request away from its owner
- * before that owner ever reads it.
- *
- * The scroll is left to settle before the pulse starts, or the highlight rides
- * up the screen with the list instead of landing on the row.
+ * Scrolls to a pending [SearchJump] owned by this screen and returns its entry id while pulsing.
+ * Waits for the scroll to settle before pulsing so the highlight lands on the target row rather than riding the scroll.
  */
 @Composable
 fun LazyListState.searchJumpTarget(
@@ -127,16 +102,8 @@ fun LazyListState.searchJumpTarget(
 }
 
 /**
- * Wraps one searchable row so it blinks while it is the row search landed on.
- *
- * Opt-in per row rather than baked into the row components: the pulse is an
- * overlay, and rows paint their own surface over the list item, so a background
- * underneath would never be seen.
- *
- * [highlightShape] clips the overlay. Section headings sit outside the joined
- * card containers that clip their own rows, so they should pass a rounded shape
- * to keep the highlight from reading as a hard box; rows inside a container can
- * leave it as the default square and the container's clip does the work.
+ * Draws a pulse overlay when [activeId] matches [entryId], since rows paint opaque surfaces that would hide a background.
+ * Pass [highlightShape] for unclipped headings; rows inside clipped card containers can leave it null.
  */
 @Composable
 fun JumpRow(

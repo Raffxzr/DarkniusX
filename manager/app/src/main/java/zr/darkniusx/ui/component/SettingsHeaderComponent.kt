@@ -56,10 +56,7 @@ import zr.darkniusx.ui.util.*
 fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     
-    // The clock only needs minute granularity, so the tick is aligned to the next
-    // minute boundary instead of firing every second. The 1 Hz tick that used to
-    // live here forced a full frame every second, on this screen and on every
-    // other screen the pager keeps composed alongside it.
+    // Align clock ticks to minute boundaries so the header does not recompose every second.
     var time by remember { mutableStateOf(Calendar.getInstance()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -81,10 +78,7 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    // The cache is shared and survives get-started granting the permissions the
-    // read needs, so a load that failed before setup completed stays empty until
-    // something retries it. Retry once when the page appears and again shortly
-    // after, which covers both a cold start and a late permission grant.
+    // Retry empty cache loads on entry and after 600ms to recover from pre-permission cold starts.
     LaunchedEffect(Unit) {
         if (wallpaperBitmap == null) {
             WallpaperCache.init(context)
@@ -97,8 +91,7 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
         }
     }
 
-    // Re-check whenever the user returns to Settings so a newly applied system
-    // wallpaper shows up without needing to restart the app.
+    // Refresh wallpaper on resume so system wallpaper changes appear without restarting.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -112,12 +105,6 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     }
     
 
-    // Uptime is second-granular, so it does need a 1 Hz tick, but it must not
-    // invalidate this whole header. LiveUptime owns its own state and is the
-    // only thing that recomposes once a second; the wall clock, the wallpaper
-    // and the six build-info rows above stay untouched. Seeding the state from
-    // elapsedRealtime (rather than starting empty) keeps the value correct on
-    // the very first composition, so there is no second relayout to fill it in.
     val uptimeMillis = SystemClock.elapsedRealtime()
     
     Row(
@@ -200,12 +187,8 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
 }
 
 /**
- * Device uptime as a live "1h 23m 45s" value.
- *
- * Split out of [AppInfoHeaderContent] so the unavoidable once-a-second update
- * invalidates only the row that displays it. The state is seeded from
- * elapsedRealtime during the first composition rather than left empty, so the
- * row renders its real value immediately and does not need a second pass.
+ * Isolated 1 Hz uptime row so second ticks do not recompose [AppInfoHeaderContent].
+ * Seeded from [initialElapsedRealtime] to avoid an empty first layout pass.
  */
 @Composable
 private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifier) {
@@ -214,8 +197,7 @@ private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifi
     }
     LaunchedEffect(Unit) {
         while (true) {
-            // Wake on the second boundary so the value cannot drift up to a
-            // second behind the status-bar clock.
+            // Align to second boundaries to avoid drifting behind the system clock.
             val now = SystemClock.elapsedRealtime()
             elapsed = formatUptime(now)
             delay(1_000L - (now % 1_000L))

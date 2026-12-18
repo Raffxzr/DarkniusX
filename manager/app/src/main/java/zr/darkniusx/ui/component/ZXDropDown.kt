@@ -182,15 +182,8 @@ fun Modifier.zxDropDownAnchor(state: ZXDropDownState): Modifier =
     }
 
 /**
- * A compact anchored choice menu for the game space.
- *
- * Renders in-window rather than as a Dialog: a dialog is centred and full-width, which on a
- * phone or a TV covers most of the screen and leaves nothing for the d-pad to navigate by.
- * This sits directly under its anchor row, so the surrounding list stays readable and the
- * focus trap is a plain focus graph instead of a second window.
- *
- * Place it inside a [Box] that fills the area the menu may cover, as a sibling after the
- * content it overlays.
+ * Anchored in-window menu rather than a Dialog so surrounding context stays visible and focus stays in one graph.
+ * Place inside a full-area [Box] as a sibling after the content it overlays.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -254,22 +247,15 @@ fun <T> ZXDropDownMenu(
     }
     val menuWidthPx = with(density) { menuWidth.toPx() }
 
-    // Decided from the option count, never from the measured height: the enter spec would
-    // otherwise be rebuilt mid-animation and restart every time the panel settles. Capped
-    // at the panel's own heightIn so the estimate is never larger than what it can render.
+    // Estimate height from option count (capped at heightIn) so layout changes don't restart the enter animation.
     val estimatedHeight = with(density) {
         (options.size * 52.dp.toPx() + 16.dp.toPx()).coerceAtMost(344.dp.toPx())
     }
-    // An unmeasured overlay must never flip: the flip is derived from the room left below the
-    // row, and a zero height reads as no room at all.
+    // Guard overlayHeight > 0f so an unmeasured overlay doesn't falsely flip upward.
     val flipsUp = anchor != null && overlayHeight > 0f &&
         anchor.bottom - overlayOrigin.y + gapPx + estimatedHeight > overlayHeight &&
         anchor.top - overlayOrigin.y - gapPx - estimatedHeight > 0f
 
-    // Where the panel sits, in the overlay's own coordinates. Deterministic -- never the
-    // measured height -- so the enter spec is built once. A position that moves between
-    // frames rebuilds the spec and restarts the transition, which is what left the expand
-    // clip frozen half-open and the panel showing one row.
     val menuLeft = if (anchor == null) {
         0f
     } else {
@@ -278,9 +264,7 @@ fun <T> ZXDropDownMenu(
             (overlayWidth - menuWidthPx).coerceAtLeast(0f)
         )
     }
-    // The top is clamped to the overlay on both ends: a row near the bottom whose panel
-    // does not fit above it either used to be placed past the edge, where it could not be
-    // tapped at all. Clamping keeps it on screen even when it has to overlap its anchor.
+    // Clamp into the overlay bounds even if the menu has to overlap its anchor row.
     val rawMenuTop = if (anchor == null) {
         0f
     } else if (flipsUp) {
@@ -294,9 +278,7 @@ fun <T> ZXDropDownMenu(
         rawMenuTop
     }
 
-    // The panel grows and scales out of the row that opened it: the pivot is that row's
-    // centre projected into the panel's own space, so the motion is anchored to the row
-    // wherever it sits rather than to a hard-coded edge.
+    // Project the anchor row's center into panel space as the vertical scale pivot.
     val originY = if (anchor == null || estimatedHeight <= 0f) {
         0.5f
     } else {
@@ -313,12 +295,8 @@ fun <T> ZXDropDownMenu(
                 overlayHeight = coordinates.size.height.toFloat()
             }
     ) {
-        // Driven by animateFloatAsState rather than AnimatedVisibility. This menu is hosted
-        // inside other animated containers (an AnimatedContent stage, an AnimatedVisibility
-        // panel), and a transition owned here is the only one their machinery cannot swallow
-        // -- a nested AnimatedVisibility inside an already-settled parent has been observed
-        // skipping its enter entirely. Both values are read in the draw phase, so nothing
-        // recomposes per frame.
+        // Use animateFloatAsState instead of AnimatedVisibility, which can skip enter inside settled animated parents.
+        // Both values are read in graphicsLayer (draw phase) so animation does not recompose.
         val panelScale by animateFloatAsState(
             targetValue = if (state.expanded) 1f else 0.86f,
             animationSpec = spring(
@@ -336,8 +314,7 @@ fun <T> ZXDropDownMenu(
             label = "ZXDropDownFade"
         )
 
-        // Held composed only while something is on screen, so the rows underneath stay
-        // tappable while the exit is allowed to finish.
+        // Dispose after the exit delay so rows underneath remain tappable once closed.
         var render by remember { mutableStateOf(false) }
         LaunchedEffect(state.expanded) {
             if (state.expanded) {
@@ -419,8 +396,6 @@ fun <T> ZXDropDownMenu(
                         .width(menuWidth)
                         .heightIn(max = 344.dp)
                         .graphicsLayer {
-                            // Scale cannot crop, so the panel can no longer be truncated the way
-                            // the clip-based expandVertically transition truncated it.
                             alpha = fade
                             scaleX = panelScale
                             scaleY = panelScale
@@ -558,9 +533,7 @@ private fun ZXDropDownItem(
                 scope.launch { scrollState.animateScrollTo(target.roundToInt()) }
             }
             .focusProperties {
-                // The menu is the only thing that may hold focus while it is open, so the
-                // horizontal search is cancelled outright and the vertical one stops at
-                // the ends instead of walking out into the list behind the scrim.
+                // Trap D-pad focus inside the menu so navigation cannot escape to the list behind the scrim.
                 if (!menuExpanded) {
                     canFocus = false
                 }

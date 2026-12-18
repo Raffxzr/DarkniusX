@@ -53,15 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import zr.darkniusx.ui.theme.AccentIntensity
 import zr.darkniusx.ui.theme.withAccentIntensity
 
-/**
- * A row of mutually exclusive toggle buttons that read as one control.
- *
- * This is Material's radio group: the leading/middle/trailing shape ladder is
- * what makes the buttons look joined rather than like N separate buttons, so any
- * screen picking one option out of a fixed set uses it instead of re-deriving
- * the ladder. Labels are clipped with an ellipsis because the buttons are
- * weight-equal and a long translated label would otherwise be cut mid-glyph.
- */
+/** Mutually exclusive joined toggle row; labels ellipsize so long translations are not cut mid-glyph. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun <T> ConnectedToggleRow(
@@ -80,9 +72,7 @@ internal fun <T> ConnectedToggleRow(
             ToggleButton(
                 checked = selected == option,
                 onCheckedChange = { checked -> if (checked) onSelect(option) },
-                // Plain ToggleButtons never publish activation, so Cross did
-                // nothing on the personalization option rows. The outline is
-                // applied before the button's own clickable/focusable node.
+                // ToggleButton does not publish gamepad activation; apply outline before its own clickable/focusable node.
                 modifier = Modifier
                     .weight(1f)
                     .semantics { role = Role.RadioButton }
@@ -104,11 +94,7 @@ internal fun <T> ConnectedToggleRow(
     }
 }
 
-/**
- * One tile in a settings specimen row: the surface fill, the corner treatment
- * under test, and a hairline border so a zero radius is still visible rather
- * than looking like no setting was applied.
- */
+/** Preview tile for corner/surface settings; hairline border keeps zero-radius shapes visible. */
 @Composable
 internal fun SpecimenTile(
     color: Color,
@@ -154,10 +140,6 @@ internal fun SectionCaption(res: Int) {
     )
 }
 
-/**
- * Icon + label header sitting directly above a control: the name of the thing
- * being changed, so a picker inside a group card does not read as anonymous.
- */
 @Composable
 internal fun LabeledControl(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
