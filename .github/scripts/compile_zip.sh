@@ -6,13 +6,11 @@ if [ -z "$GITHUB_WORKSPACE" ]; then
 	exit 1
 fi
 
-# Make sure we're on right directory
 cd "$GITHUB_WORKSPACE" || {
 	echo "Unable to cd to GITHUB_WORKSPACE" >&2
 	exit 1
 }
 
-# Put critical files and folders here
 need_integrity=(
 	"mainfiles/system/bin"
 	"mainfiles/libs"
@@ -28,7 +26,6 @@ need_integrity=(
 	"mainfiles/DarkniusX.apk"
 )
 
-# Version info
 version="$(cat version)"
 version_type="$(cat version_type | tr -d '\n\r ')"
 version_code="$(git rev-list HEAD --count)"
@@ -36,7 +33,6 @@ release_code="$(git rev-list HEAD --count)-$(git rev-parse --short HEAD)-$versio
 sed -i "s/version=.*/version=$version ($release_code)/" mainfiles/module.prop
 sed -i "s/versionCode=.*/versionCode=$version_code/" mainfiles/module.prop
 
-# Set Rust build profile from version_type
 RUST_PROFILE="release"
 if [ "$version_type" == "experimental" ]; then
     RUST_PROFILE="debug"
@@ -49,7 +45,6 @@ mkdir -p mainfiles/system/bin
 
 [ -d "libs" ] && cp -r libs/* mainfiles/libs/ 2>/dev/null
 
-# Collect Rust binaries based on RUST_PROFILE (debug / release)
 cp archdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-service mainfiles/libs/arm64-v8a/darkniusx-service 2>/dev/null || true
 cp archdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-service mainfiles/libs/armeabi-v7a/darkniusx-service 2>/dev/null || true
 cp thermalcore/target/aarch64-linux-android/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/arm64-v8a/darkniusx-thermalcore 2>/dev/null || true
@@ -60,12 +55,10 @@ cp thermalcore/target/armv7-linux-androideabi/$RUST_PROFILE/rianixia-thermalcore
 cp binprofiles/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/armeabi-v7a/darkniusx-profilesettings 2>/dev/null || true
 cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/armeabi-v7a/darkniusx-appmonitoring 2>/dev/null || true
 
-# Other Files
 cp darkniusxApplist.json mainfiles/
 cp LICENSE mainfiles/ 2>/dev/null
 cp NOTICE.md mainfiles/ 2>/dev/null
 
-# Copy Manager APK
 APK_PATH=$(find manager/app/build/outputs/apk/release -name "*.apk" | head -n 1)
 APK_PATH_DEBUG=$(find manager/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
 if [ -n "$APK_PATH" ]; then
@@ -79,18 +72,15 @@ else
     exit 1
 fi
 
-# Package output zip name
 zipName="DarkniusX-$version-$release_code.zip"
 echo "zipName=$zipName" >>"$GITHUB_OUTPUT"
 artifactName="${zipName%.zip}"
 echo "artifactName=$artifactName" >>"$GITHUB_OUTPUT"
 
-# Generate sha256sum for integrity checkup
 for file in "${need_integrity[@]}"; do
 	bash .github/scripts/generatesha256.sh "$file"
 done
 
-# Zip the file
 cd ./mainfiles || {
 	echo "Unable to cd to ./mainfiles" >&2
 	exit 1
