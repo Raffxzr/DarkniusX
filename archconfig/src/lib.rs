@@ -38,50 +38,41 @@ static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DarkniusConfig {
-    // Schema version
     pub version: u32,
 
-    // System
     pub soc_type: Option<u8>,
     pub debug_mode: bool,
     pub disable_tweak: bool,
 
-    // Daemon
     pub auto_mode: bool,
     pub drop_foreground: bool,
     pub profile_notifications: bool,
     pub show_toast: bool,
     pub force_sidepanel: bool,
 
-    // CPU
     pub cpu_limit: bool,
     pub freq_offset: String,
 
-    // CPU Governors
     pub default_cpu_gov: String,
     pub custom_default_cpu_gov: String,
     pub custom_powersave_cpu_gov: String,
     pub custom_performance_cpu_gov: String,
 
-    // I/O Schedulers
     pub default_io: String,
     pub custom_default_io: String,
     pub custom_powersave_io: String,
     pub custom_performance_io: String,
 
-    // Mali GPU Governors
     pub default_mali_gov: String,
     pub custom_default_mali_gov: String,
     pub custom_powersave_mali_gov: String,
     pub custom_performance_mali_gov: String,
 
-    // Display & GPU
     pub renderer: String,
     pub scheme_config: String,
     pub sfl: bool,
     pub mali_sched: bool,
 
-    // Features
     pub app_preload: bool,
     pub preload_budget: String,
     pub clear_bg: bool,
@@ -90,7 +81,6 @@ pub struct DarkniusConfig {
     pub fstrim: bool,
     pub thermalcore: bool,
 
-    // Preferences
     pub schedtunes: bool,
     pub walttunes: bool,
     pub justintime: bool,
@@ -100,7 +90,6 @@ pub struct DarkniusConfig {
     pub use_fpsgo: bool,
     pub fpsged: bool,
 
-    // Standby Charge
     #[serde(alias = "bypass_chg")]
     pub standby_chg: bool,
     #[serde(alias = "bypass_path")]
@@ -112,50 +101,41 @@ pub type AZenithConfig = DarkniusConfig;
 impl Default for DarkniusConfig {
     fn default() -> Self {
         Self {
-            // Schema version
             version: 1,
 
-            // System
             soc_type: None,
             debug_mode: false,
             disable_tweak: false,
 
-            // Daemon
             auto_mode: true,
             drop_foreground: false,
             profile_notifications: true,
             show_toast: false,
             force_sidepanel: false,
 
-            // CPU
             cpu_limit: false,
             freq_offset: "Disabled".to_string(),
 
-            // CPU Governors
             default_cpu_gov: String::new(),
             custom_default_cpu_gov: String::new(),
             custom_powersave_cpu_gov: String::new(),
             custom_performance_cpu_gov: String::new(),
 
-            // I/O Schedulers
             default_io: String::new(),
             custom_default_io: String::new(),
             custom_powersave_io: String::new(),
             custom_performance_io: String::new(),
 
-            // Mali GPU Governors
             default_mali_gov: String::new(),
             custom_default_mali_gov: String::new(),
             custom_powersave_mali_gov: String::new(),
             custom_performance_mali_gov: String::new(),
 
-            // Display & GPU
             renderer: "default".to_string(),
             scheme_config: "1000 1000 1000 1000".to_string(),
             sfl: false,
             mali_sched: false,
 
-            // Features
             app_preload: false,
             preload_budget: "500M".to_string(),
             clear_bg: false,
@@ -164,7 +144,6 @@ impl Default for DarkniusConfig {
             fstrim: false,
             thermalcore: false,
 
-            // Preferences
             schedtunes: false,
             walttunes: false,
             justintime: false,
@@ -174,14 +153,12 @@ impl Default for DarkniusConfig {
             use_fpsgo: false,
             fpsged: false,
 
-            // Standby Charge
             standby_chg: false,
             standby_path: "NEED_SETUP".to_string(),
         }
     }
 }
 
-/// Parse flexible boolean strings ("1", "true", "0", "false", etc.).
 pub fn parse_bool_flexible(val: &str) -> Option<bool> {
     match val.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
@@ -191,7 +168,6 @@ pub fn parse_bool_flexible(val: &str) -> Option<bool> {
 }
 
 impl DarkniusConfig {
-    /// Get a field value by its JSON key name as a String.
     pub fn get_key(&self, key: &str) -> Result<String, String> {
         match key {
             "version" => Ok(self.version.to_string()),
@@ -245,7 +221,6 @@ impl DarkniusConfig {
         }
     }
 
-    /// Set a field value by its JSON key name from a string representation.
     pub fn set_key(&mut self, key: &str, val: &str) -> Result<(), String> {
         let parse_b = |k: &str, v: &str| -> Result<bool, String> {
             parse_bool_flexible(v).ok_or_else(|| format!("invalid bool for {k}: {v}"))
@@ -317,8 +292,7 @@ impl DarkniusConfig {
         Ok(())
     }
 
-    /// Apply a legacy `persist.sys.darkniusx*` property into this config.
-    /// Returns `true` if the property matched a known configuration key.
+    /// Apply a legacy `persist.sys.darkniusx*` property; returns `true` if the key matched.
     pub fn apply_legacy_prop(&mut self, prop_name: &str, raw_val: &str) -> bool {
         let val = raw_val.trim();
         if val.is_empty() {
@@ -621,8 +595,7 @@ fn chmod_c(path: &Path, mode: u32) {
     }
 }
 
-/// Write `bytes` atomically to `dest` via a temp file in the same directory,
-/// `fsync`, chmod `0644`, and `rename`.
+/// Atomically write `bytes` to `dest` via a same-directory temp file, `fsync`, and `rename`.
 pub fn write_atomic_in_dir(dest: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let parent = dest
         .parent()
@@ -660,10 +633,8 @@ pub fn write_atomic_in_dir(dest: &Path, bytes: &[u8], mode: u32) -> io::Result<(
     Ok(())
 }
 
-/// Best-effort mirror to `/data/data/zr.darkniusx/API/config.json`:
-/// - Atomic write (tmp in same folder + fsync + rename)
-/// - `chmod 0644` (and `0777` on `/data/data/zr.darkniusx/API` like `API/current_profile`)
-/// - `chown` and SELinux `security.selinux` context inheritance from `/data/data/zr.darkniusx`
+/// Best-effort atomic mirror of `config.json` into the manager app's API dir,
+/// inheriting its uid/gid and SELinux context.
 pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
     let Some(api_dir) = mirror_path.parent() else {
         return;
@@ -672,7 +643,6 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
         return;
     };
 
-    // Only mirror if the manager app data directory exists (or if we can create API dir inside it)
     let app_meta = fs::metadata(app_data_dir).ok();
     let _ = fs::create_dir_all(api_dir);
     chmod_c(api_dir, 0o777);
@@ -681,8 +651,7 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
         return;
     }
 
-    // Inherit uid/gid and SELinux label from `/data/data/zr.darkniusx` when available
-    // so the unprivileged manager process can read `API/config.json` under strict SELinux.
+    // Match the manager app's uid/gid and SELinux label so the unprivileged app can read the mirror.
     if let Some(meta) = app_meta {
         let uid = meta.uid();
         let gid = meta.gid();
@@ -733,26 +702,23 @@ fn copy_selinux_context(src: &Path, dst: &Path) {
     }
 }
 
-/// Load `DarkniusConfig` from `CONFIG_PATH`. Returns `DarkniusConfig::default()` if the file
-/// does not exist or cannot be parsed.
+/// Load `CONFIG_PATH`, falling back to defaults if missing or invalid.
 pub fn load() -> DarkniusConfig {
     load_from(Path::new(CONFIG_PATH))
 }
 
-/// Load `DarkniusConfig` from a specific path, falling back to `Default` on error.
+/// Load `path`, falling back to defaults on error.
 pub fn load_from(path: &Path) -> DarkniusConfig {
     try_load_from(path).unwrap_or_default()
 }
 
-/// Attempt to load and parse `DarkniusConfig` from a specific path.
 pub fn try_load_from(path: &Path) -> io::Result<DarkniusConfig> {
     let content = fs::read_to_string(path)?;
     serde_json::from_str::<DarkniusConfig>(&content)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-/// Atomically update `CONFIG_PATH` under `.config.lock` (flock), and mirror to
-/// `/data/data/zr.darkniusx/API/config.json`.
+/// Atomically update `CONFIG_PATH` under `flock` and mirror to the app API dir.
 pub fn update<F>(mutator: F) -> io::Result<DarkniusConfig>
 where
     F: FnOnce(&mut DarkniusConfig),
@@ -765,21 +731,19 @@ where
     )
 }
 
-/// Atomically save a complete `DarkniusConfig` to `CONFIG_PATH` under `.config.lock`
-/// and mirror to `/data/data/zr.darkniusx/API/config.json`.
+/// Atomically overwrite `CONFIG_PATH` under `flock` and mirror to the app API dir.
 pub fn save(cfg: &DarkniusConfig) -> io::Result<()> {
     let cloned = cfg.clone();
     update(|c| *c = cloned).map(|_| ())
 }
 
-/// Sync the current `CONFIG_PATH` to `/data/data/zr.darkniusx/API/config.json` (used by `--setup-access`).
+/// Sync `CONFIG_PATH` to `/data/data/zr.darkniusx/API/config.json` (used by `--setup-access`).
 pub fn sync_mirror() {
     if let Ok(bytes) = fs::read(CONFIG_PATH) {
         mirror_to_app_api(Path::new(APP_CONFIG_MIRROR_PATH), &bytes);
     }
 }
 
-/// Testable implementation of `update` with explicit paths.
 pub fn update_at<F>(
     config_path: &Path,
     lock_path: &Path,
@@ -816,7 +780,6 @@ mod tests {
         let cfg = DarkniusConfig::default();
         let json = serde_json::to_string_pretty(&cfg).unwrap();
 
-        // Check that key order matches struct definition order
         let idx_version = json.find("\"version\"").unwrap();
         let idx_soc = json.find("\"soc_type\"").unwrap();
         let idx_auto = json.find("\"auto_mode\"").unwrap();
