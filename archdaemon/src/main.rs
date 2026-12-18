@@ -13,12 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! DarkniusX Service Daemon (Rust archdaemon).
-//! CLI entry point.
-//!
-//! Many functions/constants are part of the public API surface but not
-//! directly referenced within the crate itself (they are called from main or
-//! used as FFI bindings), so dead code warnings are suppressed at crate level.
+//! DarkniusX service daemon and CLI entry point.
+//! Crate-wide dead code warnings are suppressed because FFI and shared API items vary by target.
 #![allow(dead_code)]
 
 mod android_ffi;
@@ -164,7 +160,6 @@ fn real_main() -> c_int {
         return handle_tool(&args[2..]);
     }
 
-    // Commands below require the daemon to be running
     if !require_daemon_running() {
         return 1;
     }

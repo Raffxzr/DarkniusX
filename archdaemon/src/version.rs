@@ -13,12 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Build-time version define for darkniusx-service.
-//!
-//! The checked-in default is a placeholder (`1.0.0`); CI's
-//! `.github/scripts/verify.sh` rewrites this line to the full build
-//! version (`"1.0.0 (123-abc-Void)"`) from `version` +
-//! git count/hash before `cargo ndk build`, so `check_module_version`
-//! can diff the daemon against `module.prop` exactly.
+//! Build-time version string for darkniusx-service.
+//! CI (`.github/scripts/verify.sh`) overwrites `FULL_VERSION` before build so `check_module_version` matches `module.prop`.
 
 pub const FULL_VERSION: &str = "1.0.0";

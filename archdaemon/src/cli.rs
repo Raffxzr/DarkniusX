@@ -28,9 +28,6 @@ use crate::util::notify;
 
 use std::os::raw::c_int;
 
-// ---------------------------------------------------------------------------
-// handle_config_get / handle_config_set
-// ---------------------------------------------------------------------------
 pub fn handle_config_get(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].is_empty() {
         eprintln!("Usage: --config-get <KEY>");
@@ -86,9 +83,6 @@ pub fn handle_tool(args: &[String]) -> c_int {
     crate::tools::dispatch_cli(args) as c_int
 }
 
-// ---------------------------------------------------------------------------
-// handle_prelaunch
-// ---------------------------------------------------------------------------
 pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].trim().is_empty() {
         eprintln!("Usage: --prelaunch <PACKAGE_NAME>");
@@ -103,8 +97,7 @@ pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
         return 1;
     }
 
-    // Wait for archdaemon's inotify handler to apply renderer/downscale/per-app overrides
-    // and unlink PRELAUNCH_FILE as acknowledgement before `am start` runs.
+    // Wait for the daemon's inotify handler to apply overrides and unlink `PRELAUNCH_FILE` as ack.
     let start = std::time::Instant::now();
     let timeout = std::time::Duration::from_millis(2500);
     while std::path::Path::new(target).exists() {
@@ -117,9 +110,6 @@ pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
-// ---------------------------------------------------------------------------
-// handle_profile
-// ---------------------------------------------------------------------------
 pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].is_empty() {
         eprintln!("ERROR: Missing profile number. Use --profile <1|2|3>");
@@ -147,8 +137,6 @@ pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
             } else {
                 set("sys.darkniusx.litemode", "0");
             }
-            // Need DaemonContext for run_profiler - but this is CLI-only
-            // For CLI, we call run_profiler with a temporary context
             let mut ctx = crate::core::DaemonContext::new();
             ctx.config = cfg;
             crate::profile::run_profiler(ProfileMode::PerformanceProfile as i32, &mut ctx);
@@ -180,9 +168,6 @@ pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
-// ---------------------------------------------------------------------------
-// handle_log
-// ---------------------------------------------------------------------------
 pub fn handle_log(argc: i32, argv: &[&str]) -> c_int {
     if argc < 5 {
         eprintln!("Usage: --log <TAG> <LEVEL> <MESSAGE>\nLevels: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR, 4=FATAL");
@@ -210,9 +195,6 @@ pub fn handle_log(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
-// ---------------------------------------------------------------------------
-// handle_verboselog
-// ---------------------------------------------------------------------------
 pub fn handle_verboselog(argc: i32, argv: &[&str]) -> c_int {
     if argc < 5 {
         eprintln!("Usage: --log <TAG> <LEVEL> <MESSAGE>\nLevels: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR, 4=FATAL");
@@ -240,16 +222,10 @@ pub fn handle_verboselog(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
-// ---------------------------------------------------------------------------
-// printversion
-// ---------------------------------------------------------------------------
 pub fn printversion() {
     println!("{}", crate::module::full_version());
 }
 
-// ---------------------------------------------------------------------------
-// print_help
-// ---------------------------------------------------------------------------
 pub fn print_help() {
     let ver = crate::module::full_version();
     println!("DarkniusX Daemon CLI (forked from AZenith by @Zexshia)");
@@ -303,13 +279,8 @@ pub fn print_help() {
     println!("     darkniusx-service --help");
 }
 
-// ---------------------------------------------------------------------------
-// require_daemon_running
-// ---------------------------------------------------------------------------
 pub fn require_daemon_running() -> bool {
-    // check_running_state() returns true when it can acquire the lock,
-    // i.e. when no daemon holds it (daemon not running). It returns false
-    // when the daemon holds the lock (daemon running).
+    // check_running_state() acquires the lock, so true means no daemon is running.
     if check_running_state() {
         eprintln!("\u{1b}[31mERROR:\u{1b}[0m DarkniusX daemon is not running.\nRun: darkniusx-service --run");
         return false;
@@ -317,11 +288,7 @@ pub fn require_daemon_running() -> bool {
     true
 }
 
-// ---------------------------------------------------------------------------
-// clearlogs
-// ---------------------------------------------------------------------------
 pub fn clearlogs() {
-    // Remove debug log files matching DarkniusX*.*
     if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX/debug") {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -332,7 +299,6 @@ pub fn clearlogs() {
             }
         }
     }
-    // Remove sysmon files
     if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX") {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -347,9 +313,6 @@ pub fn clearlogs() {
     systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
 }
 
-// ---------------------------------------------------------------------------
-// restart_service
-// ---------------------------------------------------------------------------
 pub fn restart_service() -> c_int {
     if unsafe { libc::daemon(0, 0) } != 0 {
         log_fatal!("restart", "daemonize failed errno={}", std::io::Error::last_os_error());
@@ -363,9 +326,6 @@ pub fn restart_service() -> c_int {
     0
 }
 
-// ---------------------------------------------------------------------------
-// shownotifications
-// ---------------------------------------------------------------------------
 pub fn shownotifications() {
     let Ok(fp) = std::fs::File::open(PROFILE_MODE) else {
         return;
@@ -384,16 +344,10 @@ pub fn shownotifications() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// hidenotifications
-// ---------------------------------------------------------------------------
 pub fn hidenotifications() {
     systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
 }
 
-// ---------------------------------------------------------------------------
-// expose_telemetry_access
-// ---------------------------------------------------------------------------
 pub fn expose_telemetry_access() {
     let cpu_nodes = [
         "scaling_cur_freq", "cpuinfo_cur_freq",
@@ -464,9 +418,6 @@ pub fn expose_telemetry_access() {
     log_info!("cli", "telemetry access exposed");
 }
 
-// ---------------------------------------------------------------------------
-// grant_app_permissions
-// ---------------------------------------------------------------------------
 pub fn grant_app_permissions() {
     systemv("pm grant zr.darkniusx android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1");
     systemv("pm grant zr.darkniusx android.permission.POST_NOTIFICATIONS >/dev/null 2>&1");
