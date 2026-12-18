@@ -177,11 +177,11 @@ if [ -n "$FILE" ]; then
   if [ "$FILE_SIZE" -le "$MAX_BYTES" ]; then
     CURL_ARGS=(
       -sS -X POST "${API_BASE}/sendDocument"
-      -F "chat_id=${CHAT_ID}"
+      --form-string "chat_id=${CHAT_ID}"
       -F "document=@${FILE}"
-      -F "parse_mode=HTML"
-      -F "disable_web_page_preview=true"
-      -F "caption=${CAPTION}"
+      --form-string "parse_mode=HTML"
+      --form-string "disable_web_page_preview=true"
+      --form-string "caption=${CAPTION}"
     )
     if [ -f "$THUMB" ]; then
       CURL_ARGS+=(-F "thumbnail=@${THUMB}")
@@ -198,18 +198,18 @@ if [ -f "$THUMB" ] && [ "$NOTIFY_TYPE" != "ci" ]; then
   # Ensure caption fits sendPhoto limit (1024 chars)
   if [ "${#CAPTION}" -le 1024 ]; then
     RESPONSE="$(curl -sS -X POST "${API_BASE}/sendPhoto" \
-      -F "chat_id=${CHAT_ID}" \
+      --form-string "chat_id=${CHAT_ID}" \
       -F "photo=@${THUMB}" \
-      -F "parse_mode=HTML" \
-      -F "caption=${CAPTION}")"
+      --form-string "parse_mode=HTML" \
+      --form-string "caption=${CAPTION}")"
     send_and_check "$RESPONSE"
     exit 0
   fi
 fi
 
 RESPONSE="$(curl -sS -X POST "${API_BASE}/sendMessage" \
-  -F "chat_id=${CHAT_ID}" \
-  -F "parse_mode=HTML" \
-  -F "disable_web_page_preview=true" \
-  -F "text=${CAPTION}")"
+  --form-string "chat_id=${CHAT_ID}" \
+  --form-string "parse_mode=HTML" \
+  --form-string "disable_web_page_preview=true" \
+  --form-string "text=${CAPTION}")"
 send_and_check "$RESPONSE"
