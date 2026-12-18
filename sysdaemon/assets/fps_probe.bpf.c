@@ -13,26 +13,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- *
- * Kernel side of the fps uprobe. The daemon loads this object, attaches
- * `fps_probe` to the Surface::queueBuffer* family in libgui for the focused
- * pid and counts the ring records to derive the frame rate.
- *
- * Each record carries the frame timestamp plus a stable per-surface stream
- * key so userspace can isolate ONE presenting surface. Without it, every
- * SurfaceView / overlay / WebView queueBuffer of the app interleaves into
- * one timestamp stream and consecutive intervals are tiny and wrong.
- * The stream key is the callee's `this` pointer (arm64 x0), which is
- * stable for a given Surface object across the queueBuffer call chain;
- * tgid is kept as a fallback key when the ctx read is unavailable (0).
  */
-//
-// Rebuild after editing (the object is committed, consumers need no clang):
-//
-//   clang -O2 -g -target bpfel -c fps_probe.bpf.c -o fps_probe.bpf.o
-//
-// -g is required: the map below is declared BTF style (`.maps`), which aya
-// reads to learn the map type and size.
+
+// Kernel side of the fps uprobe on libgui Surface::queueBuffer*.
+// Rebuild: clang -O2 -g -target bpfel -c fps_probe.bpf.c -o fps_probe.bpf.o (-g emits BTF for aya).
 
 #define SEC(NAME) __attribute__((section(NAME), used))
 
@@ -43,7 +27,7 @@ typedef unsigned int u32;
 
 struct frame_record {
     u64 ktime_ns;
-    u64 surface_key; /* callee `this` (arm64 x0); 0 when unavailable */
+    u64 surface_key; /* arm64 x0 (`this`) to isolate one presenting surface; 0 if unavailable */
     u32 tgid;
     u32 pad;
 };
@@ -92,7 +76,5 @@ int fps_probe(void *ctx)
     return 0;
 }
 
-// The verifier reads this string to decide which helpers are reachable; it is
-// not the copyright licence of this file (see the SPDX tag above). "GPL" is the
-// value that keeps every helper available on every kernel.
+// BPF verifier gate for GPL-only helpers, not the file's copyright license.
 char _license[] SEC("license") = "GPL";
