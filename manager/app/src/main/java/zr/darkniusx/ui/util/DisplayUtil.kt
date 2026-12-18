@@ -29,11 +29,7 @@ private val LEGACY_DOWNSCALE_STEPS = listOf(
 
 private val LEGACY_FPS_STEPS = listOf(30, 40, 45, 60, 90, 120)
 
-/**
- * Generates downscale factor steps.
- * On SDK <= 33, GameManagerService only accepts exact ratios 0.3..0.9 (no 0.95).
- * On SDK > 33, generates 0.30 to 0.95 in 0.05 increments, with "default" last.
- */
+/** On SDK <= 33, GameManagerService only accepts exact ratios 0.3..0.9 (no 0.95). */
 fun getSupportedDownscaleFactors(): List<String> {
     if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.TIRAMISU) {
         return LEGACY_DOWNSCALE_STEPS
@@ -48,11 +44,7 @@ fun getSupportedDownscaleFactors(): List<String> {
     return factors
 }
 
-/**
- * Generates FPS target steps up to the device's max supported refresh rate.
- * On SDK <= 33, limits to GameManagerService's allowlist {30, 40, 45, 60, 90, 120}.
- * On SDK > 33, generates multiples of 30 up to maxRefreshRate.
- */
+/** On SDK <= 33, GameManagerService restricts targets to its fixed allowlist {30, 40, 45, 60, 90, 120}. */
 @Suppress("DEPRECATION")
 fun getSupportedFpsTargets(context: Context): List<String> {
     val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager

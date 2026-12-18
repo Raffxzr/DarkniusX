@@ -25,11 +25,7 @@ import kotlin.math.roundToInt
 
 private const val APP_API_RR_MODES = "/data/data/zr.darkniusx/API/rr_modes.json"
 
-/**
- * Reads distinct sorted refresh rates from `rr_modes.json` mirrored by sysdaemon
- * (`AIBinder_dump("SurfaceFlinger")`), keeping Manager & DarkniusX Space aligned
- * with the daemon's hardware mode ID table.
- */
+/** Reads `rr_modes.json` mirrored from sysdaemon so rates match its SurfaceFlinger mode ID table. */
 private fun getRrModesFromJson(context: Context): List<Int> {
     return try {
         val candidates = listOf(
@@ -49,10 +45,6 @@ private fun getRrModesFromJson(context: Context): List<Int> {
     }
 }
 
-/**
- * Primary source: `rr_modes.json` (mirrored from sysdaemon).
- * Fallback: Android DisplayManager `supportedModes` when the file is not yet present.
- */
 private fun getSystemRefreshRates(context: Context): List<Int> {
     val fromJson = getRrModesFromJson(context)
     if (fromJson.isNotEmpty()) return fromJson

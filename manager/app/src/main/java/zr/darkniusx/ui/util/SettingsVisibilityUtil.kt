@@ -23,8 +23,7 @@ object DebugUtils {
     fun isFullModeEnabled(): Boolean {
         return try {
             val content = RootUtils.readRootFile(FULLMODE_DEBUG_PATH)
-            // The marker is empty when full mode is off, so an empty or absent
-            // file both mean disabled -- an empty file must not read as enabled.
+            // The marker file is cleared to empty when disabled, so existence alone does not mean enabled.
             !content.isNullOrEmpty() && content != "0"
         } catch (e: Exception) {
             false

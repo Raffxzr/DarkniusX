@@ -25,50 +25,41 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class DarkniusConfig(
-    // Schema version
     val version: Int = 1,
 
-    // System
     @SerialName("soc_type") val socType: Int? = null,
     @SerialName("debug_mode") val debugMode: Boolean = false,
     @SerialName("disable_tweak") val disableTweak: Boolean = false,
 
-    // Daemon
     @SerialName("auto_mode") val autoMode: Boolean = true,
     @SerialName("drop_foreground") val dropForeground: Boolean = false,
     @SerialName("profile_notifications") val profileNotifications: Boolean = true,
     @SerialName("show_toast") val showToast: Boolean = false,
     @SerialName("force_sidepanel") val forceSidepanel: Boolean = false,
 
-    // CPU
     @SerialName("cpu_limit") val cpuLimit: Boolean = false,
     @SerialName("freq_offset") val freqOffset: String = "Disabled",
 
-    // CPU Governors
     @SerialName("default_cpu_gov") val defaultCpuGov: String = "",
     @SerialName("custom_default_cpu_gov") val customDefaultCpuGov: String = "",
     @SerialName("custom_powersave_cpu_gov") val customPowersaveCpuGov: String = "",
     @SerialName("custom_performance_cpu_gov") val customPerformanceCpuGov: String = "",
 
-    // I/O Schedulers
     @SerialName("default_io") val defaultIo: String = "",
     @SerialName("custom_default_io") val customDefaultIo: String = "",
     @SerialName("custom_powersave_io") val customPowersaveIo: String = "",
     @SerialName("custom_performance_io") val customPerformanceIo: String = "",
 
-    // Mali GPU Governors
     @SerialName("default_mali_gov") val defaultMaliGov: String = "",
     @SerialName("custom_default_mali_gov") val customDefaultMaliGov: String = "",
     @SerialName("custom_powersave_mali_gov") val customPowersaveMaliGov: String = "",
     @SerialName("custom_performance_mali_gov") val customPerformanceMaliGov: String = "",
 
-    // Display & GPU
     val renderer: String = "default",
     @SerialName("scheme_config") val schemeConfig: String = "1000 1000 1000 1000",
     val sfl: Boolean = false,
     @SerialName("mali_sched") val maliSched: Boolean = false,
 
-    // Features
     @SerialName("app_preload") val appPreload: Boolean = false,
     @SerialName("preload_budget") val preloadBudget: String = "500M",
     @SerialName("clear_bg") val clearBg: Boolean = false,
@@ -77,7 +68,6 @@ data class DarkniusConfig(
     val fstrim: Boolean = false,
     val thermalcore: Boolean = false,
 
-    // Preferences
     val schedtunes: Boolean = false,
     val walttunes: Boolean = false,
     val justintime: Boolean = false,
@@ -87,7 +77,6 @@ data class DarkniusConfig(
     @SerialName("use_fpsgo") val useFpsgo: Boolean = false,
     val fpsged: Boolean = false,
 
-    // Standby Charge
     @SerialName("standby_chg") val standbyChg: Boolean = false,
     @SerialName("standby_path") val standbyPath: String = "NEED_SETUP"
 )
@@ -109,11 +98,7 @@ object ConfigUtils {
     @Volatile
     private var cachedMirrorMtime: Long = -1L
 
-    /**
-     * Load [DarkniusConfig] from `/data/data/zr.darkniusx/API/config.json` via direct File I/O
-     * (zero root shell fork), falling back to root read on `/data/adb/.config/DarkniusX/config.json`
-     * only if the app mirror is absent.
-     */
+    /** Reads the app mirror directly to avoid a root fork, falling back to the daemon config if absent. */
     fun load(forceRootReload: Boolean = false): DarkniusConfig {
         val mirrorFile = File(APP_CONFIG_MIRROR_PATH)
         if (!forceRootReload && mirrorFile.exists()) {
@@ -175,9 +160,8 @@ object ConfigUtils {
     }
 
     /**
-     * Update a single configuration key via `darkniusx-service --config-set <key> <value>`
-     * (which holds `.config.lock` via `flock` and mirrors atomically), while updating the
-     * in-memory cache immediately so UI reads see the new value without waiting.
+     * Persists a key via `darkniusx-service --config-set`, which holds `.config.lock` via `flock`.
+     * Updates the local cache and mirror immediately so UI reads do not block on the shell call.
      */
     fun set(key: String, value: String) {
         val current = load()
@@ -198,9 +182,7 @@ object ConfigUtils {
         set(key, value.toString())
     }
 
-    /**
-     * Batch-update multiple configuration keys in a single root command invocation.
-     */
+    /** Batch-updates multiple keys in one root shell invocation. */
     fun setMany(updates: Map<String, String>) {
         if (updates.isEmpty()) return
         var cfg = load()
@@ -224,10 +206,6 @@ object ConfigUtils {
         }
     }
 
-    /**
-     * Maps either a legacy `persist.sys.darkniusx*` property name or a new `snake_case` key
-     * to the canonical `config.json` key name. Returns `null` if unknown.
-     */
     fun mapLegacyOrNewKey(key: String): String? {
         return when (key) {
             "soc_type", "persist.sys.darkniusx.soctype", "persist.sys.darkniusxdebug.soctype" -> "soc_type"

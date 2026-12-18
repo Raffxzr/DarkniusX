@@ -47,11 +47,6 @@ object RootUtils {
     private const val MODES_PATH = "$API_DIR_PATH/$MODES_FILE_NAME"
     private const val DAEMON_MODES_PATH = "$DAEMON_API_DIR_PATH/$MODES_FILE_NAME"
 
-    /**
-     * Read a file through the root shell. Returns null when the file is missing
-     * or unreadable, which is the same branch every `Shell.cmd("cat …").exec()`
-     * call site used to take on failure.
-     */
     internal fun readRootFile(path: String): String? {
         return try {
             val file = SuFile(path)
@@ -72,11 +67,7 @@ object RootUtils {
         return direct ?: readRootFile(path)
     }
 
-    /**
-     * One poller for both daemon API files, shared by every observer. The old
-     * design started a separate 600 ms `SuFile` (root `dd` fork) watcher per
-     * collector — roughly 12-14 forks/second with Home and Game Space open.
-     */
+    /** Shared poller for daemon API files so multiple collectors do not multiply root SuFile forks. */
     private val watcherScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val daemonFileEvents: SharedFlow<String> = flow {
@@ -115,11 +106,7 @@ object RootUtils {
         }
     }.shareIn(watcherScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    /**
-     * Write a file through the root shell. Content is written verbatim -- a
-     * caller replacing `Shell.cmd("echo $v > f")` must include the trailing
-     * newline itself, because `echo` appended one.
-     */
+    /** Writes [content] atomically via root; writes verbatim without adding a trailing newline. */
     internal fun writeRootFile(path: String, content: String) {
         try {
             val file = SuFile(path)
@@ -133,9 +120,6 @@ object RootUtils {
         }
     }
 
-    /**
-     * Create an empty file through the root shell, replacing `touch <path>`.
-     */
     internal fun touchRootFile(path: String) {
         try {
             val file = SuFile(path)
@@ -148,9 +132,6 @@ object RootUtils {
         }
     }
 
-    /**
-     * Whether a path exists through the root shell, replacing `test -e <path>`.
-     */
     internal fun rootFileExists(path: String): Boolean {
         return try {
             SuFile(path).exists()
@@ -159,10 +140,6 @@ object RootUtils {
         }
     }
 
-    /**
-     * Delete a path through the root shell, replacing `rm -f <path>`. Missing is
-     * not an error, matching `rm -f`.
-     */
     internal fun deleteRootFile(path: String) {
         try {
             SuFile(path).delete()
@@ -180,9 +157,7 @@ object RootUtils {
         val daemonFile = SuFile(DAEMON_PROFILE_PATH)
         if (daemonFile.exists()) {
             val content = daemonFile.newInputStream().bufferedReader().use { it.readText() }
-            // The mirror is written into the very directory FileObserver watches, so an
-            // unconditional write re-fires the observer that called us -- ~20 root shells a
-            // second, forever. Only write when the value actually moved.
+            // Skip writing unchanged values to avoid re-triggering the directory observer in a loop.
             if (content == readMirror()) return
             writeRootFile(PROFILE_PATH, content)
         }
@@ -195,8 +170,6 @@ object RootUtils {
     }
 
     fun getModuleVersionCode(): Int {
-        // Was `grep '^versionCode=' … | cut -d= -f2` through a shell. Read the
-        // file and take the line directly rather than spawning grep and cut.
         val content = readRootFile("$MODULE_DIR/module.prop")
             ?: return -1
         val line = content.lineSequence()
@@ -231,8 +204,7 @@ object RootUtils {
         }
     }.flowOn(Dispatchers.IO)
 
-    // Raw "0".."3" alongside the resolved label: "1" maps to two different strings depending on
-    // litemode, so the dialog cannot match on the label to highlight the active row.
+    // Exposes raw "0".."3" because "1" maps to two labels under litemode and dialogs cannot match by label.
     fun observeProfileValue(): Flow<String> = callbackFlow {
         syncProfileState()
 
@@ -250,12 +222,7 @@ object RootUtils {
         awaitClose { job.cancel() }
     }.flowOn(Dispatchers.IO)
 
-    /**
-     * Auto mode lives in AIenabled but is mirrored to current_modes by whoever
-     * flips the toggle, so watch the mirror rather than polling a property the
-     * app itself wrote -- that way a change made from the Settings tab or the
-     * tile both reach the home screen immediately.
-     */
+    /** Watches the `current_modes` mirror so auto-mode flips from Settings or the QS tile propagate immediately. */
     fun observeAutoMode(): Flow<String> = callbackFlow {
         trySend(getAutoModeValue())
 
@@ -277,8 +244,7 @@ object RootUtils {
             ?: if (ConfigUtils.load().autoMode) "1" else "0"
 
     fun getCurrentProfileValue(): String {
-        // The mirror is the app's own file; a plain read costs nothing, a SuFile read
-        // spawns a root shell command every time a profile event lands.
+        // Prefer direct read of the app mirror to avoid a root SuFile shell on every profile event.
         val appMirror = readMirror()?.trim()
         if (!appMirror.isNullOrEmpty()) return appMirror
         return readRootFile(DAEMON_PROFILE_PATH)?.trim().orEmpty()
@@ -361,11 +327,7 @@ object RootUtils {
     }
 
     fun getServiceStatusRes(): Pair<Int, String> {
-        // Stays a shell call. The obvious alternative -- scanning /proc for the
-        // daemon -- is much worse: libsu implements a SuFile read by running
-        // `dd` (ShellBlockIO), so a scan would fork one process per /proc entry
-        // on a device that runs a few hundred, every two seconds. One `pidof`
-        // fork per poll is the cheaper shape.
+        // Keep `pidof`: libsu backs each SuFile read with a `dd` fork, making /proc scans far costlier.
         val result = Shell.cmd("pidof darkniusx-service").exec()
         return if (result.isSuccess) {
             val pid = result.out.firstOrNull() ?: ""
@@ -384,16 +346,8 @@ object RootUtils {
     }
 
     /**
-     * Re-asserts the app-ops the manager cannot take for granted after a boot.
-     *
-     * MIUI/HyperOS and other Chinese forks gate package visibility behind a vendor
-     * app-op, and `pm grant` alone leaves the list showing only this app. The
-     * app-ops are a parallel route, not a follow-up to the grant, so every
-     * spelling is issued regardless of what the grant returned.
-     *
-     * The same forks can reset SYSTEM_ALERT_WINDOW, and without that app-op Game
-     * Space can neither attach its overlay nor start its foreground service from
-     * the daemon's background broadcast, so it is re-asserted here as well.
+     * Re-asserts all vendor package-visibility app-ops after boot, since MIUI/HyperOS ignore `pm grant` alone.
+     * Also restores `SYSTEM_ALERT_WINDOW`, which those ROMs can reset and break Game Space overlay/service launch.
      */
     fun ensurePackageVisibility() {
         val cmds = mutableListOf(

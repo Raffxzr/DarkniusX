@@ -32,7 +32,6 @@ import zr.darkniusx.R
 
 
 suspend fun dumpDiagnosticLogs(context: Context, saveToDownloads: Boolean): File? = withContext(Dispatchers.IO) {
-    // Bersihkan file log lama di cache
     val cacheDir = context.cacheDir
     cacheDir.listFiles()?.forEach { file ->
         if (file.name.startsWith("DarkniusX_Logs_") && file.name.endsWith(".tar.gz")) {
@@ -44,7 +43,7 @@ suspend fun dumpDiagnosticLogs(context: Context, saveToDownloads: Boolean): File
     val fileName = "DarkniusX_Logs_$timeStamp.tar.gz"
     val appUid = context.applicationInfo.uid
 
-    // UBAH: Gunakan /storage/emulated/0 agar lewat FUSE Android (Otomatis ngatur permission)
+    // Use /storage/emulated/0 so writes go through Android FUSE and get proper storage permissions.
     val targetPath = if (saveToDownloads) {
         "/storage/emulated/0/Download/$fileName"
     } else {

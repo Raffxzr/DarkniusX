@@ -49,7 +49,7 @@ private fun extractChipVariants(code: String): List<String> {
 
 private const val MIN_FUZZY_LEN = 5
 
-// (label, from-soc-json) — the vendor probe needs the flag because the label itself is localized
+// Returns (label, fromSocJson): the vendor probe needs the flag because fallback labels are localized.
 private fun resolveChipName(context: Context): Pair<String, Boolean> {
 
     val boardPlatform = PropertyUtils.get("ro.board.platform").trim()
