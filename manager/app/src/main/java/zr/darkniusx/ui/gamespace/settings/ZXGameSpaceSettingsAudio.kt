@@ -538,7 +538,6 @@ private fun AudioMainSubPane(
             )
         }
 
-        // --- 1. Sound Effects Section ---
         Text(
             text = stringResource(R.string.sound_effects).uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(
@@ -601,7 +600,6 @@ private fun AudioMainSubPane(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // --- 2. Background Music Section ---
         Text(
             text = stringResource(R.string.bgm_title).uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(

@@ -543,7 +543,6 @@ private fun TweaksMainSubPane(
                 )
             }
 
-            // --- 1. Profile Section ---
             if (!isManualMode) {
                 val autoCardShape = RoundedCornerShape(22.dp)
                 Surface(
@@ -780,7 +779,6 @@ private fun TweaksMainSubPane(
                 }
             }
 
-            // --- 2. Quick Optimizations ---
             TweaksSectionHeader(stringResource(R.string.section_performance))
 
             val cards = mutableListOf<@Composable () -> Unit>()
@@ -867,7 +865,6 @@ private fun TweaksMainSubPane(
                 onPositioned = { onCardPositioned(TweaksSubTab.Governors) }
             )
 
-            // --- 3. Display & Rendering Subsystems ---
             TweaksSectionHeader("Display & Rendering")
 
             Column(
@@ -908,7 +905,6 @@ private fun TweaksMainSubPane(
                 )
             }
 
-            // --- 4. Advanced Hardware Subsystems ---
             TweaksSectionHeader(stringResource(R.string.section_addons))
 
             Column(
@@ -988,9 +984,6 @@ private fun TweaksMainSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Subpane 1: Bypass Charging
-// ---------------------------------------------------------------------------
 @Composable
 private fun BypassChargingSubPane(
     firstFocusRequester: FocusRequester,
@@ -1166,7 +1159,6 @@ private fun BypassChargingSubPane(
                 onBackClick = onBackClick
             )
 
-            // Live Telemetry Card
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -1218,7 +1210,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            // Setup Required Banner
             if (isNeedSetup) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1253,7 +1244,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            // Unsupported Hardware Banner
             if (isUnsupported) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1288,7 +1278,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            // Controls Section
             TweaksSectionHeader("Standby Charge Controls")
 
             Column(
@@ -1358,7 +1347,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            // Hardware Configuration Section
             TweaksSectionHeader("Hardware Node Configuration")
 
             Column(
@@ -1436,7 +1424,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            // Hardware Diagnostics Section
             TweaksSectionHeader("Hardware Diagnostics")
 
             Column(
@@ -1547,7 +1534,6 @@ private fun BypassChargingSubPane(
             maxWidth = 460.dp
         )
 
-    // Found Working Node Confirmation Dialog
     var lastFoundWorkingNode by remember { mutableStateOf("") }
     foundWorkingNode?.let { lastFoundWorkingNode = it }
     val applyRequester = remember { FocusRequester() }
@@ -1638,9 +1624,6 @@ private fun BypassChargingSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Subpane 2: Governors & Schedulers
-// ---------------------------------------------------------------------------
 @Composable
 private fun GovernorsSubPane(
     tweakViewModel: TweakViewModel,
@@ -1680,7 +1663,6 @@ private fun GovernorsSubPane(
                 onBackClick = onBackClick
             )
 
-            // --- CPU Scaling Section ---
             TweaksSectionHeader(stringResource(R.string.default_cpu_gov))
 
             Column(
@@ -1729,7 +1711,6 @@ private fun GovernorsSubPane(
                 )
             }
 
-            // --- I/O Schedulers Section ---
             TweaksSectionHeader(stringResource(R.string.io_settings))
 
             Column(
@@ -1769,7 +1750,6 @@ private fun GovernorsSubPane(
                 )
             }
 
-            // --- Mali GPU Governors (If Available) ---
             if (tweakViewModel.isMaliGpuAvailable == true && maliGovs.isNotEmpty()) {
                 TweaksSectionHeader("Mali GPU Governors")
 
@@ -1871,9 +1851,6 @@ private fun GovernorsSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Subpane 3: Preferenced Tweaks
-// ---------------------------------------------------------------------------
 @Composable
 private fun PreferencedTweaksSubPane(
     firstFocusRequester: FocusRequester,
@@ -2214,9 +2191,6 @@ private fun PreferencedTweaksSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Subpane 4: MediaTek FPSGO & GED
-// ---------------------------------------------------------------------------
 @Composable
 private fun FpsGoSubPane(
     firstFocusRequester: FocusRequester,
@@ -2287,9 +2261,6 @@ private fun FpsGoSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Subpane 5: Display Color Calibration
-// ---------------------------------------------------------------------------
 @Composable
 private fun DisplayColorSubPane(
     firstFocusRequester: FocusRequester,
@@ -2315,9 +2286,7 @@ private fun DisplayColorSubPane(
 
     val isCustomMode = selectedPreset == ColorPreset.CUSTOM || matchingPreset == null
 
-    // Each slider frame used to fork a root `service call SurfaceFlinger`.
-    // Debounce so a drag results in one call once the value settles, instead
-    // of one shell process per recomposition.
+    // Debounce SurfaceFlinger root shell calls while dragging so each drag forks once.
     val applyScope = rememberCoroutineScope()
     var rgbJob by remember { mutableStateOf<Job?>(null) }
     var satJob by remember { mutableStateOf<Job?>(null) }
@@ -2528,9 +2497,6 @@ private fun DisplayColorSubPane(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shared Components & Dialogs
-// ---------------------------------------------------------------------------
 @Composable
 private fun TweaksSectionHeader(text: String) {
     Text(

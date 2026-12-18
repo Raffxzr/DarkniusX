@@ -131,10 +131,6 @@ import zr.darkniusx.ui.gamespace.settings.SettingsSidepanelPane
 import zr.darkniusx.ui.gamespace.settings.SettingsTweaksPane
 import zr.darkniusx.ui.util.AudioUtil
 
-/**
- * Fun spring overshoot bounce modifier for buttons and cards.
- * Scales down slightly on press and releases with a lively overshoot rebound.
- */
 @Composable
 internal fun Modifier.springPressBounce(
     enabled: Boolean = true,
@@ -177,11 +173,7 @@ internal fun Modifier.springPressBounce(
         }
 }
 
-/**
- * Adaptive multi-column layout for setting items.
- * Switches between 1, 2, or 3 columns based on measured available stage width.
- * Uses row-aligned chunking so cards stay strictly symmetrical without vertical drift.
- */
+/** 1-3 column settings grid chunked into IntrinsicSize.Min rows so adjacent cards align in height. */
 @Composable
 internal fun AdaptiveSettingsGrid(
     items: List<@Composable () -> Unit>,
@@ -295,8 +287,7 @@ internal fun ZXGameSpaceSettingsStage(
         }
     }
 
-    // Debounce focus-driven category switches (~75 ms) so rapid D-pad scrolling
-    // through the sidebar does not thrash heavy right-pane compositions.
+    // Debounce focus-driven tab switches so rapid D-pad scrolling avoids thrashing the right pane.
     LaunchedEffect(pendingFocusTab) {
         val target = pendingFocusTab ?: return@LaunchedEffect
         if (target == selectedTab) return@LaunchedEffect
@@ -342,8 +333,7 @@ internal fun ZXGameSpaceSettingsStage(
         }
     }
 
-    // Circle / B while focus is inside the right pane (and no sub-screen / dropdown
-    // overlay is open) returns focus to the currently selected sidebar item instead of exiting Settings.
+    // Back from the right pane returns focus to the selected sidebar tab instead of exiting Settings.
     BackHandler(
         enabled = rightPaneHasFocus &&
             !GameSpaceOverlayState.isAnyOpen &&
@@ -351,9 +341,8 @@ internal fun ZXGameSpaceSettingsStage(
     ) {
         AudioUtil.playCancel(context)
         GamepadInput.onDpadKey()
-        // Unlock sidebar focusability before requesting focus on the selected tab:
-        // while rightPaneHasFocus is true, the sidebar Surface cancels onEnter and
-        // each sidebar tab has canFocus = false to prevent geometric D-pad jumps.
+        // Clear rightPaneHasFocus before requesting sidebar focus, since the sidebar
+        // disables canFocus and cancels onEnter while rightPaneHasFocus is true.
         rightPaneHasFocus = false
         val requester = sidebarTabRequesters[selectedTab]
         var restored = requester != null && runCatching { requester.requestFocus() }.getOrDefault(false)
@@ -529,9 +518,7 @@ internal fun ZXGameSpaceSettingsStage(
                                         }
                                         .focusRequester(tabRequester)
                                         .focusProperties {
-                                            // Sidebar navigation is strictly vertical: DPAD_LEFT/RIGHT
-                                            // never jumps into the right pane, and while focus is in
-                                            // the right pane, DPAD_LEFT cannot escape back to the sidebar.
+                                            // Keep sidebar navigation vertical; block left/right jumps into or out of the right pane.
                                             canFocus = !rightPaneHasFocus &&
                                                 !GameSpaceOverlayState.isAnyOpen &&
                                                 !zr.darkniusx.ui.component.ZXDropDownNav.isActive
@@ -551,9 +538,8 @@ internal fun ZXGameSpaceSettingsStage(
                                                 GameSpaceHintState.clearFocus(tabHintOwner)
                                             }
                                         }
-                                        // No focus outline ring on sidebar tabs: the animated
-                                        // selected-tab pill fill is the visual indicator, and
-                                        // Cross/A moves focus into the right pane's first control.
+                                        // Skip focus outline ring here; the animated selected-tab pill serves as focus indicator.
+                                        // Confirming a tab moves focus into the right pane.
                                         .gamepadActivation {
                                             AudioUtil.playOk(context)
                                             enterRightPane(tab)
@@ -823,7 +809,6 @@ internal fun SettingsSwitchCard(
     }
 }
 
-/** Plays consistent GameSpace toggle SFX for both direct switch taps and row taps. */
 internal fun playGameSpaceToggleSfx(context: android.content.Context, checked: Boolean) {
     if (checked) {
         AudioUtil.playOk(context)
@@ -832,7 +817,6 @@ internal fun playGameSpaceToggleSfx(context: android.content.Context, checked: B
     }
 }
 
-/** Material 3 Switch with checkmark and X icon spring morphing in the thumb for GameSpace. */
 @Composable
 internal fun GameSpaceSwitch(
     checked: Boolean,
@@ -1008,7 +992,6 @@ internal fun SettingsActionCard(
     }
 }
 
-/** Tonal badge over a headline: resting empty state. */
 @Composable
 internal fun EmptyPane(
     icon: ImageVector,

@@ -480,7 +480,6 @@ private fun WallpaperSection(
                 }
             }
 
-            // 2 Unified Wallpaper Modes: Standard & Dynamic Waves
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GameWallpaperOptionRow(
                     title = "Standard",
@@ -528,7 +527,6 @@ private fun WallpaperSection(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Visual Preview Box
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = scheme.surfaceContainerLowest,
@@ -588,7 +586,6 @@ private fun WallpaperSection(
                         }
                     }
 
-                    // Action Buttons Column (Symmetrical 110.dp matching the preview height)
                     Column(
                         modifier = Modifier
                             .weight(0.52f)
@@ -682,7 +679,6 @@ private fun WallpaperSection(
                 }
             }
 
-            // Dimming Intensity Slider
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -730,7 +726,6 @@ private fun WallpaperSection(
                 )
             }
 
-            // Standard-only controls: Wallpaper Blur + Floating Shapes
             AnimatedVisibility(
                 visible = !dynamicWavesOnly,
                 enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
@@ -740,7 +735,6 @@ private fun WallpaperSection(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Wallpaper Blur Slider
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -788,7 +782,6 @@ private fun WallpaperSection(
                         )
                     }
 
-                    // Floating Shapes Toggle Card
                     val shapesToggleShape = RoundedCornerShape(18.dp)
                     Surface(
                         shape = shapesToggleShape,

@@ -132,7 +132,7 @@ internal fun SettingsGeneralPane(
     var saveLogSummary by remember { mutableStateOf<String?>(null) }
     var pendingDisableTweakValue by remember { mutableStateOf<Boolean?>(null) }
 
-    // Backup & Restore state (mirrors Main Manager TweakScreen)
+    // Mirrors Main Manager TweakScreen backup/restore state.
     var showBackupOptionsDialog by remember { mutableStateOf(false) }
     var optBackupTweaks by remember { mutableStateOf(true) }
     var optBackupApplist by remember { mutableStateOf(true) }
@@ -552,7 +552,6 @@ internal fun SettingsGeneralPane(
         }
     }
 
-    // Backup Options Dialog
     GameSpaceDialog(
         visible = showBackupOptionsDialog,
         overlayTag = "BackupOptionsDialog",
@@ -642,7 +641,6 @@ internal fun SettingsGeneralPane(
         }
     }
 
-    // Restore Options Dialog
     GameSpaceDialog(
         visible = showRestoreDialog,
         overlayTag = "RestoreOptionsDialog",
@@ -772,7 +770,6 @@ internal fun SettingsGeneralPane(
         }
     }
 
-    // Backup / Restore Loading Dialog
     GameSpaceDialog(
         visible = isBackupRestoreBusy,
         overlayTag = "BackupRestoreLoadingDialog",

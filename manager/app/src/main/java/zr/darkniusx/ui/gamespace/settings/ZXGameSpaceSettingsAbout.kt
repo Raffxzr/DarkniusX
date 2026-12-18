@@ -211,7 +211,6 @@ internal fun SettingsAboutPane(
             )
         }
 
-        // 1. Hero App Info & Community Links Bento Card
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -534,7 +533,6 @@ internal fun SettingsAboutPane(
             }
         }
 
-        // 2. Adaptive Content Split (Stacked on < 800.dp, Two-Column on >= 800.dp)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             if (maxWidth >= 800.dp) {
                 Row(
@@ -542,7 +540,6 @@ internal fun SettingsAboutPane(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    // Left Column: Open Source (1 header + 3 cards)
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -588,7 +585,6 @@ internal fun SettingsAboutPane(
                         )
                     }
 
-                    // Right Column: Maintainer & Collaborators
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -645,7 +641,6 @@ internal fun SettingsAboutPane(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Open Source Section (1 header + 3 cards)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = stringResource(R.string.str_open_source).uppercase(),
@@ -688,7 +683,6 @@ internal fun SettingsAboutPane(
                         )
                     }
 
-                    // Maintainer & Collaborators Section
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${stringResource(R.string.str_maintainer)} & ${stringResource(R.string.str_collaborators)}".uppercase(),

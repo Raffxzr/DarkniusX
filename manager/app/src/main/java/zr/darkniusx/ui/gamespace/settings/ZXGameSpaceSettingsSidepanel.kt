@@ -213,7 +213,6 @@ internal fun CustomizeSidePanelSection(
                     .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Left Column: Pinned Edge Position
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -333,7 +332,6 @@ internal fun CustomizeSidePanelSection(
                     }
                 }
 
-                // Right Column: Swipe-In Sensitivity
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -454,7 +452,6 @@ internal fun CustomizeSidePanelSection(
                 }
             }
 
-            // Bottom Row: Edge Bar Length (Dynamically scaled to screen size)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
