@@ -99,53 +99,28 @@ import dev.chrisbanes.haze.blur.material3.Material3
 import zr.darkniusx.NavItem
 import zr.darkniusx.R
 
-/**
- * Whether the landscape dock is showing its rows.
- *
- * The dock is the pager's chrome, so the pages beside it have to know how much
- * room it takes; the preference outlives any one composition and both sides read
- * the same value.
- */
+/** Shared expand/collapse state read by both the dock and pager pages for end-edge clearance. */
 object NavDockState {
     var expanded by mutableStateOf(true)
 }
 
-/**
- * One action the dock offers at its bottom for the page on screen.
- *
- * Data rather than a composable because the page owns its own dialog, sheet and menu
- * state: it hands over what to draw and keeps the state that makes the click mean
- * something.
- */
+/** Page action rendered at the bottom of the dock while the owning page retains its dialog/sheet state. */
 data class NavDockAction(
     val icon: ImageVector,
     val contentDescription: String,
     val onClick: () -> Unit,
     val badgeCount: Int = 0,
     val highlighted: Boolean = false,
-    // Which face-glyph badge to draw on the tile: Triangle/Y for a page's top
-    // action, Square/X (the default) for search.
+    // Draws Triangle/Y badge when true (top action), Square/X when false (search).
     val topActionBadge: Boolean = false
 )
 
-/**
- * The actions of the page currently showing, published by that page.
- *
- * The dock is the pages' ancestor, so a page cannot hand it anything downward; it
- * writes here instead. Only the page the pager is on publishes, so there is a single
- * writer at a time and no ordering question between the four of them.
- */
+/** Active page's dock actions; written upward by the visible pager page since the dock is an ancestor. */
 private object NavDockActions {
     var current: List<NavDockAction> by mutableStateOf(emptyList())
 }
 
-/**
- * Hands this page's [actions] to the dock while this page is the one on screen.
- *
- * Visibility comes from [LocalIsCurrentPagerPage] rather than a parameter because the
- * pager composes all four pages and only one of them may be the dock's writer at a
- * time.
- */
+/** Publishes [actions] to the dock only while [LocalIsCurrentPagerPage] is true, since the pager composes all four pages. */
 @Composable
 fun PublishNavDockActions(actions: List<NavDockAction>) {
     val visible = LocalIsCurrentPagerPage.current
@@ -157,45 +132,17 @@ fun PublishNavDockActions(actions: List<NavDockAction>) {
     }
 }
 
-/**
- * Whether the enclosing page is the one the pager is showing.
- *
- * Defaults true so a screen outside the pager reads as visible; nothing outside the
- * pager publishes to the dock anyway.
- */
+/** True for the active pager page; defaults to true so standalone screens read as visible. */
 val LocalIsCurrentPagerPage = compositionLocalOf { true }
 
-/**
- * Provides [LocalIsCurrentPagerPage] to a pager page.
- *
- * The pager keeps all four pages composed, so a page cannot tell from its own scope
- * whether it is the one on screen.
- */
 @Composable
 fun CurrentPagerPage(current: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalIsCurrentPagerPage provides current, content = content)
 }
 
 /**
- * The landscape navigation dock: a full-height panel on the end edge whose
- * destinations are rows, not a bottom bar stacked on its side.
- *
- * Portrait keeps the floating pill bar, which is the right shape under a thumb.
- * Landscape has width a bottom bar cannot use, so the dock spends it on what the
- * bar has no room for: the destination the pager is on is named at the top, the
- * open row is named on itself rather than a label that appears on the selected tab
- * alone, and the page's own actions -- its filter, its search, its changelog -- sit
- * at the bottom, which is why landscape needs no top app bar. It is chrome rather
- * than an overlay -- squared to the window edges, elevation 0, hairline on its inner
- * edge -- because a panel that floats reads as a card left on screen rather than as
- * navigation.
- *
- * The panel's corner fraction no longer reaches it: the travelling selection pill
- * derives its own corners from the row height, so the rows stay square and that number
- * no longer competes with the rows' geometry.
- *
- * Landscape only by construction: it is laid out beside the pager instead of over
- * it, so the page narrows rather than being covered.
+ * Full-height landscape navigation dock laid out beside the pager on the end edge.
+ * Hosts destinations plus the active page's actions so landscape screens can drop their top app bar.
  */
 @Composable
 fun NavDock(
@@ -215,51 +162,29 @@ fun NavDock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val expanded = NavDockState.expanded
-    // The panel draws edge to edge -- it is chrome, and its hairline and blur have to
-    // reach the screen edges -- but nothing it lays out may sit under the status bar,
-    // the navigation bar, or the display cutout.
-    //
-    // End-side only. The cutout is top-centre in portrait and becomes a strip on one
-    // *side* in landscape, and the panel is docked at the end edge: if the cutout lands
-    // on the start edge, it is the page's problem (safeAreaStartInset) and padding the
-    // panel for it opens a dead margin on the side facing the page.
-    //
-    // Deliberately not safeDrawing: that includes the IME, and a navigation panel must
-    // not be shoved upward by a keyboard.
+    // End-side only so a start-edge cutout never pads the dock's inner edge.
+    // Avoids safeDrawing because the IME should not push the navigation dock upward.
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
     val endInset = safeInsets.asPaddingValues()
         .calculateEndPadding(LocalLayoutDirection.current)
-    // The panel animates its own width, and the value is deliberately kept as a State
-    // rather than read here: it is read in the layout block below, so a frame of the
-    // animation invalidates layout alone. Reading it in this body would recompose the
-    // panel's whole subtree -- rows, labels, actions -- sixty times a second.
-    //
-    // Adding endInset lets the dock's surface/blur extend edge-to-edge behind a
-    // transparent 3-button navigation bar (or end cutout) while the inner content
-    // padded by windowInsetsPadding(safeInsets) keeps its full usable width.
-    //
-    // M3 expressive's spatial spec is the bouncy one; the effects spec is for colour.
+    // Keep as State so .layout reads it without recomposing the dock subtree each frame.
+    // Adding endInset extends surface/blur behind the nav bar/cutout while inner padding preserves usable width.
     val panelWidth = animateDpAsState(
         targetValue = (if (expanded) NAV_DOCK_WIDTH * scale else NAV_DOCK_HANDLE_WIDTH) + endInset,
         animationSpec = MotionScheme.expressive().defaultSpatialSpec(),
         label = "dockWidth"
     )
-    // Tinted off the accent when the vibrant preset is on, matching the bar. The
-    // blur owns the colour while it draws: two tints stacked cheapen both.
+    // Leave background transparent while blurring so the haze layer owns the tint.
     val panelColor = when {
         blurring -> Color.Transparent
         accentPanel -> scheme.primaryContainer
         else -> scheme.surfaceContainer
     }
-    // The selection is one pill that travels between rows rather than a fill that
-    // switches on and off per row: a tab change should carry the highlight with it.
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }
     val rowHeight = (if (labels) NAV_DOCK_ROW_HEIGHT else NAV_DOCK_ROW_HEIGHT_COMPACT) * scale
     val rowGap = NAV_DOCK_ROW_GAP * scale * spacing
-    // The single animated value: where the pill is, in row units. Everything the
-    // indicator draws is derived from it, so the travel and the stretch it shows on
-    // the way cannot drift apart the way two independent animations would.
+    // Single row-unit value drives both pill offset and stretch so they stay in sync.
     val pillPosition by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = spring(
@@ -268,8 +193,7 @@ fun NavDock(
         ),
         label = "dockPillPosition"
     )
-    // Under blur the panel is mostly transparent, so an opaque tile would sit on it
-    // like a sticker; the alpha is the same treatment the portrait bar uses.
+    // Use translucent pill fill under blur to match the portrait bar.
     val pillFill = if (blurring) scheme.primary.copy(alpha = 0.25f) else scheme.primary
     val rowSelectedContent = if (blurring) scheme.primary else scheme.onPrimary
     val rowContent = if (accentPanel) scheme.onPrimaryContainer else scheme.onSurfaceVariant
@@ -277,12 +201,8 @@ fun NavDock(
 
     Box(
         modifier = modifier
-            // The dock is chrome: never a D-pad destination, and every row
-            // inside it inherits the exclusion from this root.
+            // Exclude the dock and its child rows from D-pad focus.
             .gamepadNotFocusable()
-            // Read in the layout block, not in this body: a frame of the spring then
-            // invalidates layout alone, instead of recomposing the panel's rows, labels
-            // and action tiles sixty times a second.
             .layout { measurable, constraints ->
                 val width = panelWidth.value.roundToPx().coerceIn(0, constraints.maxWidth)
                 val placeable = measurable.measure(
@@ -304,8 +224,7 @@ fun NavDock(
             )
     ) {
         if (!expanded) {
-            // Collapsed, the panel is its own handle -- full height, so the way
-            // back is wherever the pointer already is.
+            // Collapsed panel acts as a full-height expand handle.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -344,11 +263,6 @@ fun NavDock(
                     bottom = NAV_DOCK_BOTTOM_PAD * scale
                 )
         ) {
-            // M3 separates a navigation surface's headline from its destinations with
-            // type and space rather than a rule, so the header is a name block: the
-            // eyebrow is the app, the headline is the page, because landscape has no app
-            // bar left to say where you are. The collapse control is a real icon button
-            // wearing M3's state layer instead of a bare glyph sitting in a tappable row.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -384,8 +298,6 @@ fun NavDock(
                     )
                 }
                 DockIconButton(
-                    // Points out of the panel, which is the direction the width goes
-                    // when it collapses.
                     icon = Icons.Rounded.ChevronRight,
                     contentDescription = stringResource(R.string.cd_menu),
                     tint = scheme.onSurfaceVariant,
@@ -395,9 +307,7 @@ fun NavDock(
                 )
             }
 
-            // Destinations scroll so a long list or a large font still reaches every
-            // row; the actions below stay put, because they are the page's controls
-            // rather than part of the list.
+            // Scroll only destinations so the page actions stay pinned at the bottom.
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -405,25 +315,14 @@ fun NavDock(
                     .padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(rowGap)
             ) {
-                // L1 sits directly above the first destination (Home), R1 directly
-                // below the last (Settings). They live in the scrolling column so
-                // they stay next to those rows when the list overflows.
+                // Keep L1/R1 hints inside the scroll column so they stay adjacent to the first and last rows.
                 GamepadShoulderHint(left = true)
 
-                // The travelling selection pill. Drawn inside the scrolling column so it
-                // travels with the rows. Its own corner radius is half the row height, which
-                // is what makes it a pill at any row height; mid-travel it stretches along
-                // the axis it is moving on -- equal at both ends of the trip, so it reads as
-                // the pill being carried rather than cut -- and it never fades: a translucent
-                // pill in flight would blink instead of slide.
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Only the fill is conditional: a destination that is not in the
-                    // panel's own list has no index to select, and the rows must still be
-                    // there to walk back out of a subscreen.
+                    // Hide only the pill on subscreen routes not in items; keep rows visible to navigate back.
                     if (selectedIndex >= 0) {
                         val pillShape = RoundedCornerShape(rowHeight / 2)
-                        // Distance to the nearest row, 0 once settled: it is what the stretch
-                        // and the fill's height both read, so they can never disagree.
+                        // Distance to nearest row (0 when settled), used to stretch the pill mid-travel.
                         val travel = abs(pillPosition - pillPosition.roundToInt())
                         val stretch = (NAV_DOCK_PILL_STRETCH * travel * 2f).dp
                         val pillHeight = rowHeight + stretch
@@ -432,8 +331,7 @@ fun NavDock(
                                 .fillMaxWidth()
                                 .height(pillHeight)
                                 .offset {
-                                    // Centred on the animated position, so growing the pill
-                                    // pushes it out both ways rather than only downward.
+                                    // Center on animated position so stretch expands symmetrically.
                                     val centre = ((rowHeight + rowGap) * pillPosition + rowHeight / 2).toPx()
                                     IntOffset(x = 0, y = (centre - pillHeight.toPx() / 2f).roundToInt())
                                 }
@@ -441,14 +339,7 @@ fun NavDock(
                                 .background(pillFill)
                         )
                     }
-                    // Everything but the fill sits above it, so the pill's edges pass
-                    // under the labels instead of over them.
-                    //
-                    // No second copy of the selected icon/label is drawn on top: that made
-                    // the destination's text appear twice, and the duplicate slid across the
-                    // panel between rows. The row tints its own content instead, on the
-                    // effects spec, so the pill's arrival and the label turning to the
-                    // pill's foreground are one motion.
+                    // Rows sit above the pill and tint their own foreground instead of duplicating selected labels.
                     Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
                         items.forEachIndexed { index, item ->
                             DockRow(
@@ -463,7 +354,6 @@ fun NavDock(
                                 onClick = { onItemSelected(item.route) }
                             )
                         }
-                        // R1 below the last destination (Settings).
                         GamepadShoulderHint(left = false)
                     }
                 }
@@ -488,12 +378,6 @@ fun NavDock(
     }
 }
 
-/**
- * The page's actions along the dock's bottom edge.
- *
- * One row per three: the panel is narrower than four tap targets abreast, and a
- * wrapping grid keeps the row count honest for a page that offers more.
- */
 @Composable
 private fun DockActionBar(
     actions: List<NavDockAction>,
@@ -532,13 +416,7 @@ private fun DockActionBar(
     }
 }
 
-/**
- * One action: the page's own control, at the dock's bottom.
- *
- * A tile rather than a row -- an action is not a destination and must not read as a
- * fifth tab -- so it carries no label, and its description lives in [NavDockAction]
- * for the screen reader instead.
- */
+/** Icon-only tile so page actions stay visually distinct from navigation rows. */
 @Composable
 private fun DockActionButton(
     action: NavDockAction,
@@ -597,13 +475,6 @@ private fun DockActionButton(
     }
 }
 
-/**
- * An icon-only control wearing M3's icon-button state layer.
- *
- * The state layer is what makes an icon read as pressable: a bare glyph in a tappable
- * row has no hover, focus or press feedback of its own, which is why the header's
- * chevron looked like decoration rather than the way out of the panel.
- */
 @Composable
 private fun DockIconButton(
     icon: ImageVector,
@@ -647,12 +518,7 @@ private fun DockIconButton(
     }
 }
 
-/**
- * One row: icon above/left of the name, with no fill of its own.
- *
- * The selection is drawn by the travelling pill behind these, so a row never paints
- * its own background -- it only says where its content sits.
- */
+/** Destination row without a selection fill; the travelling pill behind it draws selection. */
 @Composable
 private fun DockRow(
     icon: ImageVector,
@@ -668,8 +534,7 @@ private fun DockRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    // The ring the gamepad helper draws is the real focus affordance; this tint
-    // is what keeps the row readable for a pointer user who never sees it.
+    // Fallback focus/press tint for pointer input when the gamepad focus ring is hidden.
     val focused by interactionSource.collectIsFocusedAsState()
     val background by animateColorAsState(
         targetValue = when {
@@ -679,10 +544,7 @@ private fun DockRow(
         animationSpec = MotionScheme.expressive().defaultEffectsSpec(),
         label = "dockRowBg"
     )
-    // A row under the pill is drawn on the pill, so its content takes the pill's own
-    // foreground -- animated rather than switched, because the pill takes a moment to
-    // arrive: flipping it instantly would leave the arriving label unreadable on the
-    // panel and then readable again.
+    // Animate foreground tint in sync with the travelling pill so arriving labels stay readable.
     val contentColor by animateColorAsState(
         targetValue = if (selected) selectedContent else content,
         animationSpec = MotionScheme.expressive().defaultEffectsSpec(),
@@ -715,8 +577,6 @@ private fun DockRow(
         if (!compact) {
             Text(
                 text = title,
-                // M3's navigation label role, at its own weight: bodyMedium plus a
-                // manual SemiBold was inventing a type style the system already has.
                 style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
                 maxLines = 1,
@@ -727,12 +587,7 @@ private fun DockRow(
     }
 }
 
-/**
- * The panel's inner-edge hairline.
- *
- * A panel on the same surface as the page needs a seam or the two read as one
- * shape. Drawn rather than an element so it costs the layout nothing.
- */
+/** Draws a 1dp seam on the dock's inner edge without adding a layout node. */
 private fun Modifier.innerEdgeHairline(color: Color): Modifier = this.drawBehind {
     val line = 1.dp.toPx()
     drawRect(
@@ -742,29 +597,12 @@ private fun Modifier.innerEdgeHairline(color: Color): Modifier = this.drawBehind
     )
 }
 
-/**
- * The panel's width.
- *
- * M3's rail spends 80 dp on icon-and-indicator items with the label under them.
- * Naming every destination beside its icon needs the rest: at 88 dp the label
- * would get about 26 dp of room and every tab would ellipsise to three
- * characters. 136 dp leaves ~74 dp for the label -- "Settings" and its
- * translations fit, and it is still under a fifth of a landscape screen.
- */
+/** Wide enough (~74dp label area) to fit "Settings" and translations beside icons without ellipsizing. */
 val NAV_DOCK_WIDTH = 136.dp
 val NAV_DOCK_HANDLE_WIDTH = 40.dp
 
-/**
- * End clearance the pages keep for the dock -- its own width plus the margin the
- * page already keeps on every other edge.
- */
 val NAV_DOCK_CLEARANCE = NAV_DOCK_WIDTH + 24.dp
 
-/**
- * Panel metrics, on M3's 8 dp spacing grid: margins, tile sizes and the row rhythm stay
- * related to each other instead of drifting, and the panel can be scaled and still read
- * as a navigation surface.
- */
 private val NAV_DOCK_SIDE_PAD = 12.dp
 private val NAV_DOCK_VERTICAL_PAD = 8.dp
 private val NAV_DOCK_ROW_GAP = 2.dp
@@ -775,22 +613,11 @@ private val NAV_DOCK_ROW_PAD = 12.dp
 private val NAV_DOCK_ICON_BUTTON_SIZE = 48.dp
 private val NAV_DOCK_ACTION_HEIGHT = 48.dp
 
-/**
- * Bottom margin the panel keeps below its own content, on top of the navigation bar
- * inset. Small: the inset already clears the gesture bar or the three-button row, so a
- * larger number here reads as the panel being pushed off the screen edge.
- */
+/** Minimal margin above the nav bar inset so the panel stays anchored to the bottom edge. */
 private val NAV_DOCK_BOTTOM_PAD = 4.dp
 
-/**
- * How far the travelling pill stretches along its axis of travel at the midpoint
- * between two rows, in dp. Small on purpose: enough to read as the selection being
- * carried rather than cut, without the pill visibly changing size.
- */
+/** Midpoint travel stretch of the selection pill, in dp. */
 private const val NAV_DOCK_PILL_STRETCH = 6f
 
-/**
- * Actions per row at the dock's bottom: three abreast fit the panel's inner width,
- * a fourth does not.
- */
+/** Max action tiles per row that fit inside [NAV_DOCK_WIDTH]. */
 private const val NAV_DOCK_ACTIONS_PER_ROW = 3

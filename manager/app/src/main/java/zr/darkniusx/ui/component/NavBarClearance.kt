@@ -33,32 +33,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * Whether the window is in landscape, where the dock is the navigation chrome.
- *
- * The pages branch on this to drop their top app bar: landscape has the vertical room
- * a phone does not, and the bar's actions move to the dock instead of disappearing.
- */
+/** True in landscape, where pages drop their top app bar and move its actions to the side dock. */
 @Composable
 fun isLandscapeNav(): Boolean =
     LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 /**
- * Clearance a pager page keeps on the end edge for the navigation bar.
- *
- * The bar runs along the bottom in portrait, which [navBarBottomClearance] covers. In
- * landscape it becomes a dock at the end edge, so the clearance moves to that axis and
- * the bottom one shrinks to a plain margin.
- *
- * This is page padding rather than padding on the nav graph: the pages have to keep
- * their own bounds so the dock's blur still has a source to sample behind it.
- *
- * Animated, so the page's rows reflow with the panel instead of taking their new width
- * in one jump -- but only for the page on screen. The pager keeps all four pages
- * measured at once, so a read here is a read by every one of them: animating it
- * unconditionally re-measured four lists per frame and collapsing visibly stuttered.
- * Restricting it to the page the user is looking at is what makes the reflow
- * affordable; the off-screen pages snap, where nobody can see it.
+ * End-edge clearance for the landscape dock, applied per page so the dock's blur can sample behind it.
+ * Only animates on the visible pager page; off-screen pages snap to avoid re-measuring all four lists per frame.
  */
 @Composable
 fun navBarEndClearance(): Dp {
@@ -77,19 +59,10 @@ fun navBarEndClearance(): Dp {
     return (if (isCurrent) animated else target) + NAV_DOCK_PAGE_MARGIN
 }
 
-/**
- * The margin a page keeps between itself and the dock, on top of the dock's own
- * width. Small: the dock already carries a hairline seam, so the page does not need
- * the full margin it keeps on the screen's outer edges.
- */
+/** Gap between page content and the dock; narrower than outer margins because the dock has a hairline seam. */
 private val NAV_DOCK_PAGE_MARGIN = 16.dp
 
-/**
- * Bottom clearance a pager page keeps for the navigation bar, [navBarInset] being the
- * gesture bar's own inset.
- *
- * Both branches add the inset: it is real reserved space on the bottom edge either way.
- */
+/** Bottom clearance for the portrait nav bar (or a plain margin in landscape), plus [navBarInset]. */
 @Composable
 fun navBarBottomClearance(navBarInset: Dp): Dp =
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -98,15 +71,7 @@ fun navBarBottomClearance(navBarInset: Dp): Dp =
         110.dp + navBarInset
     }
 
-/**
- * Start-edge clearance a page keeps for the display cutout.
- *
- * Zero in portrait, where the cutout sits inside the status bar strip the page already
- * avoids. In landscape the cutout moves to a side edge, at the middle of the screen
- * height -- exactly where a list row sits -- so the page has to clear it explicitly.
- * Reading it as start rather than left keeps right-to-left layouts correct, since the
- * inset itself is reported per physical side.
- */
+/** Start-edge system/cutout clearance for landscape side cutouts, resolved by layout direction for RTL. */
 @Composable
 fun safeAreaStartInset(): Dp =
     WindowInsets.systemBars.union(WindowInsets.displayCutout)
