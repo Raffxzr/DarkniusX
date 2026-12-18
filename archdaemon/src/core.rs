@@ -63,9 +63,6 @@ pub const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
 pub const MY_PATH: &str =
     "PATH=/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
 
-// ---------------------------------------------------------------------------
-// Helper macros (operate on &str)
-// ---------------------------------------------------------------------------
 #[macro_export]
 macro_rules! IS_TRUE {
     ($v:expr) => {
@@ -87,9 +84,6 @@ macro_rules! IS_DEFAULT {
     };
 }
 
-// ---------------------------------------------------------------------------
-// LogLevel
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum LogLevel {
@@ -112,9 +106,6 @@ impl LogLevel {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ProfileMode
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum ProfileMode {
@@ -145,9 +136,6 @@ impl ProfileMode {
     }
 }
 
-// ---------------------------------------------------------------------------
-// GameConfig
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct GameConfig {
     pub package: [u8; 128],
@@ -190,16 +178,12 @@ impl GameConfig {
         let n = bytes.len().min(field.len().saturating_sub(1));
         field[..n].copy_from_slice(&bytes[..n]);
         field[n] = 0;
-        // clear the rest
         for b in &mut field[n + 1..] {
             *b = 0;
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// SystemStateCache
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct SystemStateCache {
     pub focused_app: [u8; 128],
@@ -239,9 +223,6 @@ impl SystemStateCache {
     }
 }
 
-// ---------------------------------------------------------------------------
-// BypassNode
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct BypassNode {
     pub name: &'static str,
@@ -250,19 +231,11 @@ pub struct BypassNode {
     pub off_val: &'static str,
 }
 
-// ---------------------------------------------------------------------------
-// PreloadArgs
-// ---------------------------------------------------------------------------
 #[derive(Debug)]
 pub struct PreloadArgs {
     pub package: [u8; 256],
 }
 
-// ---------------------------------------------------------------------------
-// Sub-structs for DaemonContext (modularity)
-// ---------------------------------------------------------------------------
-
-/// Display-related state (screen, refresh rate, zen mode)
 #[derive(Debug, Clone)]
 pub struct DisplayState {
     pub prev_screen_state: i32,
@@ -280,7 +253,6 @@ impl Default for DisplayState {
     }
 }
 
-/// Profile-related state (current mode, saved renderer)
 #[derive(Debug, Clone)]
 pub struct ProfileState {
     pub cur_mode: ProfileMode,
@@ -298,7 +270,6 @@ impl Default for ProfileState {
     }
 }
 
-/// Standby charging state
 #[derive(Debug, Clone)]
 pub struct BypassState {
     pub bypass_applied: bool,
@@ -315,7 +286,6 @@ impl Default for BypassState {
     }
 }
 
-/// Game-related state (detected game, PIDs)
 #[derive(Debug, Clone, Default)]
 pub struct GameState {
     pub gamestart: Option<String>,
@@ -326,7 +296,6 @@ pub struct GameState {
     pub prelaunched_pkg: Option<String>,
 }
 
-/// Power-related state (screen-off grace period, App Timeout)
 #[derive(Debug, Clone)]
 pub struct PowerState {
     pub grace_period_active: bool,
@@ -364,7 +333,6 @@ pub struct GameSnapshot {
     pub prev_device_config: Option<String>,
 }
 
-/// Renderer/resolution state
 #[derive(Debug, Clone, Default)]
 pub struct RenderState {
     pub has_applied_renderer: bool,
@@ -372,18 +340,13 @@ pub struct RenderState {
     pub used_legacy_fallback: bool,
     pub used_downscale_cmd: bool,
     pub is_restarting_renderer: bool,
-    /// True once the manual-mode sidepanel has been broadcast for the
-    /// active game; reset whenever the tracked game changes or is dropped.
+    /// Set once the manual-mode sidepanel has been broadcast for the active game; cleared on game change.
     pub manual_sidepanel_shown: bool,
     /// Tracks the last package for which initial resolution SDK info was logged.
     pub last_resolution_log_pkg: Option<String>,
-    /// Pre-apply game mode/config snapshot for safe restoration.
     pub resolution_snapshot: Option<GameSnapshot>,
 }
 
-// ---------------------------------------------------------------------------
-// DaemonContext
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct DaemonContext {
     pub is_initialize_complete: bool,
@@ -393,15 +356,12 @@ pub struct DaemonContext {
     pub java_lock_path: String,
     pub config: DarkniusConfig,
     pub last_freqoffset: [u8; crate::android_ffi::PROP_VALUE_MAX],
-    /// Signature of the inputs that dictate whether `applyfreqbalance` must be
-    /// re-applied (freqoffset value, screen state, profile mode). Used to turn
-    /// the old per-tick fork into a transition-only one.
+    /// Last `(freqoffset, screen, profile)` signature to run `applyfreqbalance` only on transitions.
     pub last_balance_sig: String,
     pub prev_ai_state: [u8; 16],
     pub opts: GameConfig,
     pub current_system_cache: SystemStateCache,
 
-    // Composed sub-states
     pub display: DisplayState,
     pub profile: ProfileState,
     pub bypass: BypassState,
@@ -431,11 +391,9 @@ impl DaemonContext {
             power: PowerState::default(),
             render: RenderState::default(),
         };
-        // last_freqoffset = "Initial"
         let init = b"Initial";
         ctx.last_freqoffset[..init.len()].copy_from_slice(init);
         ctx.last_freqoffset[init.len()] = 0;
-        // prev_ai_state = "0"
         ctx.prev_ai_state[0] = b'0';
         ctx.prev_ai_state[1] = 0;
         ctx
@@ -502,9 +460,6 @@ impl DaemonContext {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Globals (mirroring context.c)
-// ---------------------------------------------------------------------------
 use std::sync::OnceLock;
 
 pub static G_GAME_CACHE: OnceLock<std::sync::RwLock<Vec<GameConfig>>> = OnceLock::new();

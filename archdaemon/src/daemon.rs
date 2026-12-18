@@ -49,13 +49,9 @@ use std::os::raw::c_int;
 use std::thread;
 use std::time::Duration;
 
-// ---------------------------------------------------------------------------
-// main_daemon
-// ---------------------------------------------------------------------------
 pub fn main_daemon() -> c_int {
     crate::startup::verify_system_integrity();
 
-    // Daemonize
     unsafe {
         if libc::daemon(0, 0) != 0 {
             log_fatal!("daemon", "daemonize failed errno={}", std::io::Error::last_os_error());
@@ -65,7 +61,6 @@ pub fn main_daemon() -> c_int {
         }
     }
 
-    // Signal handlers
     unsafe {
         libc::signal(libc::SIGINT, sighandler as *const () as usize);
         libc::signal(libc::SIGTERM, sighandler as *const () as usize);
@@ -76,15 +71,13 @@ pub fn main_daemon() -> c_int {
     restore_daemon_state(&mut ctx);
     probe_game_capability();
 
-    // A previous run may have been killed between switching a charge node ON
-    // and restoring it. Clear that before anything else touches bypass state.
+    // Replay any charge node left ON by an interrupted run before touching bypass state.
     crate::bypass::replay_pending_restore();
 
     let mut recorder = crate::recorder::Recorder::new();
     recorder.recover(&ctx);
     wait_for_java_companion(&mut ctx);
 
-    // Java lock pipe
     let mut java_lock_pipe: [i32; 2] = [-1, -1];
     unsafe {
         if libc::pipe(java_lock_pipe.as_mut_ptr()) != 0 {
@@ -107,13 +100,11 @@ pub fn main_daemon() -> c_int {
         }
     }
 
-    // Read initial app status cache
     log_debug!("apploader", "reading initial app status cache");
     read_app_status(&mut ctx.current_system_cache);
     reload_gamelist_cache(&mut ctx);
     log_info!("apploader", "gamelist cache primed count={}", crate::core::game_cache_count());
 
-    // Initiate PID
     log_info!("daemon", "daemon started pid={}", std::process::id());
     set("persist.sys.rynx.learning_enabled", "true");
     set("persist.sys.rynx.thermalcore-bigdata.path", "/data/adb/.config/DarkniusX/debug");
@@ -121,14 +112,12 @@ pub fn main_daemon() -> c_int {
     notify("Initializing...", "Starting DarkniusX service...", false, 0, None);
     setspid();
 
-    // Migrate legacy persist.sys.darkniusx* props and files to config.json once,
-    // then load initial config into ctx.config.
+    // Migrate legacy persist.sys.darkniusx* props into config.json before loading config.
     validateprop();
     load_initial_config_files(&mut ctx);
     restore_tools_on_boot();
 
-    // Read AI state (fall back to ctx.config.auto_mode when the modes file is
-    // missing or empty).
+    // Load AI/auto mode from DAEMON_MODES, falling back to ctx.config.auto_mode.
     let mut ai_state_loaded = false;
     if let Ok(fp) = std::fs::File::open(DAEMON_MODES) {
         use std::io::BufRead;
@@ -153,7 +142,6 @@ pub fn main_daemon() -> c_int {
         ctx.prev_ai_state[n] = 0;
     }
 
-    // Setup inotify watchers
     let inotify_fd = setup_inotify_watchers();
 
     checkstate();
@@ -167,13 +155,12 @@ pub fn main_daemon() -> c_int {
     ctx.need_profile_checkup = true;
     let mut need_loop = true;
     runthermalcore();
-    run_profiler(0, &ctx); // PERFCOMMON
+    run_profiler(0, &ctx); // PerfCommon
     update_game_info(&ctx);
     update_module_description(std::process::id() as i32);
     fileops::remove_file_best_effort("/dev/.darkniusxSingleInstance");
     crate::tools::start_tool_workers();
 
-    /* Main Daemon Loop */
     loop {
         let mut poll_timeout = -1i32;
         if need_loop {
@@ -205,17 +192,13 @@ pub fn main_daemon() -> c_int {
             ctx.power.fg_away_timer = 0;
         }
 
-        // Recorder sampling: wake exactly at the next sample deadline. A
-        // fixed 1000 ms poll plus loop work drifts ~10 ms/tick and every
-        // ~95 ticks tick() has to write two rows from one snapshot.
+        // Wake at the exact next recorder deadline to avoid fixed-interval drift causing duplicate rows.
         if let Some(ms) = recorder.ms_until_next_tick() {
             if poll_timeout < 0 || poll_timeout > ms {
                 poll_timeout = ms;
             }
         }
-        // Upper bound of the idle poll interval (poll would otherwise block
-        // forever and delay the SIGTERM/SIGINT finalize until the next
-        // inotify event).
+        // Cap idle poll to 5s so SIGTERM/SIGINT finalization is not blocked until the next inotify event.
         if !need_loop && (poll_timeout < 0 || poll_timeout > 5000) {
             poll_timeout = 5000;
         }
@@ -252,18 +235,12 @@ pub fn main_daemon() -> c_int {
             break;
         }
 
-        // Recorder sampling tick: runs before any `continue` path below so
-        // profile logic can never starve it. Flushes/stops are driven from
-        // here; sampling cadence comes from the 1s poll cap while active.
+        // Run recorder tick before any `continue` path so profile logic cannot starve sampling.
         recorder.tick(&mut ctx);
 
         let real_screen_state = get_screenstate(&ctx.current_system_cache);
 
-        // Re-apply the frequency balance only when its inputs change, never on
-        // a steady-state tick. `systemv()` forks a shell (fork + execle +
-        // waitpid), so the old Balanced/Eco branch spawned one every loop
-        // iteration. Profile application already honours the current limiter,
-        // so a standalone re-balance is only needed on a transition.
+        // Only shell out to applyfreqbalance on state transitions, since systemv() forks every call.
         let freqoffset = ctx.config_freqoffset_str();
         let balance_sig = format!(
             "{}|{}|{}",
@@ -276,9 +253,7 @@ pub fn main_daemon() -> c_int {
                 && (ctx.profile.cur_mode == ProfileMode::BalancedProfile
                     || ctx.profile.cur_mode == ProfileMode::EcoMode);
             let should_apply = if freqoffset == "Disabled" {
-                // Preserve the original transition-only semantics here, gated
-                // to Balanced/Eco so toggling freqoffset to Disabled mid-game
-                // or on initial startup never clobbers Performance freq locks.
+                // Gate Disabled transitions to Balanced/Eco so toggling mid-game or at startup never clobbers Performance freq locks.
                 in_balance_or_eco
                     && ctx.last_freqoffset_str() != "Disabled"
                     && ctx.last_freqoffset_str() != "Initial"
@@ -290,16 +265,13 @@ pub fn main_daemon() -> c_int {
             }
             ctx.last_balance_sig = balance_sig;
         }
-        // strcpy(ctx.last_freqoffset, ctx.config_freqoffset)
         let freq = ctx.config_freqoffset_str().to_string();
         let bytes = freq.as_bytes();
         let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
         ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
         ctx.last_freqoffset[n] = 0;
 
-        // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
-        // loop running so games are still detected and gameinfo stays
-        // current, but skip automatic profile application below.
+        // Manual mode keeps game detection and gameinfo active while skipping automatic profile switches.
         let is_manual_mode = ctx.prev_ai_state_str() == "0";
 
         if ctx.need_profile_checkup {
@@ -344,8 +316,7 @@ pub fn main_daemon() -> c_int {
                     update_game_info(&ctx);
                 }
             } else if in_prelaunch_grace {
-                // GameSpace prelaunch is still transitioning into `am start`; keep
-                // the pre-applied game state intact until the game window focuses.
+                // Keep pre-applied game state while GameSpace prelaunch transitions into `am start`.
                 ctx.need_profile_checkup = false;
             } else if is_manual_mode || (ctx.profile.cur_mode != ProfileMode::BalancedProfile && ctx.profile.cur_mode != ProfileMode::EcoMode) {
                 ctx.need_profile_checkup = false;
@@ -550,8 +521,7 @@ pub fn main_daemon() -> c_int {
                     }
                     ctx.game.game_pid_count = get_pids_of(&gs, &mut ctx.game.game_pids, crate::core::MAX_GAME_PIDS as i32);
                 } else if now_ms < ctx.game.prelaunch_until_ms {
-                    // Still waiting for GameSpace `am start` to bring the prelaunched
-                    // game into focus; do not consume pid_retries yet.
+                    // Wait for prelaunched game to focus without consuming pid_retries.
                     continue;
                 }
                 if ctx.game.game_pid_count == 0 {
@@ -589,15 +559,10 @@ pub fn main_daemon() -> c_int {
             if !is_manual_mode {
                 apply_performance_profile_inner(&mut ctx);
             } else {
-                // Manual mode: per-app options (lite mode, DND on gaming,
-                // per-game refresh rate, preload) still apply - only the
-                // profile itself is not auto-applied, so the user's manually
-                // selected profile stays untouched.
+                // Apply per-app overrides and sidepanel in manual mode without altering the user's profile.
                 if !ctx.render.manual_sidepanel_shown {
                     apply_per_app_overrides(&mut ctx);
                     save_daemon_state(&ctx);
-                    // Show the sidepanel directly for the detected game: no
-                    // profile application, no profile notification.
                     show_sidepanel(ctx.game.active_app_name.as_deref().unwrap_or(gs.as_str()));
                     ctx.render.manual_sidepanel_shown = true;
                 }
@@ -605,14 +570,10 @@ pub fn main_daemon() -> c_int {
         } else if !is_manual_mode && ctx.is_initialize_complete && get_low_power_state(&ctx.current_system_cache) {
             apply_eco_profile(&mut ctx);
         } else if !is_manual_mode || !ctx.is_initialize_complete {
-            // Manual mode startup: complete initialization once so the
-            // "Initializing..." notification gets replaced, then never
-            // auto-execute a profile again while manual mode stays on.
+            // Run balanced profile once at manual-mode startup to clear the "Initializing..." notification.
             apply_balanced_profile(&mut ctx);
         } else if ctx.game.gamestart.is_none() {
-            // Manual mode idle: never auto-execute a profile. Only restore
-            // per-app overrides (refresh rate, DND, renderer) left behind by
-            // the game session so the user's manual state stays clean.
+            // In manual mode idle, only restore per-app overrides left by the last game session.
             restore_per_app_overrides(&mut ctx);
         }
     }
@@ -625,7 +586,7 @@ pub fn main_daemon() -> c_int {
 
 fn restart_target_app_inner(pkg: &str) {
     crate::util::restart_target_app(pkg);
-    // Note: util::restart_target_app already sleeps 700ms, no additional sleep needed
+    // util::restart_target_app already sleeps 700ms.
 }
 
 fn java_lock_watcher(lock_path: String, pipe_write: i32) {

@@ -35,10 +35,6 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-// ---------------------------------------------------------------------------
-// validateprop & migrate_props_to_json_once
-// ---------------------------------------------------------------------------
-
 const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
 
 const VALID_DARKNIUSX_PROPS: [&str; 48] = [
@@ -128,11 +124,8 @@ extern "C" fn collect_all_darkniusx_props_foreach_cb(pi: *const c_void, cookie: 
     }
 }
 
-/// Migrate all `persist.sys.darkniusx*` properties and legacy config files
-/// (`freqoffset`, `bypasschgconfig/*`) into `/data/adb/.config/DarkniusX/config.json`
-/// if `config.json` does not exist yet.
-/// Also moves runtime props (`state`, `service`, `litemode`) to `sys.darkniusx.*`
-/// and deletes every `persist.sys.darkniusx*` property via `resetprop -p --delete`.
+/// One-time migration of legacy `persist.sys.darkniusx*` props and config files into `config.json`.
+/// Moves runtime props to `sys.darkniusx.*` and deletes migrated `persist.*` entries via `resetprop`.
 pub fn migrate_props_to_json_once() {
     let config_exists = Path::new(CONFIG_PATH).exists();
 
@@ -147,7 +140,6 @@ pub fn migrate_props_to_json_once() {
         log_warn!("prop", "prop foreach failed during migration status={}", status);
     }
 
-    // Move runtime state/service/litemode from persist.sys.darkniusx* to sys.darkniusx.* if present
     for (name, val) in &collected {
         if val.is_empty() {
             continue;
@@ -226,7 +218,6 @@ pub fn migrate_props_to_json_once() {
         }
     }
 
-    // Delete all persist.sys.darkniusx* properties once config.json is in place
     let mut to_delete: Vec<String> = collected.into_iter().map(|(n, _)| n).collect();
     for &legacy in LEGACY_STALE_PROPS.iter() {
         if get(legacy).is_some() && !to_delete.iter().any(|n| n == legacy) {
@@ -248,9 +239,7 @@ pub fn migrate_props_to_json_once() {
     }
 }
 
-// Bionic's `__system_property_foreach` callback is
-// `(const prop_info*, void* cookie)`; the name/value pair must be read with
-// `__system_property_read_callback`.
+// Bionic's foreach callback only receives prop_info*; read name/value via __system_property_read_callback.
 extern "C" fn validateprop_read_cb(
     cookie: *mut c_void,
     name: *const c_char,
@@ -283,9 +272,6 @@ pub fn validateprop() {
     migrate_props_to_json_once();
 }
 
-// ---------------------------------------------------------------------------
-// verify_system_integrity
-// ---------------------------------------------------------------------------
 pub fn verify_system_integrity() {
     if !check_running_state() {
         eprintln!("\u{1b}[31mERROR:\u{1b}[0m Daemon is already running!");
@@ -320,9 +306,6 @@ fn is_file_empty(path: &str) -> i32 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// wait_for_java_companion
-// ---------------------------------------------------------------------------
 pub fn wait_for_java_companion(ctx: &mut DaemonContext) {
     log_info!("startup", "waiting for java companion");
     let mut java_check_retries = 0i32;
@@ -348,17 +331,11 @@ pub fn wait_for_java_companion(ctx: &mut DaemonContext) {
     log_info!("startup", "java companion detected");
 }
 
-// ---------------------------------------------------------------------------
-// init_daemon_context
-// ---------------------------------------------------------------------------
 pub fn init_daemon_context(ctx: &mut DaemonContext) {
     *ctx = DaemonContext::new();
     init_screenstate_fn();
 }
 
-// ---------------------------------------------------------------------------
-// load_initial_config_files
-// ---------------------------------------------------------------------------
 pub fn load_initial_config_files(ctx: &mut DaemonContext) {
     ctx.config = archconfig::load();
     crate::log::set_cached_debug_mode(ctx.config.debug_mode);
