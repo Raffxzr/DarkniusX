@@ -14,22 +14,8 @@
 
 //! Frametime stats from sysdaemon's `API/current_frametime`.
 //!
-//! Input contract (one line, rewritten ~once per second by sysdaemon):
-//!   `<epoch_ms> <gen> <source> <frames> <sum_us> <hist>`
-//! All numbers are CUMULATIVE since the source started. `gen` changes when
-//! the source restarts / counters reset. `hist` is sparse `"idx:count,..."`
-//! with 100 us buckets (`idx = interval_us / 100`); idx 5000 is the overflow
-//! bucket (>= 500 ms); `"-"` means the source has no frame times yet.
-//! `source` is `uprobe` | `sf` | `none` (none = no frametime data).
-//!
-//! archdaemon diffs consecutive snapshots of the same `gen` once per sample
-//! tick to get per-second `ft_avg` / `ft_max`, and merges the delta
-//! histograms into one bounded session histogram (5001 x u64) to compute
-//! `low1` / `low01` at stop.
-//!
-//! Format helpers (CSV cell rendering / parsing) live here so both
-//! sampler and writer share one definition; `Sample` itself stays in
-//! `super` to avoid import cycles.
+//! Line contract (cumulative per `gen`): `<epoch_ms> <gen> <source> <frames> <sum_us> <hist>`,
+//! where `source` is `uprobe|sf|none` and `hist` is `"-"` or sparse `idx:count` 100 us buckets (5000 = >= 500 ms).
 
 use super::Session;
 use std::collections::BTreeMap;
@@ -46,7 +32,6 @@ pub const FT_MISSING: i64 = -1;
 /// `ft_max` sentinel: the worst second hit the >= 500 ms overflow bucket.
 pub const FT_OVERFLOW: i64 = -2;
 
-/// One cumulative `current_frametime` snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrametimeSnapshot {
     pub epoch_ms: u64,
@@ -58,8 +43,7 @@ pub struct FrametimeSnapshot {
     pub hist: Vec<(u32, u64)>,
 }
 
-/// Delta for one tick: counts + sum accumulated since the previous
-/// snapshot of the same generation.
+/// Per-tick frametime delta between two snapshots of the same generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Delta {
     pub dt_frames: u64,
@@ -84,17 +68,14 @@ pub enum FtReason {
     Ok,
     /// File missing, empty, or unreadable.
     Missing,
-    /// Line present but does not match the contract.
     Unparsable,
     /// Source label is `none` (rate-only source).
     SourceNone,
-    /// Snapshot older than `STALE_MS`.
     Stale,
     /// First snapshot of the session: no baseline yet.
     NoBaseline,
     /// `gen` changed (source restart/switch/failure/gate reopen).
     GenChange,
-    /// Cumulative counter or histogram bucket moved backwards.
     CounterDecrease,
     /// Same snapshot as the previous tick: no new frames in this interval.
     ZeroFrames,
@@ -116,8 +97,7 @@ impl FtReason {
     }
 }
 
-/// One tick's frametime outcome, including enough context for the
-/// diagnostic log line (`t`, gen and snapshot age are added by the caller).
+/// Per-tick frametime result plus snapshot metadata for diagnostic logging.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FtUpdate {
     pub ft_avg_tenths: i64,
@@ -149,11 +129,8 @@ impl FtUpdate {
     }
 }
 
-/// Parse the single-line `current_frametime` payload.
-///
-/// Returns `None` on any unparsable content (caller writes `-1` and adds
-/// nothing to the session aggregate). `source == "none"` still parses;
-/// the caller treats it as invalid data and discards the row.
+/// Parse one `current_frametime` line; returns `None` on malformed input.
+/// `source == "none"` still parses as `Some` so the caller can classify it separately.
 pub fn parse_line(line: &str) -> Option<FrametimeSnapshot> {
     let mut it = line.split_whitespace();
     let epoch_ms: u64 = it.next()?.parse().ok()?;
@@ -180,8 +157,7 @@ pub fn parse_line(line: &str) -> Option<FrametimeSnapshot> {
             if kv.next().is_some() {
                 return None;
             }
-            // Clamp defensive: anything above the overflow bucket is
-            // overflow by definition.
+            // Clamp out-of-range indices into the overflow bucket.
             let idx = idx.min(OVERFLOW_IDX);
             out.push((idx, count));
         }
@@ -190,9 +166,7 @@ pub fn parse_line(line: &str) -> Option<FrametimeSnapshot> {
     Some(FrametimeSnapshot { epoch_ms, gen_id, source, frames, sum_us, hist })
 }
 
-/// True when the snapshot is too old to trust for this tick.
-/// Mirrors the `current_fps` rule: stale if `now - epoch_ms > 3000`
-/// (epoch 0 = never published).
+/// Stale when `epoch_ms == 0` (never published) or older than `STALE_MS`, matching `current_fps`.
 pub fn is_stale(epoch_ms: u64, now_ms: i64) -> bool {
     if epoch_ms == 0 {
         return true;
@@ -201,9 +175,7 @@ pub fn is_stale(epoch_ms: u64, now_ms: i64) -> bool {
     diff > STALE_MS as i128
 }
 
-/// Diff `cur` against `prev` (same gen only), preserving the reason on
-/// failure so the diagnostic log can distinguish a real reset from a
-/// repeated snapshot.
+/// Diff `cur` against `prev` within the same generation, returning the failure reason for logging.
 pub fn diff_reason(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Result<Delta, FtReason> {
     if prev.gen_id != cur.gen_id {
         return Err(FtReason::GenChange);
@@ -218,8 +190,7 @@ pub fn diff_reason(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Result<
     }
     let prev_map: BTreeMap<u32, u64> = prev.hist.iter().copied().collect();
     let cur_map: BTreeMap<u32, u64> = cur.hist.iter().copied().collect();
-    // Any bucket missing from `cur`, or smaller than in `prev`, means the
-    // counters went backwards despite an unchanged gen — rebase.
+    // Missing or smaller buckets mean counters reset without a gen bump; caller rebases.
     for (idx, p) in &prev_map {
         match cur_map.get(idx) {
             Some(c) if c >= p => {}
@@ -243,12 +214,7 @@ pub fn diff_reason(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Result<
     Ok(Delta { dt_frames, dt_sum_us, buckets })
 }
 
-/// Diff `cur` against `prev` (same gen only).
-///
-/// `None` means: different generation, a cumulative counter moved
-/// backwards, a histogram count decreased, or no new frames arrived —
-/// in every case the caller rebases (the current snapshot becomes the
-/// new baseline) and emits no delta for that tick.
+/// Diff `cur` against `prev`; `None` signals the caller to rebase without emitting a delta.
 pub fn diff(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Option<Delta> {
     diff_reason(prev, cur).ok()
 }
@@ -262,15 +228,13 @@ pub fn delta_ft_avg_tenths(d: &Delta) -> i64 {
     (avg_ms * 10.0).round() as i64
 }
 
-/// `ft_max` for a tick in tenths of a ms: the upper edge of the highest
-/// non-empty bucket, `FT_OVERFLOW` (-2) for the >= 500 ms bucket, or
-/// `FT_MISSING` when the delta is empty.
+/// Upper edge of the highest non-empty bucket in tenths of a ms,
+/// `FT_OVERFLOW` (-2) for >= 500 ms, or `FT_MISSING` if empty.
 pub fn delta_ft_max_tenths(d: &Delta) -> i64 {
     match d.max_idx() {
         None => FT_MISSING,
         Some(i) if i >= OVERFLOW_IDX => FT_OVERFLOW,
-        // Bucket i covers [i*100, (i+1)*100) us; the upper edge in
-        // tenths of a ms is exactly i + 1 (e.g. i=83 -> 8.4 ms).
+        // Bucket i covers [i*100, (i+1)*100) us, so its upper edge in tenths of a ms is i + 1.
         Some(i) => (i + 1) as i64,
     }
 }
@@ -285,14 +249,8 @@ pub fn bucket_midpoint_ms(idx: u32) -> f64 {
     }
 }
 
-/// Count jank frames in one delta histogram.
-///
-/// A frame is jank when its interval exceeds twice the refresh period
-/// (`2 * 1000 / refresh_hz` ms). Buckets are counted fully when their
-/// lower edge (`idx * 100` us) is at or above the threshold — a
-/// conservative rule that never counts a bucket that might contain a
-/// non-jank frame. Returns 0 when `refresh_hz` is unknown (caller
-/// tracks whether jank is known at all for the session).
+/// Count frames in buckets whose lower edge meets 2x the refresh period (conservative).
+/// Returns 0 when `refresh_hz <= 0`; the caller tracks whether jank is known.
 pub fn count_jank(buckets: &[(u32, u64)], refresh_hz: i64) -> u64 {
     if refresh_hz <= 0 {
         return 0;
@@ -310,19 +268,13 @@ pub fn count_jank(buckets: &[(u32, u64)], refresh_hz: i64) -> u64 {
 pub struct FrameSummary {
     pub low1: Option<f64>,
     pub low01: Option<f64>,
-    /// `None` when the session has no valid frametime data (or no
-    /// tick ever had a usable refresh rate to judge jank against).
+    /// `None` when no frametime data or usable refresh rate was observed.
     pub jank: Option<u64>,
     pub total_frames: u64,
 }
 
-/// fps of the worst `frac` of frames by count (low1: 0.01, low01: 0.001).
-///
-/// The worst `ceil(total * frac)` frames are averaged by their bucket
-/// midpoints; the cutoff bucket contributes only the frames still
-/// needed (partial-bucket rule), so the mean is exact for the
-/// histogram resolution. `None` when `total < min_frames` — never a
-/// fabricated value.
+/// Mean FPS of the worst `ceil(total * frac)` frames using bucket midpoints and partial cutoffs.
+/// Returns `None` when `total < min_frames`.
 pub fn low_fps(hist: &[u64], total: u64, frac: f64, min_frames: u64) -> Option<f64> {
     if total < min_frames {
         return None;
@@ -367,14 +319,8 @@ pub fn summarize(hist: &[u64], total: u64, jank: u64, has: bool, jank_known: boo
     }
 }
 
-/// Read `current_frametime` once and advance the session state.
-///
-/// Returns the CSV pair plus the exact reason: real values only for a
-/// valid same-gen delta, `-1`/`-1` for missing, stale, unparsable,
-/// `source == "none"`, no baseline, gen-reset, zero-frame, or
-/// backward-counter ticks — and nothing is added to the session
-/// aggregate in those cases (a rebase tick only moves the baseline).
-/// `refresh_hz` is this tick's display rate, used for jank.
+/// Read `current_frametime`, update session aggregates on a valid same-gen delta,
+/// or return `FT_MISSING` and rebase without modifying aggregates.
 pub fn update_session(sess: &mut Session, refresh_hz: i64, now_ms: i64) -> FtUpdate {
     let raw = match std::fs::read_to_string(super::CURRENT_FRAMETIME_PATH) {
         Ok(raw) => raw,
@@ -436,7 +382,6 @@ pub fn update_session(sess: &mut Session, refresh_hz: i64, now_ms: i64) -> FtUpd
     out
 }
 
-/// CSV cell for an `ft_avg` value in tenths of a ms.
 pub fn ft_avg_csv(tenths: i64) -> String {
     if tenths < 0 {
         "-1".to_string()
@@ -445,9 +390,7 @@ pub fn ft_avg_csv(tenths: i64) -> String {
     }
 }
 
-/// CSV cell for an `ft_max` value. The overflow bucket (>= 500 ms) is
-/// rendered as `>=500.0` so it stays distinguishable from a true
-/// 500.0 ms edge (bucket 4999).
+/// Renders `FT_OVERFLOW` as `>=500.0` to distinguish it from bucket 4999's `500.0` edge.
 pub fn ft_max_csv(tenths: i64) -> String {
     if tenths == FT_OVERFLOW {
         ">=500.0".to_string()
@@ -458,7 +401,6 @@ pub fn ft_max_csv(tenths: i64) -> String {
     }
 }
 
-/// JSON fragment for a `low1` / `low01` value (one decimal, or `null`).
 pub fn low_json(v: Option<f64>) -> String {
     match v {
         Some(x) => format!("{:.1}", x),
@@ -466,7 +408,6 @@ pub fn low_json(v: Option<f64>) -> String {
     }
 }
 
-/// JSON fragment for `jank` (integer count, or `null`).
 pub fn jank_json(v: Option<u64>) -> String {
     match v {
         Some(x) => x.to_string(),
@@ -474,9 +415,6 @@ pub fn jank_json(v: Option<u64>) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Unit tests (fixed inputs, no filesystem beyond the units under test).
-// ---------------------------------------------------------------------------
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,13 +484,10 @@ mod tests {
     #[test]
     fn diff_backward_counter_rebases() {
         let prev = snap(1, 1, "uprobe", 100, 1_700_000, vec![(166, 80), (167, 20)]);
-        // frame counter went backwards without a gen bump
         let cur = snap(2, 1, "uprobe", 50, 800_000, vec![(166, 50)]);
         assert!(diff(&prev, &cur).is_none());
-        // bucket count decreased
         let cur2 = snap(2, 1, "uprobe", 110, 1_900_000, vec![(166, 70), (167, 30)]);
         assert!(diff(&prev, &cur2).is_none());
-        // zero new frames -> no delta
         let same = snap(2, 1, "uprobe", 100, 1_700_000, vec![(166, 80), (167, 20)]);
         assert!(diff(&prev, &same).is_none());
     }
@@ -560,19 +495,15 @@ mod tests {
     #[test]
     fn diff_reason_names_each_rebase_cause() {
         let prev = snap(1, 7, "uprobe", 100, 1_700_000, vec![(166, 80), (167, 20)]);
-        // Same source, new gen -> gen change, not a counter problem.
         let gen_snap = snap(2, 8, "uprobe", 10, 167_000, vec![(166, 10)]);
         assert_eq!(diff_reason(&prev, &gen_snap), Err(FtReason::GenChange));
-        // Same gen, cumulative counter moved backwards.
         let back = snap(2, 7, "uprobe", 50, 800_000, vec![(166, 50)]);
         assert_eq!(diff_reason(&prev, &back), Err(FtReason::CounterDecrease));
-        // Same gen, identical snapshot (the ~95 s beat / catch-up case).
         let same = snap(2, 7, "uprobe", 100, 1_700_000, vec![(166, 80), (167, 20)]);
         assert_eq!(diff_reason(&prev, &same), Err(FtReason::ZeroFrames));
-        // Same gen, frames advanced but histogram did not -> no delta.
+        // Frames advanced without histogram entries still yield no delta.
         let no_hist = snap(2, 7, "uprobe", 110, 1_800_000, vec![(166, 80), (167, 20)]);
         assert_eq!(diff_reason(&prev, &no_hist), Err(FtReason::ZeroFrames));
-        // Real delta still succeeds.
         let ok = snap(2, 7, "uprobe", 160, 1_700_000 + 50 * 16_700 + 10 * 33_400,
             vec![(166, 130), (167, 20), (334, 10)]);
         let d = diff_reason(&prev, &ok).unwrap();
@@ -582,19 +513,16 @@ mod tests {
 
     #[test]
     fn stutter_spikes_max_and_low() {
-        // 990 frames at ~16.7 ms (idx 166), 10 frames at ~200 ms (idx 2000)
+        // 990 frames at ~16.7 ms (idx 166), 10 frames at ~200 ms (idx 2000).
         let h = hist_of(&[(166, 990), (2000, 10)]);
         let s = summarize(&h, 1000, 10, true, true);
-        // worst 1% = 10 frames, all at 200 ms midpoint (200.05 ms) -> ~5.0 fps
+        // Worst 1% = 10 frames at 200.05 ms midpoint -> ~5.0 fps.
         let low1 = s.low1.unwrap();
         assert!((low1 - 1000.0 / 200.05).abs() < 0.15, "low1 {}", low1);
         assert!(low1 < 6.0, "low1 must expose the stutter, got {}", low1);
-        // low01: total 1000 exactly meets the threshold
         assert!(s.low01.is_some());
-        // per-tick ft_max for a spike second reports the spike bucket edge
         let d = Delta { dt_frames: 10, dt_sum_us: 10 * 200_000, buckets: vec![(2000, 10)] };
-        assert_eq!(delta_ft_max_tenths(&d), 2001); // 200.1 ms
-        // overflow bucket renders separately
+        assert_eq!(delta_ft_max_tenths(&d), 2001);
         let ov = Delta { dt_frames: 1, dt_sum_us: 600_000, buckets: vec![(OVERFLOW_IDX, 1)] };
         assert_eq!(delta_ft_max_tenths(&ov), FT_OVERFLOW);
         assert_eq!(ft_max_csv(FT_OVERFLOW), ">=500.0");
@@ -604,12 +532,11 @@ mod tests {
     fn all_equal_intervals() {
         let h = hist_of(&[(166, 2000)]);
         let s = summarize(&h, 2000, 0, true, true);
-        // every frame 16.65 ms midpoint -> 60.06 fps for both lows
+        // Every frame has 16.65 ms midpoint -> ~60.06 fps for both lows.
         assert!((s.low1.unwrap() - 1000.0 / 16.65).abs() < 0.1);
         assert!((s.low01.unwrap() - 1000.0 / 16.65).abs() < 0.1);
-        assert_eq!(s.jank, Some(0)); // known refresh, nothing janked
-        // 16.7 ms is not jank at 120 Hz (threshold 16.67 ms) nor at 60 Hz
-        // (threshold 33.33 ms); 33.4 ms+ is jank at 60 Hz.
+        assert_eq!(s.jank, Some(0));
+        // 16.7 ms is below 2x period at both 120 Hz (16.67 ms) and 60 Hz (33.33 ms); 33.4 ms+ is jank.
         assert_eq!(count_jank(&[(166, 50)], 60), 0);
         assert_eq!(count_jank(&[(166, 50)], 120), 0);
         assert_eq!(count_jank(&[(334, 50)], 60), 50);
@@ -619,17 +546,14 @@ mod tests {
 
     #[test]
     fn too_short_session_nulls() {
-        // 99 frames -> neither low qualifies
         let h = hist_of(&[(166, 99)]);
         let s = summarize(&h, 99, 0, true, true);
         assert_eq!(s.low1, None);
         assert_eq!(s.low01, None);
-        // 150 frames -> low1 only
         let h2 = hist_of(&[(166, 150)]);
         let s2 = summarize(&h2, 150, 0, true, true);
         assert!(s2.low1.is_some());
         assert_eq!(s2.low01, None);
-        // no valid data at all -> everything null (incl. jank)
         let empty = vec![0u64; HIST_LEN];
         let s3 = summarize(&empty, 0, 0, false, false);
         assert_eq!(s3.low1, None);
@@ -641,18 +565,15 @@ mod tests {
 
     #[test]
     fn partial_bucket_cutoff() {
-        // 1000 frames: 20 at 50 ms (idx 500), 980 at 10 ms (idx 100).
-        // worst 1% = 10 frames, split across the 50 ms bucket only -> 20 fps.
+        // Worst 1% (10 frames) falls entirely within the 50 ms bucket -> ~20 fps.
         let h = hist_of(&[(100, 980), (500, 20)]);
         let low1 = low_fps(&h, 1000, 0.01, MIN_FRAMES_LOW1).unwrap();
         assert!((low1 - 1000.0 / 50.05).abs() < 0.1, "low1 {}", low1);
-        // Now: worst 1% straddles two buckets. 5 at 50 ms + 5 at 20 ms.
-        // mean = (5*50.05 + 5*20.05)/10 = 35.05 ms.
+        // Worst 1% straddles two buckets (5 at 50.05 ms + 5 at 20.05 ms -> 35.05 ms mean).
         let h2 = hist_of(&[(100, 990), (200, 5), (500, 5)]);
         let low1b = low_fps(&h2, 1000, 0.01, MIN_FRAMES_LOW1).unwrap();
         assert!((low1b - 1000.0 / 35.05).abs() < 0.2, "low1b {}", low1b);
-        // Tie across the cutoff bucket: worst 1% is 10 frames but only 6
-        // worst-bucket frames exist; the other 4 come from the next bucket.
+        // Partial take from the second bucket: 6 at 50.05 ms + 4 at 10.05 ms.
         let h3 = hist_of(&[(100, 994), (500, 6)]);
         let low1c = low_fps(&h3, 1000, 0.01, MIN_FRAMES_LOW1).unwrap();
         let expect = (6.0 * 50.05 + 4.0 * 10.05) / 10.0;
@@ -661,19 +582,16 @@ mod tests {
 
     #[test]
     fn gen_reset_mid_session_merges_only_valid_deltas() {
-        // Simulate two generations: deltas after a rebase merge correctly.
         let mut hist = vec![0u64; HIST_LEN];
         let mut total = 0u64;
-        // gen 1: baseline -> 100 frames at idx 166
         let p1 = snap(1, 1, "sf", 0, 0, vec![]);
         let c1 = snap(2, 1, "sf", 100, 1_670_000, vec![(166, 100)]);
         let d1 = diff(&p1, &c1).unwrap();
         for (i, c) in &d1.buckets { hist[*i as usize] += *c; }
         total += d1.hist_total();
-        // gen 2 rebase: first snapshot is a baseline, no delta
         let p2 = snap(3, 2, "sf", 500, 9_000_000, vec![(166, 500)]);
         let c2 = snap(4, 2, "sf", 560, 9_000_000 + 60 * 16_700, vec![(166, 560)]);
-        assert!(diff(&c1, &p2).is_none()); // gen differs
+        assert!(diff(&c1, &p2).is_none());
         let d2 = diff(&p2, &c2).unwrap();
         for (i, c) in &d2.buckets { hist[*i as usize] += *c; }
         total += d2.hist_total();
@@ -681,19 +599,16 @@ mod tests {
         assert_eq!(hist[166], 160);
         let s = summarize(&hist, total, 0, true, true);
         assert!(s.low1.is_some());
-        assert_eq!(s.low01, None); // 160 < 1000
+        assert_eq!(s.low01, None);
     }
 
     #[test]
     fn invalid_ticks_source_none_stale_unparsable() {
-        // source "none": parses but must be treated as invalid (-1, nothing merged).
         let n = parse_line("1700000010000 9 none 0 0 -").unwrap();
         assert_eq!(n.source, "none");
         assert!(n.source == "none" || is_stale(n.epoch_ms, 1_700_000_010_000));
-        // stale: epoch > 3s before now.
         let old = parse_line("1700000000000 9 uprobe 10 167000 166:10").unwrap();
         assert!(is_stale(old.epoch_ms, 1_700_000_010_000));
-        // unparsable / missing hist -> None (caller writes -1).
         assert!(parse_line("").is_none());
         assert!(parse_line("not a line").is_none());
         assert!(parse_line("1700000010000 9 uprobe 10").is_none());
