@@ -21,41 +21,34 @@ readonly MODDIR="${0%/*}"
 readonly BIN_MON="$MODDIR/system/bin/darkniusx-appmonitoring"
 readonly BIN_SVC="$MODDIR/system/bin/darkniusx-service"
 
-# Wait boot to complete
 until [ "$(getprop sys.boot_completed)" = "1" ]; do 
     sleep 1
 done
 
-# Reset anti bootloop
+# Reset the anti-bootloop counter checked by post-fs-data.sh.
 echo "BOOTCOUNT=0" > "$MODDIR/count.sh"
 
-# Clear Old Logs
 "$BIN_SVC" --clearlogs
 
-# Remove reboot flag
 if [ -f "$MODDIR/reboot" ]; then
     rm -f "$MODDIR/reboot"
 fi
 
-# Create Cleanup Files
 if [ ! -f /data/adb/service.d/.darkniusx_cleanup.sh ]; then
   mkdir -p /data/adb/service.d
   cat "$MODDIR/cleanup.sh" > /data/adb/service.d/.darkniusx_cleanup.sh
   chmod +x /data/adb/service.d/.darkniusx_cleanup.sh
 fi
 
-# Refresh DarkniusX daemon state
 STATE=$(getprop sys.darkniusx.state)
 { [ -z "$STATE" ] || { [ "$STATE" = "running" ] && [ -z "$(/system/bin/toybox pidof darkniusx-service)" ]; }; } && {
     setprop sys.darkniusx.state stopped
     setprop sys.darkniusx.service ""
 }
 
-# Expose public read access on CPU/GPU telemetry sysfs nodes and API mirror so the app reads via File IO without shell polling
+# Expose read access on CPU/GPU telemetry sysfs nodes and API mirror so the app avoids shell polling.
 "$BIN_SVC" --setup-access
 
-# Exec Binder Companion Daemon
 "$BIN_MON"
 
-# Run DarkniusX service
 sleep 1 && exec "$BIN_SVC" --run

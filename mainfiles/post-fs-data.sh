@@ -21,14 +21,12 @@ readonly MODDIR="${0%/*}"
 readonly MODULE_CONFIG="/data/adb/.config/DarkniusX"
 LOCK_FILE="/dev/.darkniusxSingleInstance"
 
-# Single Instance Lock
-# Ksu in Metamodule mode, post-fs-data runs twice
+# Prevent double execution; KernelSU in metamodule mode runs post-fs-data twice.
 if [ -f "$LOCK_FILE" ]; then
     exit 1
 fi
 touch "$LOCK_FILE"
 
-# Anti bootloop
 BOOTCOUNT=0
 # shellcheck source=count.sh
 [ -f "$MODDIR/count.sh" ] && . "$MODDIR/count.sh"
@@ -51,9 +49,7 @@ else
     
 fi
 
-# KSU Run Stop in Emulated Soft Reboot, but our daemon is running as detached process, making ksu failed to kill the daemon
-# So we have to kill it here...
-# Clear old process
+# Kill detached daemons left running across a KernelSU emulated soft reboot.
 for p in $(/system/bin/toybox pidof darkniusx-service); do
     kill -TERM "$p" 2>/dev/null
 done
@@ -64,7 +60,6 @@ for p in $(/system/bin/toybox pidof darkniusx-thermalcore); do
     kill -TERM "$p" 2>/dev/null
 done
 
-# Make sure we removed the old .lock file
 rm -f "$MODULE_CONFIG/java.lock"
 rm -f "$MODULE_CONFIG/API/.lock"
 

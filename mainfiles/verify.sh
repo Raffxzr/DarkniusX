@@ -26,7 +26,6 @@ abort_verify() {
 	abort "! Please re-download and try again."
 }
 
-# extract <zip> <file> <target dir>
 extract() {
 	zip=$1
 	file=$2

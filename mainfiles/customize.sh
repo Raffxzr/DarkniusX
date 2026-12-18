@@ -19,7 +19,6 @@
 # shellcheck disable=SC2034
 SKIPUNZIP=1
 
-# Paths
 MODULE_CONFIG="/data/adb/.config/DarkniusX"
 API_LEVEL=$(getprop ro.build.version.sdk)
 # shellcheck disable=SC2154
@@ -28,12 +27,10 @@ readonly TMP_DIR="/data/local/tmp"
 readonly TMP_APK="$TMP_DIR/DarkniusX_install.apk"
 readonly APP_PKG="zr.darkniusx"
 
-# Create File
 make_node() {
 	[ ! -f "$2" ] && echo "$1" >"$2"
 }
 
-# Prepare app files
 _prepare_apk() {
     if [ ! -f "$APK_COMP" ]; then
         echo "[!] APK not found at $APK_COMP" >&2
@@ -45,12 +42,10 @@ _prepare_apk() {
     return 0
 }
 
-# Cleanup temporary APK
 _cleanup_apk() {
     [ -f "$TMP_APK" ] && rm -f "$TMP_APK"
 }
 
-# Install APK
 install_manager() {
     local apk_path="$1"
     local app_name="$2"
@@ -165,26 +160,22 @@ installation_complete() {
   echo "- Don't forget to grant root access."
 }
 
-# Display banner
 echo ""
 echo "              DarkniusX              "
 echo ""
 echo "- Installing DarkniusX..."
 
-# Warn if upstream AZenith is installed and enabled to prevent dual-daemon conflicts
 if [ -d /data/adb/modules/AZenith ] && [ ! -f /data/adb/modules/AZenith/disable ]; then
   echo "! Warning: Active AZenith module detected at /data/adb/modules/AZenith."
   echo "! Disable or remove upstream AZenith to avoid dual performance daemons conflicting."
 fi
 
-# API Level Check (Require API 29+; API 29-30 deprecated)
 [ "$API_LEVEL" -lt 29 ] && abort_api
 if [ "$API_LEVEL" -lt 31 ]; then
   echo "! Warning: Android 10-11 (API $API_LEVEL) support is deprecated."
   echo "! Android 12+ (API 31+) is recommended for full features and future updates."
 fi
 
-# Extract Module Directories
 mkdir -p "$MODULE_CONFIG"
 mkdir -p "$MODULE_CONFIG/debug"
 mkdir -p "$MODULE_CONFIG/API"
@@ -197,7 +188,6 @@ mkdir -p "$MODPATH/system/bin"
 [ -f "$MODULE_CONFIG/debug/explicit_fps_mthd" ] || echo use_default > "$MODULE_CONFIG/debug/explicit_fps_mthd"
 echo "- Create module config"
 
-# Flashable integrity checkup
 echo "- Extracting verify.sh"
 # shellcheck disable=SC2154
 unzip -o "$ZIPFILE" 'verify.sh' -d "$TMPDIR" >&2
@@ -205,7 +195,6 @@ unzip -o "$ZIPFILE" 'verify.sh' -d "$TMPDIR" >&2
 # shellcheck source=verify.sh
 . "$TMPDIR/verify.sh"
 
-# Target architecture detection
 # shellcheck disable=SC2154
 case $ARCH in
 "arm64") ARCH_TMP="arm64-v8a" ;;
@@ -222,7 +211,6 @@ cp "$TMPDIR/libs/$ARCH_TMP/"* "$MODPATH/system/bin/"
 rm -rf "$TMPDIR/libs"
 echo "- All binaries installed successfully"
 
-# Extract Module standard files
 echo "- Extracting service.sh..."
 extract "$ZIPFILE" service.sh "$MODPATH"
 echo "- Extracting post-fs-data.sh..."
@@ -243,13 +231,11 @@ fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
 
-# Use Symlink for APatch / KernelSU
+# On KSU/APatch, skip system mount and expose binaries on PATH via manager bin dirs.
 # shellcheck disable=SC2154
 if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
-	# skip mount on APatch / KernelSU
 	touch "$MODPATH/skip_mount"
 	echo "- KSU/AP Detected, skipping module mount (skip_mount)"
-	# symlink ourselves on $PATH
 	manager_paths="/data/adb/ap/bin /data/adb/ksu/bin"
 	BIN_PATH="/data/adb/modules/DarkniusX/system/bin"
 	for dir in $manager_paths; do
@@ -264,7 +250,6 @@ if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 	done
 fi
 
-# Apply Tweaks Based on Chipset
 echo "- Checking device soc"
 chipset=$(grep -i 'hardware' /proc/cpuinfo | uniq | cut -d ':' -f2 | sed 's/^[ \t]*//')
 [ -z "$chipset" ] && chipset="$(getprop ro.board.platform) $(getprop ro.hardware)"
@@ -301,14 +286,6 @@ case "$(echo "$chipset" | tr '[:upper:]' '[:lower:]')" in
 	;;
 esac
 
-# Soc Type
-# 1) MediaTek
-# 2) Snapdragon
-# 3) Exynos
-# 4) Unisoc
-# 5) Tensor
-# 0) Unknown
-
 if [ ! -f "$MODULE_CONFIG/API/current_modes" ]; then
     echo "- Enabling Auto Mode"
     echo 1 > "$MODULE_CONFIG/API/current_modes"
@@ -327,7 +304,6 @@ fi
 
 extract "$ZIPFILE" DarkniusX.apk "$MODPATH"
 
-# Install Apps
 APP_INSTALLED=false
 
 if ! _prepare_apk; then
@@ -339,15 +315,12 @@ else
     _cleanup_apk
 fi
 
-# Enable Launcher and grant permissions ONLY if app installed successfully
 if [ "$APP_INSTALLED" = "true" ]; then
     echo "- Enabling Launcher..."
     pm enable --user 0 zr.darkniusx/.Launcher > /dev/null 2>&1
 
-    # The module is not mounted yet, so the binary is staged to /data/local/tmp instead of
-    # being run from $MODPATH; it is removed again as soon as the grants are done.
-    # Without SYSTEM_ALERT_WINDOW Game Space cannot draw its overlay, and a fresh install
-    # would show none until the device is rebooted.
+    # Stage to /data/local/tmp because the module is not mounted yet during install.
+    # Grant SYSTEM_ALERT_WINDOW now so the Game Space overlay works before the first reboot.
     echo "- Setting Permissions..."
     BIN_STAGE="$TMP_DIR/darkniusx-service"
     if [ -f "$MODPATH/system/bin/darkniusx-service" ]; then
@@ -362,7 +335,6 @@ if [ "$APP_INSTALLED" = "true" ]; then
 
 fi
 
-# Remove temporary files
 echo "- Cleaning temporary files..."
 [ -f "/data/local/tmp/module.avatar.webp" ] && rm -f "/data/local/tmp/module.avatar.webp"
 

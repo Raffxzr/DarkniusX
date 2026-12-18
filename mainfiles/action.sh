@@ -23,17 +23,14 @@ readonly APK_COMP="$MODDIR/DarkniusX.apk"
 readonly TMP_DIR="/data/local/tmp"
 readonly TMP_APK="$TMP_DIR/DarkniusX_install.apk"
 
-# Check if app is installed
 _app_installed() {
 	pm path zr.darkniusx >/dev/null 2>&1
 }
 
-# Check if service binary exists
 _service_exists() {
 	[ -f "$BIN_SVC" ]
 }
 
-# Prepare app files safely
 _prepare_apk() {
 	if [ ! -f "$APK_COMP" ]; then
 		echo "[!] APK not found at $APK_COMP" >&2
@@ -44,12 +41,10 @@ _prepare_apk() {
 	return 0
 }
 
-# Cleanup temporary APK
 _cleanup_apk() {
 	[ -f "$TMP_APK" ] && rm -f "$TMP_APK"
 }
 
-# Install APK with timeout protection
 install_manager() {
 	local tmp_log="$TMP_DIR/action_install_log.txt"
 	local MAX_TIMEOUT=100
@@ -77,7 +72,6 @@ install_manager() {
 		sleep 0.1
 		i=$((i + 1))
 		
-		# Pengecekan batas waktu
 		if [ "$i" -ge "$MAX_TIMEOUT" ]; then
 			echo "[!] Installation took too long. Stopping..."
 			kill -9 "$pid" 2>/dev/null
@@ -125,8 +119,7 @@ if ! _app_installed; then
 		if install_manager; then
 			_cleanup_apk
 			if _service_exists; then
-				# The manager was just installed, so it has no permissions yet; without
-				# SYSTEM_ALERT_WINDOW the Game Space overlay cannot attach until reboot.
+				# Grant permissions now; without SYSTEM_ALERT_WINDOW the Game Space overlay cannot attach until reboot.
 				"$BIN_SVC" --setup-access >/dev/null 2>&1
 				exec "$BIN_SVC" --appactivity >/dev/null 2>&1
 			else
