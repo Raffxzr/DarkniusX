@@ -9,10 +9,6 @@ use super::constants::{
 };
 use super::utils::{ get_int_property, get_monotonic_time };
 
-// ============================================================================
-// THERMAL ZONE FUSION
-// ============================================================================
-
 pub struct ThermalZone {
     pub path: PathBuf,
     pub zone_type: String,
@@ -43,9 +39,7 @@ impl ThermalZone {
     pub fn read_temp(&mut self) -> Option<i32> {
         if let Ok(temp_str) = fs::read_to_string(self.path.join("temp")) {
             if let Ok(temp) = temp_str.trim().parse::<i32>() {
-                // MTK returns 0xFFFF... (~-127000) as a "sensor absent/invalid"
-                // sentinel. Reject anything non-physical so zombie zones never
-                // drag down the fused max or poison the predictor's gradient.
+                // Reject non-physical readings; absent MTK sensors report sentinel values around -127000.
                 if temp > 200000 || temp <= 0 {
                     return None;
                 }
@@ -73,8 +67,7 @@ impl ThermalFusion {
             .enumerate()
             .filter_map(|(i, z)| {
                 let lower = z.zone_type.to_lowercase();
-                // MTK: "mtktscpu"/"soc"/"gpu". Generic: "tsens","coretemp",
-                // "x86_pkg_temp","cpu-thermal","package-thermal".
+                // Match MTK, Qualcomm (tsens), and generic/x86 silicon zone names.
                 if lower.contains("cpu")
                     || lower.contains("soc")
                     || lower.contains("gpu")
@@ -123,9 +116,7 @@ impl ThermalFusion {
 
     pub fn correlate_with_battery(&mut self, battery_temp: i32, logger: &Logger) -> (bool, f32) {
         if let Some(cpu_max) = self.get_max_cpu_temp() {
-            // zone temps are millidegrees; battery_temp passed in is
-            // deci-degrees (battery/temp). Express both in deci-degrees so the
-            // gradient matches the threshold/log units used below.
+            // Convert millidegree zone temp to deci-degrees to match battery_temp and threshold units.
             let internal_temp = cpu_max / 100;
             let batt_temp = battery_temp;
             let gradient = (internal_temp - batt_temp) as f32;

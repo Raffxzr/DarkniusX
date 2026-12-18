@@ -5,18 +5,13 @@ use std::time::Duration;
 use super::android_ffi::Logger;
 use super::constants::{ SMOOTHING_ALPHA, COOLING_FLOOR };
 
-// ============================================================================
-// COOLING DEVICES
-// ============================================================================
-
 #[derive(Debug, Clone)]
 pub struct CoolingDevice {
     pub path: PathBuf,
     pub device_type: String,
     pub max_state: i32,
     pub current_blended_intensity: f32,
-    /// Soft-safe actuators (thermal-devfreq / cpu_adaptive / gpu / vcore).
-    /// These cooperate with the MTK HAL rather than racing per-core actors.
+    /// True for coordinated actuators that cooperate with the MTK HAL instead of racing per-core switches.
     pub is_soft: bool,
 }
 
@@ -50,8 +45,7 @@ impl CoolingDevice {
             "devfreq",
             "vcore",
             "thermal-cpufreq",
-            // Generic / non-MTK fallbacks (mainline cpufreq cooling, Qualcomm
-            // BCL). "cpufreq"/"Processor" is the standard Linux CPU throttle.
+            // Non-MTK fallbacks: mainline Linux cpufreq/processor cooling and Qualcomm BCL.
             "processor",
             "cpufreq",
             "bcl_perf",
@@ -75,10 +69,7 @@ impl CoolingDevice {
             return None;
         }
 
-        // Soft-safe: a device that gently limits frequency/voltage without
-        // hotplugging individual cores or racing the vendor HAL. Bare "cpuNN"
-        // actors on MTK are per-core hotplug/freq switches controlled by the
-        // stock stack, so we treat ONLY the coordinated knobs as soft.
+        // Exclude bare MTK "cpuNN" per-core hotplug/freq actors controlled by the stock HAL.
         let soft_markers = [
             "cpu_adaptive",
             "thermal-devfreq",
@@ -86,8 +77,7 @@ impl CoolingDevice {
             "vcore",
             "thermal-cpufreq",
             "devfreq",
-            // Generic soft-safe knobs: standard kernel CPU freq limiter and
-            // Qualcomm BCL are sanctioned throttle points, not hotplug races.
+            // Mainline cpufreq/processor and Qualcomm BCL are coordinated throttle points, not hotplug races.
             "cpufreq",
             "processor",
             "bcl_perf",
@@ -120,9 +110,7 @@ impl CoolingDevice {
     }
 
     pub fn apply_intensity(&mut self, target_intensity: f32, logger: &Logger) -> io::Result<()> {
-        // Hard floor: negligible requests always map to full release. This
-        // guarantees the device returns to cur_state=0 at idle even if the
-        // controller output is slightly non-zero.
+        // Snap negligible requests to 0 so devices reliably return to cur_state=0 at idle.
         let target_intensity = if target_intensity < COOLING_FLOOR {
             0.0
         } else {

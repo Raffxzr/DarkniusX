@@ -5,10 +5,6 @@ use super::utils::get_monotonic_time;
 use super::android_ffi::Logger;
 use super::constants::CPU_LOAD_WINDOW;
 
-// ============================================================================
-// CPU STATISTICS STRUCTS
-// ============================================================================
-
 #[derive(Debug, Default, Clone, Copy)]
 struct ProcStatValues {
     user: u64,
@@ -104,22 +100,15 @@ pub struct CpuFeatures {
     pub load_variance: f32,
 }
 
-/// Aggregate + per-core snapshot from a single `/proc/stat` sample.
-/// Unlike [`CpuFeatures`], this carries the per-core busy fractions so a
-/// 1 Hz dataset collector can log every core without re-reading procfs.
+/// Aggregate and per-core `/proc/stat` snapshot so collectors can log all cores in one read.
 #[derive(Debug, Clone, Default)]
 pub struct CpuSnapshot {
     pub cpu_load: f32,
     pub core_load_max: f32,
     pub load_variance: f32,
-    /// `(core id, busy fraction 0.0..1.0)`, e.g. `("cpu0", 0.42)`,
-    /// sorted by core index. Empty until the first successful sample.
+    /// Sorted `(core_id, busy_fraction 0.0..1.0)` pairs; empty until the first successful sample.
     pub per_core: Vec<(String, f32)>,
 }
-
-// ============================================================================
-// CPU MONITOR
-// ============================================================================
 
 pub struct CpuMonitor {
     last_sample_time: u64,
@@ -148,9 +137,7 @@ impl CpuMonitor {
         }
     }
 
-    /// Full per-core snapshot for 1 Hz dataset logging. Reuses the same
-    /// `/proc/stat` read and delta math as [`Self::get_features`], but also
-    /// returns every accepted per-core busy fraction for raw storage.
+    /// Shares `/proc/stat` delta state and 1 s throttle with [`Self::get_features`], returning per-core loads too.
     pub fn get_snapshot(&mut self, logger: &Logger) -> CpuSnapshot {
         let content = match self.refresh_snapshot(logger) {
             Some(c) => c,
@@ -277,8 +264,7 @@ impl CpuMonitor {
         }
     }
 
-    /// Same 1 s throttle as [`Self::get_features`]; returns the raw
-    /// `/proc/stat` bytes on success without touching derived features.
+    /// Shares the 1 s sample throttle and returns raw `/proc/stat` content without updating derived features.
     fn refresh_snapshot(&mut self, logger: &Logger) -> Option<String> {
         let now = get_monotonic_time();
         if now.saturating_sub(self.last_sample_time) < 1 {
@@ -296,9 +282,7 @@ impl CpuMonitor {
         }
     }
 
-    /// Aggregate `cpu ` line + variance history, without the per-core walk.
-    /// Used by [`Self::get_snapshot`] so the collector can keep the existing
-    /// delta math while storing every per-core fraction itself.
+    /// Parses only the aggregate `cpu ` line and updates variance history; per-core parsing is left to [`Self::get_snapshot`].
     fn aggregate_from(&mut self, content: &str) -> Result<CpuFeatures, &'static str> {
         let mut agg_load = 0.0;
         let mut found_agg = false;
@@ -315,9 +299,7 @@ impl CpuMonitor {
                     found_agg = true;
                 }
                 break;
-            // "/proc/stat" header lines before the aggregate ("btime", …)
-            // carry no counters; lines after its first line start are the
-            // per-core rows, handled by get_snapshot's own walk.
+            // Skip non-CPU header lines; per-core rows are parsed separately in get_snapshot.
             } else if !line.is_empty() && !line.starts_with("cpu") {
                 continue;
             }
@@ -339,9 +321,7 @@ impl CpuMonitor {
         })
     }
 
-    /// Full `/proc/stat` parse (aggregate + per-core) for the daemon's
-    /// control tick. [`Self::get_snapshot`] instead uses [`Self::aggregate_from`]
-    /// plus its own per-core walk so the collector can keep the raw fractions.
+    /// Parses aggregate and per-core `/proc/stat` counters for the control tick, retaining only max core load.
     fn read_and_parse_stats(&mut self, _logger: &Logger) -> Result<CpuFeatures, &'static str> {
         let content = self.read_proc_stat_file(_logger)?;
 
