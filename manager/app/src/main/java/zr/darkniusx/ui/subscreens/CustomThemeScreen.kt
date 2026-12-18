@@ -147,11 +147,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 
-/**
- * Cache key for the wallpaper-derived swatch, which has no seed colour of its
- * own. Real seeds are ARGB ints, so this cannot collide with one.
- */
-
 private val keyColorOptions = listOf(
     Color(0xFFF44336).toArgb(),
     Color(0xFFE91E63).toArgb(),
@@ -207,8 +202,7 @@ fun ColorPaletteScreen(navController: NavController) {
     }
 
     var personalization by remember { mutableStateOf(Personalization.read(context)) }
-    // Shape/text/motion changes are felt instantly across the whole app, so they are
-    // written on every drag frame rather than on release: the slider is the preview.
+    // Persist immediately on change so sliders act as a live preview across the app.
     val persistPersonalization: (Personalization) -> Unit = { next ->
         personalization = next
         prefs.edit()
@@ -265,8 +259,6 @@ fun ColorPaletteScreen(navController: NavController) {
         }
     }
 
-    // Search results land here. Both LazyColumns render the same settingsItems,
-    // so an item index inside it is the item index in either list.
     val jumpPulse = lazyListState.searchJumpTarget(
         owns = { it.startsWith("pers.") },
         indexOf = { id -> PERS_ROW_ITEMS[id] }
@@ -313,35 +305,17 @@ fun ColorPaletteScreen(navController: NavController) {
     }
     
     
-    // Theme edits are staged here and only written to SharedPreferences when
-    // the user saves, so a choice can be previewed and then backed out of.
     val savedSettings = remember { ThemeController.getAppSettings(context) }
     var currentColorMode by remember { mutableStateOf(savedSettings.colorMode) }
     var currentKeyColor by remember { mutableIntStateOf(savedSettings.keyColor) }
     var currentColorSpec by remember { mutableStateOf(savedSettings.colorSpec) }
 
-    // One scheme cache for every swatch on the screen, so the accent row derives
-    // each scheme once for the whole screen rather than once per swatch. It is
-    // keyed on the spec, so changing the spec drops every entry.
-    //
-    // Deliberately a plain map, not a SnapshotStateMap. Every swatch reads this
-    // on each composition, so a snapshot map both records a read per lookup and
-    // publishes a write per miss; 16 swatches filling it on a theme flip meant
-    // 16 invalidations of every reader, and each swatch recomposed again for
-    // every other swatch's insert.
-    //
-    // Entries are keyed on the mode as well as the seed, so a dark scheme is
-    // never handed back for a light seed. That is the bug this exists to hold:
-    // the seed alone does not distinguish the two, so without the mode bit the
-    // swatches already on screen kept the old mode's colours until something
-    // else invalidated them. Keying per mode rather than clearing on mode
-    // change means only the first flip in each direction pays the derivation.
+    // Plain HashMap (not SnapshotStateMap) so cache misses do not invalidate and recompose all swatches.
+    // Keyed by SwatchKey(seed, isDark) so mode flips never return stale schemes or re-derive on toggle back.
     val swatchSchemeCache = remember(currentColorSpec) {
         HashMap<SwatchKey, ColorScheme>()
     }
 
-    // The save bar is gone, so the theme writes itself as each choice is made, the same
-    // way the banner/blur/scroll toggles below already do.
     fun persistTheme(mode: ColorMode, key: Int, spec: ColorEngine) {
         coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             prefs.edit()
@@ -449,8 +423,7 @@ fun ColorPaletteScreen(navController: NavController) {
                         onBannerUpdated = { customBannerUri = it },
                         onBlurEnabledChange = {
                             isBlurEnabled = it
-                            // Enabling the blur clears the navbar tint, so the stored value
-                            // cannot outlive the state that invalidated it.
+                            // Blur overrides navbar tint, so clear the persisted vibrantNav flag when enabling it.
                             if (it) {
                                 personalization = personalization.copy(vibrantNav = false)
                                 persistPersonalization(personalization)
@@ -475,8 +448,7 @@ fun ColorPaletteScreen(navController: NavController) {
                 }
             }
         } else {
-            // The preview lives outside the list, so it stays put while the settings scroll
-            // underneath it; the list's own offset is what collapses it.
+            // Keep preview outside LazyColumn so it stays pinned while nestedScroll collapses it.
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -552,8 +524,7 @@ fun ColorPaletteScreen(navController: NavController) {
                             },
                             onBlurEnabledChange = {
                                 isBlurEnabled = it
-                                // Enabling the blur clears the navbar tint, so the stored value
-                                // cannot outlive the state that invalidated it.
+                                // Blur overrides navbar tint, so clear the persisted vibrantNav flag when enabling it.
                                 if (it) {
                                     personalization = personalization.copy(vibrantNav = false)
                                     persistPersonalization(personalization)
@@ -591,12 +562,7 @@ private fun specLabelRes(spec: ColorEngine): Int = when (spec) {
 
 }
 
-/**
- * Which LazyColumn item holds each searchable Personalization row. Positional:
- * settingsItems builds the list inline and the rows carry no keys. Both
- * LazyColumns render settingsItems as their whole content, so the index inside
- * it is the index in either list.
- */
+// Positional LazyColumn indices for search jumps; both portrait and landscape share settingsItems.
 private val PERS_ROW_ITEMS: Map<String, Int> = mapOf(
     "pers.section_colors" to 0,
     "pers.accent_intensity" to 0,
@@ -643,9 +609,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     snackbarHostState: SnackbarHostState,
     coroutineScope: kotlinx.coroutines.CoroutineScope
 ) {
-    // Everything that decides *which colours* exist sits together: the spec the
-    // palette is generated from, and the accent picked out of it. Intensity and
-    // contrast live further down, in the Colour group inside LookAndFeelSection.
     item {
         Column {
             LookAndFeelSection(
@@ -653,17 +616,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                 onPersonalizationChange = onPersonalizationChange,
                 activeId = jumpPulse,
                 entryId = "pers.section_colors",
-                // Colour controls live in the section's Colour group so the spec
-                // picker, the accent swatches, accent intensity and contrast read as
-                // one cluster instead of being split by the section boundary.
                 colorSpecContent = {
                     ConnectedToggleRow(
                         options = ColorEngine.entries,
                         selected = currentColorSpec,
                         label = { stringResource(specLabelRes(it)) },
                         onSelect = onColorSpecChange,
-                        // Kept on the older elevation-derived surface rather than the
-                        // shared default: this row sits in its own group.
+                        // Uses surfaceContainerLow instead of the shared default to match its standalone group.
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         focusKeyPrefix = "pers.color_spec"
                     )
@@ -814,8 +773,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     add {
                         CardItem {
                             JumpRow(activeId = jumpPulse, entryId = "pers.roundness") {
-                                // One child, stacked: JumpRow's content is a Box, so a second
-                                // child would sit on top of the first instead of under it.
+                                // JumpRow's content is a Box, so wrap children in a Column to stack vertically.
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     LabeledControl(
                                         icon = Icons.Filled.BorderAll,
@@ -871,8 +829,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
         ) {
             ExpressiveColumn(
                 content = buildList {
-                    // The bar style is no longer user-selectable: the floating pill is
-                    // the only style, so there is no toggle here.
                     add {
                         CardItem {
                             JumpRow(activeId = jumpPulse, entryId = "pers.nav_shape") {
@@ -928,9 +884,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                                                 steps = 0,
                                                                 snapTo = NAV_SCALE_DEFAULT,
                                                                 resetDefault = NAV_SCALE_DEFAULT,
-                                                                // Resizing the bar on every drag frame re-lays out four
-                                                                // icons plus the row, which stutters; the release
-                                                                // applies it once.
+                                                                // Apply on release to avoid relayout stutter across the nav bar icons during drag.
                                                                 commitOnRelease = true,
                                                                 valueTextOf = { "${navScalePercent(it)}%" }
                                                             )
@@ -939,9 +893,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     }
 
                     add {
-                        // The blur already owns the bar's colour, so a tinted bar
-                        // under it is invisible at best. Blur wins and the switch
-                        // turns itself off rather than refusing the change.
+                        // Blur overrides navbar tint, so disable the vibrant toggle while blur is on.
                         val vibrantBlocked = isBlurEnabled
                         JumpRow(activeId = jumpPulse, entryId = "pers.nav_vibrant") {
                             ExpressiveSwitchItem(
@@ -970,8 +922,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     add {
                         CardItem {
                             JumpRow(activeId = jumpPulse, entryId = "pers.nav_labels") {
-                                // One child, stacked: JumpRow's content is a Box, so a second
-                                // child would sit on top of the first instead of under it.
+                                // JumpRow's content is a Box, so wrap children in a Column to stack vertically.
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     LabeledControl(Icons.AutoMirrored.Filled.Label, stringResource(R.string.pers_nav_labels))
                                     ConnectedToggleRow(
@@ -1182,24 +1133,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
 private val MOCK_W = 190.dp
 private val MOCK_H = 396.dp
 
-/**
- * Identity of one cached swatch scheme. The seed alone is not enough: the same
- * seed produces a different scheme in dark and light, so the mode has to be part
- * of the key or a dark entry gets served for a light swatch.
- *
- * [DYNAMIC_SEED] is not a real ARGB value -- swatch seeds are opaque
- * `0xFF......` colours -- so the dynamic swatch can never collide with one.
- */
+// Non-ARGB sentinel (real seeds are opaque 0xFF......) so the wallpaper swatch cannot collide.
 private const val DYNAMIC_SEED = 0
 
 private data class SwatchKey(val seed: Int, val isDark: Boolean)
 
-// Radius the mock dialog's scrim applies to the content behind it. Big enough to
-// visibly smear the banner text, small enough that the mock stays readable.
 private val MOCK_DIALOG_BLUR = 8.dp
-
-// How far the mock scales up when the card is tapped to frame the banner. 2.2x fills the
-// card width from the mock's top edge, which puts the banner dead centre in the frame.
 
 @Composable
 private fun SheetHandle(
@@ -1217,8 +1156,7 @@ private fun SheetHandle(
                     else if (delta > 4f) onExpand()
                 }
             )
-            // A drag handle is a touch affordance; the mock card below is the d-pad stop that
-            // expands the preview.
+            // Touch-only drag handle; gamepad focus lands on the preview card instead.
             .focusProperties { canFocus = false }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1276,14 +1214,7 @@ fun PaletteTopAppBar(
     }
 }
 
-/**
- * The mock preview.
- *
- * Expanded, the frame is a tall portrait phone showing the whole mock screen.
- * Collapsed, the same frame shrinks to a small card: the mock keeps its full
- * 190x396dp layout (see [MockScreen]) and is only scaled down, so nothing in it
- * is squeezed or re-laid out when the preview collapses.
- */
+// Shrinks the preview card by scaling MockScreen's fixed layout rather than re-laying it out.
 @Composable
 private fun PinnedPreviewHeader(
     expanded: Boolean,
@@ -1313,10 +1244,7 @@ private fun PinnedPreviewHeader(
         val mockAspect = MOCK_H / MOCK_W
         val expandedH = minOf(maxWidth * 1.12f, 430.dp).coerceAtLeast(320.dp)
         val collapsedH = minOf(maxWidth * 0.42f, 165.dp).coerceAtLeast(140.dp)
-        // One progress value drives both axes, so the frame keeps the mock's
-        // aspect ratio for the whole transition, including the spring
-        // overshoot. Animating height and width with separate springs changed
-        // the ratio mid-flight and made the fit scale in MockScreen wobble.
+        // Drive both axes from one spring so aspect ratio stays fixed through overshoot.
         val progress by animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
             animationSpec = spring(
@@ -1352,18 +1280,13 @@ private fun PinnedPreviewHeader(
                 modifier = Modifier
                     .width(frameWidth)
                     .fillMaxHeight()
-                    // The preview card has a click but no activation callback, so
-                    // Cross published a null callback and did nothing. Wire the
-                    // same toggle the tap runs.
+                    // Wire onActivate explicitly so gamepad Cross toggles the preview like a tap.
                     .gamepadFocusOutline(
                         shape = scaledShape,
                         register = true,
                         focusKey = "pers.preview.toggle",
                         onActivate = onToggle
                     ),
-                // Passed to the Surface itself rather than chained as .clickable() on the
-                // modifier: Surface(onClick) applies its click handling after its shape
-                // clip, so the ripple follows the rounded corners.
                 onClick = onToggle
             ) {
                 MockScreen(
@@ -1379,11 +1302,7 @@ private fun PinnedPreviewHeader(
     }
 }
 
-/**
- * Landscape preview: the same mock as portrait, but only the top half of the
- * phone. The mock is laid out at its full portrait size and the frame cuts it,
- * so nothing is re-laid out or squeezed.
- */
+// Landscape top-half crop of the full-size portrait mock without re-laying it out.
 @Composable
 private fun HalfMockPreview(
     keyColor: Int,
@@ -1409,16 +1328,14 @@ private fun HalfMockPreview(
         val mockAspect = MOCK_H / MOCK_W
         val frameWidth = minOf(maxWidth * 0.85f, maxHeight * 2f / mockAspect)
         val fullHeight = frameWidth * mockAspect
-        // Frame sengaja lebih tinggi dari pane: border, sudut, dan shadow
-        // bawahnya jatuh di luar clip, jadi mock tembus sampai tepi layar.
+        // Extend past the pane so the bottom border, corners, and shadow clip off-screen.
         val frameHeight = maxOf(fullHeight, maxHeight + 8.dp)
 
         val cornerScale = frameWidth / (420.dp / mockAspect)
         val base = (20.dp * cornerScale).coerceAtLeast(10.dp)
         val shape = azShapeCorners(topStart = base, topEnd = base, bottomStart = 0.dp, bottomEnd = 0.dp)
 
-        // unbounded: biar frame yang lebih tinggi dari pane tetap top-anchored,
-        // tidak di-center atau di-coerce ke tinggi pane.
+        // Unbounded keeps the taller frame top-anchored instead of centered or clamped to the pane.
         Box(
             Modifier
                 .fillMaxSize()
@@ -1447,14 +1364,7 @@ private fun HalfMockPreview(
     }
 }
 
-/**
- * The mock's own device frame: surface, shape ramp and hairline border.
- *
- * With [onClick] set the frame is a clickable Surface. That has to go through
- * Surface's own onClick overload and not Modifier.clickable on [modifier]: a
- * modifier chained from outside runs before the Surface's shape clip, so the
- * ripple is drawn in the unclipped rectangular bounds.
- */
+// Use Surface's onClick overload (not Modifier.clickable) so ripples clip to the rounded shape.
 @Composable
 private fun MockCardFrame(
     scheme: ColorScheme,
@@ -1463,8 +1373,6 @@ private fun MockCardFrame(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    // The frame follows the shape ramp, otherwise the corner controls change
-    // nothing the user can see.
     val border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f))
     if (onClick != null) {
         Surface(
@@ -1487,11 +1395,7 @@ private fun MockCardFrame(
 }
 
 
-/**
- * The mock's screen contents, drawn at a fixed [MOCK_W] x [MOCK_H] and scaled by
- * the caller. Everything here comes from the same [Personalization] state as the
- * real UI, so the preview never lies about what a setting does.
- */
+// Fixed MOCK_W x MOCK_H preview layout driven by real Personalization state and scaled to fit.
 @Composable
 private fun MockScreen(
     scheme: ColorScheme,
@@ -1502,32 +1406,14 @@ private fun MockScreen(
     customBannerUri: String?,
     modifier: Modifier = Modifier
 ) {
-    // One haze state for the mock's content and the nav bar that blurs it, so
-    // the bar samples this column rather than the empty space behind the card.
+    // Dedicated HazeState so NavBarMock blurs the mock content instead of the page behind it.
     val mockHaze = rememberHazeState()
     BoxWithConstraints(modifier = modifier) {
-        // Fit both axes: scaling by width alone overflowed the slot vertically and
-        // cropped the bottom rows -- the navbar -- away.
         val fit = minOf(maxWidth / MOCK_W, maxHeight / MOCK_H)
-        // The mock's two upper cards stand in for Home's profile/root InfoTiles,
-        // and the lower card stands in for its device-info card. Home authors
-        // them at 26dp, but the mock is drawn on a narrower design width and
-        // then scaled down, so the radius is scaled by the same MOCK_W / 420
-        // factor as the banner below, so both read as the same radius
-        // in the preview at every roundness setting.
+        // Scale Home's 26dp card radius by MOCK_W / 420dp so preview corners match real proportions.
         val k = personalization.cornerMultiplier
         val homeCardShape = personalization.widgetCorner(26.dp * (MOCK_W / 420.dp))
-        // The blur demo needs a shared parent for the content and the dialog that
-        // covers it, so the two move together under the mock's scaling transform.
-        // Nothing about the content itself changes; only the box it sits in.
-        //
-        // requiredWidth/requiredHeight, not width/height: plain width/height are
-        // clamped to the parent's constraints, so when the frame is small (collapsed)
-        // the mock was laid out squeezed into e.g. 70x140dp and then scaled down by
-        // graphicsLayer again -- shrunk twice and broken. required* ignores the
-        // incoming max, so layout is always the full MOCK_W x MOCK_H and graphicsLayer
-        // is the only thing that scales it. The box is centred in the slot, and the
-        // frame Surface's shape clip keeps the oversized layout from drawing outside.
+        // Use required* so collapsed parent constraints do not squeeze layout before graphicsLayer scales it.
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -1542,11 +1428,8 @@ private fun MockScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // The nav bar blurs this column, so it has to be a haze source.
                 .hazeSource(mockHaze)
-                // Padding does not depend on the collapsed/expanded state: the
-                // content is only scaled by the parent, so changing it here made
-                // the mock snap upward on the first collapse frame.
+                // Keep padding constant across collapsed/expanded states so collapse does not jump.
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1560,11 +1443,6 @@ private fun MockScreen(
                 )
             }
 
-            // The banner sits exactly where Home's does: below the app name,
-            // filling the width, with the status/pid pills at the bottom start.
-            // The mock is rendered at a narrower design width than Home. Keep
-            // its banner corner proportional to that width so the preview's
-            // visible radius matches the 26dp Home corner after the mock scale.
             BannerGradientPreview(
                 scheme = scheme,
                 gradientAlpha = gradientAlpha,
@@ -1597,8 +1475,7 @@ private fun MockScreen(
                 shape = homeCardShape
             ) {}
 
-            // Fixed clearance so the large preview card stops cleanly above the
-            // bottom-anchored NavBarMock without resizing when nav scale changes.
+            // Fixed clearance above NavBarMock so the card above does not resize with navScale.
             Spacer(modifier = Modifier.height(44.dp))
         }
 
@@ -1630,8 +1507,7 @@ private fun BannerGradientPreview(
     val colorScheme = scheme
 
     if (!isBannerEnabled) {
-        // Mirrors BannerCard's image-off branch: a solid primaryContainer row with a
-        // leading glyph, so the mock shows what Home actually renders with the banner off.
+        // Mirrors BannerCard's image-off state on Home.
         Surface(
             modifier = modifier.fillMaxWidth(),
             color = colorScheme.primaryContainer,
@@ -1692,7 +1568,6 @@ private fun BannerGradientPreview(
                     )
             )
 
-            // The status/pid pills overlay the banner's bottom start, as they do on Home.
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -1734,10 +1609,7 @@ private fun BannerGradientPreview(
     }
 }
 
-/**
- * The scheme the mock draws with, including the same personalization transforms the
- * real theme applies, so the preview cannot disagree with what ships.
- */
+// Mirrors the real theme pipeline (including accent intensity) for the preview mock.
 @Composable
 private fun mockColorScheme(
     keyColor: Int,
@@ -1797,24 +1669,7 @@ private fun mockColorScheme(
     )
 }
 
-/**
- * The preview's navigation bar: the real [BottomNavBar], not a copy of it.
- *
- * This used to be a hand-built mock mirroring the bar's structure. It drifted
- * every time the real bar changed -- dp constants that never went through the
- * mock's scale factor, an accent disc the pinned bar does not draw, a label set
- * at its own fixed size -- and a preview that disagrees with the thing it
- * previews is worse than no preview at all. Composing the real bar means the
- * only way it can be wrong is if the real bar is wrong.
- *
- * The bar is laid out under a reduced [LocalDensity] rather than measured at a
- * phone's width and scaled afterwards. Density is the honest way to shrink a
- * design: every dp constant in the bar shrinks with it, so the four 48dp tabs
- * that will not fit the mock's 190dp become tabs that do, and the bar's own
- * fillMaxWidth then lands it exactly on the mock's width. Scaling the painted
- * output instead leaves the layout at phone size and the bar either overflows
- * the card or floats off to one side of it.
- */
+// Composes the real BottomNavBar under a scaled LocalDensity so its dp layout fits the mock width.
 @Composable
 private fun NavBarMock(
     navShape: Float,
@@ -1826,17 +1681,12 @@ private fun NavBarMock(
     mockHaze: HazeState,
     modifier: Modifier = Modifier
 ) {
-    // Derive the scale from the width the bar is actually handed, not from
-    // MOCK_W: the mock's column pads itself, so the slot is always narrower than
-    // MOCK_W and a fixed factor left the bar slightly wider than its slot, which
-    // only showed up as a clipped right edge once the card shrank.
+    // Scale from maxWidth rather than MOCK_W so column padding does not clip the right edge.
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val k = maxWidth / DARKNIUSX_NAV_WIDTH
         val density = LocalDensity.current
         CompositionLocalProvider(
-            // Only density is scaled. sp converts to px as sp * fontScale * density,
-            // so touching fontScale as well would shrink the labels by k^2 and leave
-            // them a quarter size next to the geometry they sit in.
+            // Scale density only; sp already multiplies by density, so scaling fontScale would shrink text by k^2.
             LocalDensity provides Density(
                 density = density.density * k,
                 fontScale = density.fontScale
@@ -1844,11 +1694,9 @@ private fun NavBarMock(
         ) {
             BottomNavBar(
                 items = DARKNIUSX_NAV_ITEMS,
-                // The preview never navigates; the selected tab is the one it shows.
                 selectedRoute = "applist",
                 onItemSelected = {},
-                // The card under this bar is the tap target that zooms the mock, so
-                // a live tab would swallow it.
+                // Non-interactive so taps pass through to the preview card underneath.
                 interactive = false,
                 applySystemNavInset = false,
                 isBlurEnabled = isBlurEnabled,
@@ -1864,18 +1712,10 @@ private fun NavBarMock(
     }
 }
 
-/** Width the bar is authored against, as a real phone screen is. */
+// Reference phone width for scaling BottomNavBar in NavBarMock.
 private val DARKNIUSX_NAV_WIDTH = 360.dp
 
-/**
- * Stands in for the profile picker dialog, the one place the app actually blurs.
- *
- * Haze needs real pixels behind it to sample, and the mock has none of its own,
- * so the blur is applied to the mock content behind this card instead of to the
- * card. Toggling the switch therefore scales, fades and blurs the same content
- * the real dialog blurs, which is what makes the setting legible from the
- * Personalization page alone.
- */
+// Mock profile picker dialog; blur is applied to the mock content behind it because Haze needs live pixels.
 @Composable
 private fun MockBlurDialog(
     visible: Boolean,
@@ -1892,9 +1732,6 @@ private fun MockBlurDialog(
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "mockCard"
     )
-    // No scale-in: the card used to spring up from 0.88 as the toggle flipped,
-    // which read as a dialog animating rather than a blur setting changing, and
-    // it pushed the card around while the user was trying to judge the blur.
     if (scrimAlpha == 0f && cardAlpha == 0f) return
 
     Box(modifier) {
@@ -1910,8 +1747,7 @@ private fun MockBlurDialog(
                 .align(Alignment.Center)
                 .fillMaxWidth(0.78f)
                 .alpha(cardAlpha),
-            // Translucent like the real dialog's blurred container: opaque would
-            // hide the blur the toggle is meant to demonstrate.
+            // Translucent so the underlying mock blur stays visible.
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
             shape = azShape((20.dp * cornerScale).coerceAtMost(40.dp))
         ) {
@@ -1979,15 +1815,7 @@ private fun ColorButton(
 ) {
     val context = LocalContext.current
 
-    // Each swatch previews the scheme that choosing it would produce, so the
-    // arc colours come from that preview scheme and not from the app theme,
-    // which still holds the previously committed accent until Save.
-    //
-    // Deriving a scheme is a synchronous HCT quantisation. Doing it inline meant
-    // every visible swatch recomputed one on each recomposition, which is what
-    // made opening this screen and scrolling the swatch row stutter. The cache
-    // is keyed on the seed and the spec, so a scheme is derived once and every
-    // later composition of the same swatch is a map lookup.
+    // Cache HCT scheme derivation per swatch to avoid synchronous recomputation lag during scroll.
     val targetColorScheme = if (color == Color.Unspecified) {
         schemeCache.getOrPut(SwatchKey(DYNAMIC_SEED, isDark)) {
             val baseScheme = when {
@@ -2024,8 +1852,7 @@ private fun ColorButton(
         onClick = onClick,
         shape = azShape(20.dp),
         color = colorScheme.surfaceContainer,
-        // The outline goes before Surface's own clickable/focusable node so the
-        // ring is drawn on the swatch and Cross runs the same action as a tap.
+        // Apply gamepadFocusOutline before Surface's clickable node so the focus ring draws on the swatch.
         modifier = Modifier
             .size(72.dp)
             .gamepadFocusOutline(

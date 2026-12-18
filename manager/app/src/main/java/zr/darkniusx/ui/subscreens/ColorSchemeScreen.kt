@@ -102,13 +102,8 @@ enum class ColorPreset(
     CUSTOM(R.string.custom, -1f, -1f, -1f, -1f)
 }
 
-/**
- * Which LazyColumn item holds each searchable row, so a search result can scroll
- * to it. Positional: the lists are built inline and the rows carry no keys.
- *
- * Portrait is one list: info(0) illustration(1) presets title(2) presets(3)
- * scheme title(4) rgb(5) saturation(6).
- */
+// Positional portrait LazyColumn indices for search jumps:
+// info(0), illustration(1), presets title(2), presets(3), scheme title(4), rgb(5), saturation(6).
 private val COLORS_ROW_ITEMS: Map<String, Int> = mapOf(
     "colors.presets" to 2,
     "colors.red" to 5,
@@ -117,11 +112,8 @@ private val COLORS_ROW_ITEMS: Map<String, Int> = mapOf(
     "colors.saturation" to 6
 )
 
-/**
- * Landscape splits the screen in two lists, so each has its own index space.
- * Left: illustration(0) — no searchable rows.
- * Right: info card(0) presets title(1) presets(2) scheme title(3) rgb(4) saturation(5).
- */
+// Landscape uses separate index spaces: left has only illustration(0).
+// Right: info(0), presets title(1), presets(2), scheme title(3), rgb(4), saturation(5).
 private val COLORS_LEFT_ITEMS: Map<String, Int> = emptyMap()
 private val COLORS_RIGHT_ITEMS: Map<String, Int> = mapOf(
     "colors.presets" to 1,
@@ -139,7 +131,6 @@ fun ColorSchemeSettings(navController: NavController) {
     val listState = rememberLazyListState()
     val rightListState = rememberLazyListState()
 
-    // Search results land here: entry id -> the LazyColumn item holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { id -> if (isLandscape) id in COLORS_LEFT_ITEMS else id.startsWith("colors.") },
         indexOf = { id -> if (isLandscape) COLORS_LEFT_ITEMS[id] else COLORS_ROW_ITEMS[id] }
@@ -173,7 +164,6 @@ fun ColorSchemeSettings(navController: NavController) {
     val coroutineScope = rememberCoroutineScope()
     val resetToastMsg = stringResource(R.string.toast_settings_reset)
 
-    // Check if current values match a preset
     val matchingPreset = remember(redVal, greenVal, blueVal, satVal) {
         ColorPreset.values().firstOrNull { preset ->
             preset != ColorPreset.CUSTOM &&
@@ -181,8 +171,7 @@ fun ColorSchemeSettings(navController: NavController) {
         }
     }
 
-    // Skipped while loading: the values are still the defaults until the saved
-    // prop is read, and applying them would flash the screen back to neutral.
+    // Skip while loading so default values do not flash the display back to neutral.
     LaunchedEffect(isLoading, redVal, greenVal, blueVal) {
         if (isLoading) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
@@ -216,14 +205,12 @@ fun ColorSchemeSettings(navController: NavController) {
 
         isLoading = false
 
-        // Auto-detect preset on load
         selectedPreset = ColorPreset.values().firstOrNull { preset ->
             preset != ColorPreset.CUSTOM &&
             preset.r == redVal && preset.g == greenVal && preset.b == blueVal && preset.s == satVal
         }
     }
 
-    // Auto-switch to CUSTOM if values don't match selected preset
     LaunchedEffect(matchingPreset) {
         if (matchingPreset == null && selectedPreset != ColorPreset.CUSTOM) {
             selectedPreset = ColorPreset.CUSTOM
@@ -248,7 +235,6 @@ fun ColorSchemeSettings(navController: NavController) {
             val isCustomMode = selectedPreset == ColorPreset.CUSTOM || matchingPreset == null
             val onPreset: (ColorPreset) -> Unit = { preset ->
                 if (preset == ColorPreset.CUSTOM) {
-                    // CUSTOM mode: just enable the sliders, keep current values
                     selectedPreset = ColorPreset.CUSTOM
                 } else {
                     redVal = preset.r
@@ -262,16 +248,13 @@ fun ColorSchemeSettings(navController: NavController) {
             val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             if (isLandscape) {
-                // Two panes: illustration on the left, the info card and presets
-                // on the right, so neither side needs a long scroll.
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Illustration pane: no focus targets, so the d-pad entry
-                    // belongs to the controls pane on the right.
+                    // No focus targets here, so the controls pane on the right owns gamepadScreenEntry.
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -284,8 +267,6 @@ fun ColorSchemeSettings(navController: NavController) {
                         ),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // Landscape: fill the pane instead of a fixed 120dp so the
-                        // illustration scales with the available height.
                         illustrationItem(colorScheme, illustrationHeight = null)
                     }
 
@@ -301,8 +282,6 @@ fun ColorSchemeSettings(navController: NavController) {
                             bottom = bottomPad
                         )
                     ) {
-                        // Info card first, in the same scrolling list, but not a
-                        // focus target: seeding must land on the first preset.
                         infoCardItem(colorScheme)
                         presetItems(rightJumpPulse, selectedPreset ?: matchingPreset, onPreset)
                         schemeItems(
@@ -350,12 +329,7 @@ fun ColorSchemeSettings(navController: NavController) {
     }
 }
 
-/**
- * The info card. Not an action: `canFocus = false` keeps it out of d-pad
- * search even though the shared card applies a focus outline for clickable
- * callers. Portrait places it before the illustration; landscape places it
- * at the top of the right pane's scrolling list.
- */
+// Non-action card: gamepadNotFocusable() keeps d-pad focus seeding on the first preset.
 private fun LazyListScope.infoCardItem(colorScheme: ColorScheme) {
     item {
         ExpressiveList(
@@ -377,12 +351,7 @@ private fun LazyListScope.infoCardItem(colorScheme: ColorScheme) {
     }
 }
 
-/**
- * The illustration. Pure decoration, never a focus target.
- *
- * A null [illustrationHeight] fills the lazy list's viewport (landscape), so the
- * pane decides the size instead of a hardcoded dp; portrait keeps its fixed height.
- */
+// Null illustrationHeight fills the landscape pane height instead of using a fixed dp.
 private fun LazyListScope.illustrationItem(
     colorScheme: ColorScheme,
     illustrationHeight: Dp? = null,
@@ -408,7 +377,6 @@ private fun LazyListScope.illustrationItem(
     }
 }
 
-/** Items 2 and 3 of the left/portrait list: the presets title and the selector. */
 private fun LazyListScope.presetItems(
     jumpPulse: String?,
     currentPreset: ColorPreset?,
@@ -430,7 +398,6 @@ private fun LazyListScope.presetItems(
     }
 }
 
-/** Title, RGB group and saturation group. */
 private fun LazyListScope.schemeItems(
     jumpPulse: String?,
     isCustomMode: Boolean,
