@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 import zr.darkniusx.R
 import zr.darkniusx.ui.util.SoundEffectsState
 
-/** Total pre-morph intro duration (7000ms). */
+/** Pre-morph intro duration before the hub handoff starts. */
 const val GAME_SPACE_INTRO_MS = 7000
 
 /** Bundled Roboto Bold font so the AZenith wordmark looks identical across all ROMs and devices. */
@@ -109,14 +109,12 @@ private const val CHROME_DELAY_MS = 340L
 private const val CHROME_REVEAL_MS = 380
 
 /**
- * Shared choreography state between [ZXGameSpaceIntro] and the Hub underneath.
- *
- * All animated channels are [Animatable]s read inside `graphicsLayer` lambdas so the
- * layered reveal runs at full frame rate with zero per-frame recomposition.
+ * Shared reveal state between [ZXGameSpaceIntro] and the Hub underneath.
+ * Channels are [Animatable]s read inside `graphicsLayer` to avoid per-frame recomposition.
  */
 @Stable
 internal class IntroRevealState {
-    /** Exact window bounds of `HomeWordmark`'s "AZenith" text for pixel-accurate morphing. */
+    /** Window bounds of `HomeWordmark` used as the morph target. */
     var homeWordmarkBounds: Rect? by mutableStateOf(null)
 
     /** Hides `HomeWordmark`'s text while the intro overlay owns the morphing wordmark. */
@@ -154,14 +152,7 @@ internal class IntroRevealState {
 internal val LocalIntroRevealState = staticCompositionLocalOf<IntroRevealState?> { null }
 
 /**
- * Revamped PS3-XMB-inspired Game Space Intro:
- * 1. `0s..3s`: "AZenith" wordmark fades in slowly at center on a pitch-black screen while
- *    `R.raw.startup` plays.
- * 2. `0s..5s`: Silky PS3 XMB wave ribbon fades in slowly up to 85% opacity with gentle drifting
- *    particles, while the dark backdrop slowly eases from 100% down to 85% opacity.
- * 3. `5s`: The wordmark morphs directly into `HomeWordmark`'s exact position/size, the dark
- *    backdrop & wave fade out quickly, the particles scatter outward, the wallpaper un-zooms
- *    from blur (`1.03x -> 1.00x`), the Game Ribbon rises from center, and the Hub UI spawns.
+ * Boot intro overlay with wave backdrop, startup audio, and wordmark morph into `HomeWordmark`.
  */
 @Composable
 fun ZXGameSpaceIntro(
@@ -179,8 +170,7 @@ fun ZXGameSpaceIntro(
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
     val introCompletedNormally = remember { BooleanArray(1) }
 
-    // Start startup.ogg immediately at 0ms and let it play through its full 9s duration
-    // even after ZXGameSpaceIntro unmounts at ~5.76s; onDispose only stops it on early exit.
+    // Let startup.ogg finish playing past normal unmount; onDispose only stops it on early exit.
     val startupPlayer = remember {
         if (SoundEffectsState.enabled.value) {
             runCatching {
@@ -240,8 +230,7 @@ fun ZXGameSpaceIntro(
         val activeDarkVeil = if (dynamicWavesOnly && reveal != null) reveal.darkVeilAlpha else darkBgAlpha
         val activeWaveAlpha = if (dynamicWavesOnly && reveal != null) reveal.sharedWaveAlpha else waveAlpha
 
-        // Schedule the UI scrim fade-in + final veil handoff at t = 4800ms so it begins
-        // smoothly 200ms before Phase 2 without delaying Phase 2's 5000ms start.
+        // Run scrim fade-in and veil handoff in parallel so it overlaps Phase 1 without delaying Phase 2.
         launch {
             delay(SCRIM_REVEAL_START_MS)
             launch {
@@ -260,12 +249,6 @@ fun ZXGameSpaceIntro(
             }
         }
 
-        // Phase 1 (0ms..5000ms):
-        // - 0..700ms: full pitch-black hold before any animation starts
-        // - 700..1200ms: wave fades in smoothly (500ms) while black screen holds at 100% until 1100ms
-        // - 1100ms: dark veil begins fading 100% -> 30% (until 4500ms) and wordmark starts
-        //   overlapping staggered typewriter reveal (next char begins at 50% of previous fade)
-        // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
         coroutineScope {
             launch {
                 delay(INITIAL_BLACK_HOLD_MS)
@@ -292,8 +275,6 @@ fun ZXGameSpaceIntro(
                     animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                 )
             }
-            // Single fluid wordmark reveal (2000..4200ms): unified light-glide, focus-pull,
-            // and sine-bell bloom halo moving together as one continuous breath.
             launch {
                 delay(WORDMARK_START_DELAY_MS)
                 wordmarkReveal.animateTo(
@@ -302,15 +283,12 @@ fun ZXGameSpaceIntro(
                 )
             }
             if (dynamicWavesOnly) {
-                // Keep Phase 1 anchored to exactly GAME_SPACE_INTRO_MS when backdrop drives waveTime
+                // Hold Phase 1 for GAME_SPACE_INTRO_MS since the backdrop drives waveTime in this mode.
                 launch { delay(GAME_SPACE_INTRO_MS.toLong()) }
             }
         }
 
-        // Phase 2 (t = 5s):
-        // - Normal mode: morph wordmark + scatter particles + fade wave out + un-zoom/un-blur wallpaper
-        // - Dynamic Waves Only mode: keep the single continuous wave alive and gently pull it back
-        //   via backdropProgress while settling its opacity from 0.85 -> 0.72.
+        // Phase 2 handoff: keep the shared wave running in Dynamic Waves Only mode, otherwise fade and scatter it.
         onTransitionStart()
         coroutineScope {
             if (dynamicWavesOnly) {
@@ -398,7 +376,6 @@ fun ZXGameSpaceIntro(
         contentAlignment = Alignment.Center
     ) {
         if (!dynamicWavesOnly) {
-            // Dark veil: eases from 100% down to 30% during intro, then hands off to UI scrim at 4800ms.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -406,7 +383,6 @@ fun ZXGameSpaceIntro(
                     .background(Color.Black)
             )
 
-            // PS3 XMB silky wave ribbon (`coldboot1` preset) + additive sparkle particles that scatter at 7s.
             ZXGameSpaceWaves(
                 waveTime = { waveTime.value },
                 modifier = Modifier.fillMaxSize(),
@@ -419,9 +395,6 @@ fun ZXGameSpaceIntro(
             )
         }
 
-        // Centered "AZenith" wordmark: single continuous fluid reveal (2000..4200ms) combining
-        // soft focus-pull (1.06x -> 1.00x, 7dp -> 0dp blur, +6dp -> 0dp drift), wide left-to-right
-        // light glide, and gentle sine-bell bloom halo; then morphs at 7s into HomeWordmark.
         val m = morphProgress.value
         val textColor = lerp(Color.White, scheme.onSurface, m)
         val wordmarkStyle = MaterialTheme.typography.displayLarge.copy(
@@ -455,11 +428,10 @@ fun ZXGameSpaceIntro(
                         tx = (target.center.x - start.center.x) * progress
                         ty = (target.center.y - start.center.y) * progress
                     } else if (progress > 0f) {
-                        // Graceful fallback if target bounds aren't measured yet.
+                        // Fallback when target bounds are not measured yet.
                         morphScale = 1f - 0.22f * progress
                         alpha = wordmarkAlpha.value * (1f - progress)
                     }
-                    // Organic focus-pull settle (1.06x -> 1.00x) + gentle 6dp upward float
                     val focusScale = 1f + 0.06f * (1f - rev)
                     val driftY = 6.dp.toPx() * (1f - rev) * (1f - progress)
                     val totalScale = morphScale * focusScale
@@ -472,7 +444,6 @@ fun ZXGameSpaceIntro(
                     }
                 }
         ) {
-            // Primary wordmark: focus-pull blur (7dp -> 0dp) + wide smooth left-to-right light glide
             Text(
                 text = wordmark,
                 style = wordmarkStyle,
@@ -525,7 +496,7 @@ fun ZXGameSpaceIntro(
                     }
             )
 
-            // Gentle sine-bell bloom halo rising & dissolving smoothly with the focus-pull
+            // Blurred bloom halo layered over the wordmark during reveal.
             Text(
                 text = wordmark,
                 style = wordmarkStyle,

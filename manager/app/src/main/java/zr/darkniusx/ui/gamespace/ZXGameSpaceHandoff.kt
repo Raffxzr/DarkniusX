@@ -42,15 +42,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
-/** The `settings` preferences file the manager's own switches live in. */
 private const val GAME_SPACE_PREFS = "settings"
 
-/** Key behind the Game Space mode switch; the same file the theme and UI switches use. */
 const val GAME_SPACE_MODE_KEY = "game_space_mode"
 
 private const val GAME_SPACE_LAUNCHER_ALIAS = "zr.darkniusx.ZXGameSpaceLauncher"
 
-/** True when the AZenith Space launcher should be visible. */
 fun isGameSpaceLauncherEnabled(context: Context): Boolean {
     val pm = context.packageManager
     val componentName = ComponentName(context, GAME_SPACE_LAUNCHER_ALIAS)
@@ -62,7 +59,6 @@ fun isGameSpaceLauncherEnabled(context: Context): Boolean {
     }
 }
 
-/** Show or hide the AZenith Space launcher shortcut. */
 fun setGameSpaceLauncherEnabled(context: Context, enabled: Boolean) {
     val pm = context.packageManager
     val componentName = ComponentName(context, GAME_SPACE_LAUNCHER_ALIAS)
@@ -82,8 +78,7 @@ fun setGameSpaceEnabled(context: Context, enabled: Boolean) {
     setGameSpaceLauncherEnabled(context, enabled)
 }
 
-// One handoff per session: an activity recreated while the mode is on (rotation, process reuse)
-// must not push the shell back in front of the user.
+// Process-scoped guard so activity recreation (rotation, reuse) does not re-launch Game Space.
 private var handoffDone = false
 
 fun isHandoffDone(): Boolean = handoffDone
@@ -98,10 +93,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/**
- * Launches [ZXGameSpaceActivity] with zero system window animation so Compose's
- * in-app shared-element / fade handoff transitions seamlessly without a system cut.
- */
+/** Launches [ZXGameSpaceActivity] without system window transitions so the in-app fade handles the cut. */
 fun launchGameSpaceSeamless(context: Context) {
     handoffDone = true
     val activity = context.findActivity()
@@ -128,12 +120,8 @@ fun launchGameSpaceDirectly(activity: Activity) {
 }
 
 /**
- * The way into Game Space. Sits at the window root so the fade covers whichever screen the user is
- * standing on, and lifts once the shell has the display.
- *
- * [auto] is the difference between the two callers: the mode handoff walks in once per process and
- * gives the screen behind it a frame to compose first, while a tap fires every time and covers
- * straight away. [onLifted] lets a manual entry clear its trigger so the row can be tapped again.
+ * Full-window black fade into Game Space. With [auto] it runs once per process until disarmed;
+ * manual callers fire every time and reset their trigger in [onLifted].
  */
 @Composable
 private fun GameSpaceFade(
@@ -157,14 +145,13 @@ private fun GameSpaceFade(
         }
         fade.animateTo(1f, motion.defaultEffectsSpec())
         launchGameSpaceSeamless(context)
-        // Slower than the launch itself, so a late shell leaves the manager fading back in rather
-        // than cutting to it behind the transition.
+        // Hold the black cover past launch time so a slow shell start does not flash the manager behind it.
         delay(320)
         fade.animateTo(0f, motion.defaultEffectsSpec())
         onLifted()
     }
 
-    // graphicsLayer first: an alpha layer only covers what is drawn after it in the chain.
+    // Apply graphicsLayer before background so alpha covers the fill drawn after it.
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -173,21 +160,13 @@ private fun GameSpaceFade(
     )
 }
 
-/**
- * The mode handoff, composed at the manager's window root.
- *
- * [armed] is the mode switch itself, read live: turning it off re-arms the handoff, so enabling the
- * mode again hands off again.
- */
+/** Window-root mode handoff; turning [armed] off re-arms it for the next toggle on. */
 @Composable
 fun ZXGameSpaceHandoff(armed: Boolean, modifier: Modifier = Modifier) {
     GameSpaceFade(armed = armed, auto = true, modifier = modifier)
 }
 
-/**
- * Manual entry, for a row that opens the shell without waiting for a mode change. Compose it last
- * in whichever Box holds the screen, and clear [onLifted] on the caller's trigger state.
- */
+/** Manual entry fade; compose last in the root Box and clear the trigger state in [onLifted]. */
 @Composable
 fun ZXGameSpaceEntry(armed: Boolean, onLifted: () -> Unit, modifier: Modifier = Modifier) {
     GameSpaceFade(armed = armed, auto = false, onLifted = onLifted, modifier = modifier)

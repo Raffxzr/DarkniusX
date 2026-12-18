@@ -81,11 +81,9 @@ import zr.darkniusx.ui.util.BgmManager
 
 private const val TAG = "GameLaunch"
 
-// ============================================================================
-// Config keys (SharedPreferences "settings"). Config only, no UI.
-// ============================================================================
-const val PREF_GAME_LAUNCH_TRANSITION = "gamespace_launch_transition" // default on
-const val PREF_GAME_LAUNCH_HIDE_STATUSBAR = "gamespace_launch_hide_statusbar" // default on
+// SharedPreferences ("settings") flags; config-only with no UI toggle.
+const val PREF_GAME_LAUNCH_TRANSITION = "gamespace_launch_transition"
+const val PREF_GAME_LAUNCH_HIDE_STATUSBAR = "gamespace_launch_hide_statusbar"
 private const val SETTINGS_PREFS = "settings"
 private const val WALLPAPER_ENABLED_PREF = "gamespace_wallpaper_enabled"
 private const val LEGACY_WALLPAPER_ENABLED_PREF = "enable_banner_image"
@@ -98,20 +96,7 @@ fun isGameLaunchHideStatusBarEnabled(context: Context): Boolean =
     context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
         .getBoolean(PREF_GAME_LAUNCH_HIDE_STATUSBAR, true)
 
-// ============================================================================
-// Tuning constants (timings in ms, magnitudes as floats). Everything lives here.
-//
-// Timeline (defaults, ms from START). Timings follow the PS3 boot sequence measured from a
-// reference recording: the chime leads the logo, the background darkens for about 0.7 s, the
-// logo fades in for about 0.5 s, holds about 0.4 s and vanishes in about 0.1 s.
-//   0..200      UI out (scale 1.00 -> 1.07 + fade), floating shapes scatter (400 + 0..80 stagger)
-//   200..600    POST_UI_OUT_DELAY_MS pause
-//   600..800    wallpaper blur in (0 -> LAUNCH_BLUR_DP), 800..1000 blur hold
-//   820..1000   wallpaper zoom
-//   1000..1700  black scrim (SCRIM_MS) + corner glows shrink; SOUND starts at 1000 (chime leads)
-//   1200..1700  wordmark in (WORDMARK_IN_MS), hold to 2100, out (WORDMARK_OUT_MS) to 2200
-//   2200..3200  PRE_LAUNCH_DELAY_MS dark screen, then status bar hide + am start at 3200
-// ============================================================================
+// Launch transition timings (ms), modeled on the PS3 boot sequence.
 internal const val UI_OUT_MS = 200
 internal const val UI_OUT_END_SCALE = 1.07f
 
@@ -129,8 +114,7 @@ internal const val LAUNCH_BLUR_DP = 100f
 internal const val SCRIM_START_MS = BLUR_START_MS + BLUR_MS + BLUR_HOLD_MS
 internal const val SCRIM_MAX_ALPHA = 1.0f
 
-// PS3: the chime starts about 200 ms before the logo becomes visible. The sound and the scrim
-// start at SCRIM_START_MS, the wordmark follows WORDMARK_LAG_MS later (0 = sound exactly with text).
+// Chime starts with the scrim and leads the wordmark by WORDMARK_LAG_MS (0 aligns both).
 internal const val WORDMARK_LAG_MS = 200
 internal const val WORDMARK_START_MS = SCRIM_START_MS + WORDMARK_LAG_MS
 internal const val WORDMARK_IN_MS = 500
@@ -154,10 +138,7 @@ internal const val WATCHDOG_AFTER_LAUNCH_MS = 5000L
 internal const val RECOVERY_FADE_MS = 200
 internal const val IMMEDIATE_GUARD_MS = 500L
 
-/**
- * Shared lock flag read by [ZXGameSpaceActivity] to swallow non-system key and
- * motion events while a game-launch transition is running.
- */
+/** Read by [ZXGameSpaceActivity] to swallow non-system key and motion events during launch. */
 object GameLaunchInputLock {
     @Volatile
     var isLocked: Boolean = false
@@ -165,9 +146,6 @@ object GameLaunchInputLock {
 
 enum class GameLaunchPhase { Animating, PreLaunch, Launching }
 
-/**
- * State of the GameSpace game-launch transition, hosted at the Hub level.
- */
 sealed interface GameLaunchState {
     data object Idle : GameLaunchState
     data class Running(
@@ -176,19 +154,14 @@ sealed interface GameLaunchState {
     ) : GameLaunchState
 }
 
-/**
- * Result of a game launch attempt.
- */
 sealed interface GameLaunchResult {
     data object Success : GameLaunchResult
     data class Failure(val reason: String, val throwable: Throwable? = null) : GameLaunchResult
 }
 
 /**
- * Status bar hide/restore bookkeeping. The restore never depends on an activity or a coroutine
- * scope: it is dispatched as a detached root process together with the launch, and a pending
- * marker file (created BEFORE the hide, removed by the detached restore) lets the next GameSpace
- * start repair the state if that process was lost.
+ * Restores the status bar via a detached root process so it outlives the app process.
+ * A marker file written before hiding lets the next GameSpace start repair a lost restore.
  */
 object StatusBarGuard {
     private const val FLAGS_HIDE = "clock system-icons notification-icons"
@@ -204,7 +177,6 @@ object StatusBarGuard {
 
     fun hideCommand(): String = "cmd statusbar send-disable-flag $FLAGS_HIDE"
 
-    /** Detached (new session, nohup) restore that outlives the app process. */
     fun detachedRestoreCommand(context: Context, delayMs: Long): String {
         val sec = String.format(Locale.US, "%.3f", delayMs / 1000.0)
         val path = marker(context).absolutePath
@@ -229,9 +201,6 @@ object StatusBarGuard {
     }
 }
 
-/**
- * Single launch entry point for all GameSpace game launches.
- */
 object GameLauncher {
 
     private const val SERVICE_BIN = "/data/adb/modules/DarkniusX/system/bin/darkniusx-service"
@@ -245,11 +214,7 @@ object GameLauncher {
     private fun shellSingleQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 
-    /**
-     * Triggers `darkniusx-service --prelaunch <pkg>` so archdaemon applies per-app
-     * renderer, resolution downscale, refresh rate, DND, lite mode, preload, and bypass
-     * charging BEFORE `am start` spawns the game process (avoiding any app restart).
-     */
+    /** Applies per-app archdaemon tweaks before `am start` so the game starts configured without restarting. */
     fun prelaunchViaRoot(packageName: String) {
         if (packageName.isBlank() || !isRootShellAvailable()) return
         runCatching {
@@ -329,7 +294,7 @@ object GameLauncher {
         }
     }
 
-    /** Root path: hide status bar + am start + detached restore in ONE shell invocation. */
+    /** Runs status bar hide, am start, and detached restore in one root shell call. */
     private fun launchViaRoot(appContext: Context, packageName: String): GameLaunchResult? {
         val component = resolveLaunchComponent(appContext, packageName)
         if (component == null) {
@@ -339,8 +304,7 @@ object GameLauncher {
         }
         val hide = isGameLaunchHideStatusBarEnabled(appContext)
         val userId = currentUserId()
-        // -f MUST precede --activity-no-animation: -f replaces the intent flags, so the other
-        // order loses FLAG_ACTIVITY_NO_ANIMATION (verified: flg=0x10210000 only with this order).
+        // -f must precede --activity-no-animation because -f overwrites prior intent flags.
         val amCmd = "am start --user $userId " +
             "-a android.intent.action.MAIN " +
             "-c android.intent.category.LAUNCHER " +
@@ -360,7 +324,7 @@ object GameLauncher {
             if (hide) appendLine(StatusBarGuard.detachedRestoreCommand(appContext, POST_LAUNCH_RESTORE_DELAY_MS))
             append("(exit \$RC)")
         }
-        // The marker is written BEFORE the hide so a lost restore can always be repaired.
+        // Write marker before hiding so a lost restore can be repaired on next start.
         if (hide) StatusBarGuard.markPending(appContext)
 
         val stdout = mutableListOf<String>()
@@ -373,7 +337,7 @@ object GameLauncher {
 
         if (execResult == null) {
             if (hide) StatusBarGuard.restoreNow(appContext)
-            return null // shell lost: caller tries the in-app fallback
+            return null // Shell lost; caller tries in-app fallback.
         }
 
         val combined = (stdout + stderr).joinToString("\n")
@@ -383,7 +347,7 @@ object GameLauncher {
             return if (hasLaunchErrorText(combined)) {
                 GameLaunchResult.Failure("am start error (rc=${execResult.code}): $combined")
             } else {
-                null // plain non-zero rc: try the in-app fallback
+                null // Non-zero exit without error text; caller tries in-app fallback.
             }
         }
         Log.d(TAG, "am start succeeded pkg=$packageName component=$component hide=$hide out=$combined")
@@ -391,8 +355,8 @@ object GameLauncher {
     }
 
     /**
-     * Runs the launch off the main thread. NonCancellable: once dispatched, the launch must
-     * finish its bookkeeping even if the activity pauses (which cancels the transition job).
+     * Runs off the main thread under NonCancellable so launch bookkeeping finishes
+     * even if the activity pauses and cancels the transition job.
      */
     suspend fun launch(
         context: Context,
@@ -423,7 +387,7 @@ object GameLauncher {
         result
     }
 
-    /** Fire-and-forget convenience wrapper for legacy callers. */
+    /** Fire-and-forget wrapper for legacy callers. */
     fun launchAsync(
         scope: CoroutineScope,
         context: Context,
@@ -440,9 +404,8 @@ object GameLauncher {
 }
 
 /**
- * Coordinates the launchInProgress guard, transition animations, input lock and watchdog at the
- * Hub level. All animated values are [Animatable]s read strictly inside graphicsLayer lambdas,
- * so there is no per-frame recomposition (including the blur radius).
+ * Drives the launch transition, input lock, and watchdog at the Hub level.
+ * Animatables are read only inside graphicsLayer lambdas to avoid per-frame recomposition.
  */
 @Stable
 class GameLaunchController {
@@ -540,7 +503,7 @@ class GameLaunchController {
         recoveryJob = null
 
         if (skipVisuals) {
-            // No visuals, no pauses. The status bar hide/restore still applies inside launch().
+            // Skip visuals and pauses; status bar hide/restore still runs inside launch().
             state = GameLaunchState.Running(packageName, GameLaunchPhase.Launching)
             activeJob = scope.launch {
                 try {
@@ -562,7 +525,7 @@ class GameLaunchController {
         }
 
         state = GameLaunchState.Running(packageName, GameLaunchPhase.Animating)
-        // t = 0: duck BGM so the launch sound is audible.
+        // Duck BGM so the launch chime is audible.
         BgmManager.duckForLaunch(BGM_DUCK_TARGET, BGM_DUCK_FADE_MS)
 
         val blurTarget = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wallpaperEnabled(context)) {
@@ -576,24 +539,20 @@ class GameLaunchController {
             try {
                 resetChannels()
                 coroutineScope {
-                    // 2. UI out + shapes fly out.
                     launch {
                         contentFadeAnim.animateTo(1f, tween(UI_OUT_MS, easing = FastOutLinearInEasing))
                     }
                     launch {
                         shapesElapsedMsAnim.animateTo(shapesTotalMs.toFloat(), tween(shapesTotalMs, easing = LinearEasing))
                     }
-                    // 3. Wallpaper blur ramp.
                     if (blurTarget > 0f) launch {
                         if (BLUR_START_MS > 0) delay(BLUR_START_MS.toLong())
                         blurDpAnim.animateTo(blurTarget, tween(BLUR_MS, easing = FastOutSlowInEasing))
                     }
-                    // 4. Scrim darkens steadily over SCRIM_MS (PS3: about 0.7 s).
                     launch {
                         delay(SCRIM_START_MS.toLong())
                         scrimAlphaAnim.animateTo(SCRIM_MAX_ALPHA, tween(SCRIM_MS, easing = LinearEasing))
                     }
-                    // 5. Sound + subtle Material You corner glow that slowly fades out before wordmark finishes.
                     launch {
                         delay(SCRIM_START_MS.toLong())
                         AudioUtil.playGameLaunch()
@@ -604,7 +563,6 @@ class GameLaunchController {
                             tween(glowDurationMs, easing = FastOutSlowInEasing)
                         )
                     }
-                    // 6. Wordmark: in, hold, out.
                     delay(WORDMARK_START_MS.toLong())
                     coroutineScope {
                         launch { wordmarkAlphaAnim.animateTo(1f, tween(WORDMARK_IN_MS, easing = LinearOutSlowInEasing)) }
@@ -617,10 +575,7 @@ class GameLaunchController {
                     }
                 }
 
-                // 8. Dark, empty screen: pre-apply per-app configuration (renderer, resolution
-                //    downscale, refresh rate, lite mode, DND, preload, bypass) in parallel with
-                //    the 1000 ms pre-launch dark screen so it adds zero extra delay and the game
-                //    starts with its target renderer/resolution on the first try without restarting.
+                // Pre-apply per-app config in parallel with the dark pause to hide its latency.
                 state = GameLaunchState.Running(packageName, GameLaunchPhase.PreLaunch)
                 coroutineScope {
                     launch(Dispatchers.IO) {
@@ -629,7 +584,6 @@ class GameLaunchController {
                     delay(PRE_LAUNCH_DELAY_MS)
                 }
 
-                // 9. Hide status bar + launch (one root invocation inside GameLauncher).
                 state = GameLaunchState.Running(packageName, GameLaunchPhase.Launching)
                 val res = launchSafely(context, packageName, label)
                 if (res is GameLaunchResult.Failure) {
@@ -643,7 +597,7 @@ class GameLaunchController {
         }
     }
 
-    /** Fades everything back, unlocks input, restores BGM. Status bar is handled by callers. */
+    /** Reverses transition state, input lock, and BGM; callers handle status bar restore. */
     fun reverseToIdle(scope: CoroutineScope) {
         activeJob?.cancel()
         activeJob = null
@@ -707,10 +661,7 @@ private val OrbitronFontFamily = FontFamily(
     Font(R.font.orbitron_bold, FontWeight.Bold)
 )
 
-/**
- * Full-screen overlay: theme scrim, centered "DARKNIUSX" wordmark and the pointer blocker.
- * Values are read inside graphicsLayer lambdas only.
- */
+/** Launch overlay; reads animated values inside graphicsLayer/drawBehind to avoid recomposition. */
 @Composable
 internal fun GameLaunchTransitionOverlay(
     controller: GameLaunchController,

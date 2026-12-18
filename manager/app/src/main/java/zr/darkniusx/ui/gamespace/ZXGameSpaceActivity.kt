@@ -55,18 +55,14 @@ import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.util.BgmManager
 import zr.darkniusx.ui.util.TapHapticState
 
-/**
- * Hosts Game Space. Separate from [zr.darkniusx.MainActivity] because the shell needs a landscape,
- * immersive window that the rest of the manager must never inherit.
- */
+/** Separate from [zr.darkniusx.MainActivity] so the manager never inherits Game Space's landscape immersive window. */
 class ZXGameSpaceActivity : ComponentActivity() {
 
     companion object {
         private const val TRIGGER_THRESHOLD = 0.5f
     }
 
-    // Logical pressed state shared by the digital key and analog axis paths, so a
-    // controller that reports both can't toggle an overlay twice per press.
+    // Shared between digital key and analog axis paths so controllers reporting both cannot double-toggle.
     private var l2Held = false
     private var r2Held = false
     private var introCompleted = false
@@ -113,9 +109,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
             return true
         }
         GameSpaceInputSource.onKeyEvent(event)
-        // Real L2/R2 digital keys: keep the shared held state in sync and swallow
-        // a duplicate arrived after we already synthesized the same press from
-        // the analog axis.
+        // Keep shared L2/R2 state in sync and swallow duplicates already synthesized from the analog axis.
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 ||
             event.keyCode == KeyEvent.KEYCODE_BUTTON_R2
         ) {
@@ -143,9 +137,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
             }
             return true
         }
-        // Physical left/right feed the same accelerating pipeline as the stick
-        // and hat so a held direction sweeps the game ribbon. R1/L1 and other
-        // keys still reach the hub's own onPreviewKeyEvent handler.
+        // Route physical left/right through the accelerating repeat pipeline so holding sweeps the ribbon.
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
         ) {
@@ -170,10 +162,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
         val isJoystick = source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         val isGamepad = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
         if (event.action == MotionEvent.ACTION_MOVE && (isJoystick || isGamepad)) {
-            // Analog triggers usually arrive only as motion axes (many pads never
-            // emit BUTTON_L2/R2 key events). Synthesize the digital keys the hub
-            // listens for. The shared held flag means a pad that sends both paths
-            // won't fire the same press twice.
+            // Many gamepads report L2/R2 only as motion axes, so synthesize digital key events for the hub.
             val l2Value = maxOf(
                 event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
                 event.getAxisValue(MotionEvent.AXIS_BRAKE)
@@ -216,8 +205,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
         zr.darkniusx.ui.util.AudioUtil.init(this)
         BgmManager.init(this)
 
-        // Pitch-black window background so the shared-element morph to pure black from
-        // Manager's HomeScreen hands off with zero flash before the first Compose frame.
+        // Black window background avoids a flash during handoff from MainActivity before the first Compose frame.
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -236,8 +224,6 @@ class ZXGameSpaceActivity : ComponentActivity() {
         }
 
         setContent {
-            // Material You straight through: the shell reads the same dynamic palette as the
-            // manager, in whichever mode the system is in, so there is no branded dark room.
             AZenithTheme {
                 val context = LocalContext.current
                 val settingsPrefs = remember {
@@ -307,7 +293,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         StatusBarGuard.restoreIfPending(this)
-        // This window owns direction-key dispatch while GameSpace is foreground.
+        // Reclaim direction-key dispatch after returning from another activity.
         wireGamepadDirectionRepeat()
         ZXSidePanelService.hide(this)
         zr.darkniusx.ui.util.AudioUtil.onActivityResume(this)
