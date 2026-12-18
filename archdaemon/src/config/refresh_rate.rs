@@ -20,9 +20,6 @@ use crate::core::APP_MONITOR_FILE;
 use crate::{log_info, log_warn};
 use crate::shell::systemv;
 
-// ---------------------------------------------------------------------------
-// get_current_refresh_rate
-// ---------------------------------------------------------------------------
 pub fn get_current_refresh_rate() -> i32 {
     let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
         return -1;
@@ -39,9 +36,6 @@ pub fn get_current_refresh_rate() -> i32 {
     refresh_rate
 }
 
-// ---------------------------------------------------------------------------
-// get_max_refresh_rate
-// ---------------------------------------------------------------------------
 pub fn get_max_refresh_rate() -> i32 {
     let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
         log_warn!("refresh", "app monitor file missing path={} default_max=60Hz", APP_MONITOR_FILE);
@@ -59,13 +53,8 @@ pub fn get_max_refresh_rate() -> i32 {
     if max_rr > 0 { max_rr } else { 60 }
 }
 
-// ---------------------------------------------------------------------------
-// apply_dynamic_refresh_rate
-// ---------------------------------------------------------------------------
 pub fn apply_dynamic_refresh_rate(target_rr: i32) {
-    // No hardware-max capping (explicitly dropped per user request): the
-    // value requested is applied as-is. darkniusx-profilesettings clamps
-    // unsupported rates itself if needed.
+    // Apply target_rr without capping; darkniusx-profilesettings clamps unsupported rates if needed.
     log_info!("refresh", "refresh rate changed target={}Hz applied={}Hz", target_rr, target_rr);
     systemv(&format!("darkniusx-profilesettings setrefreshrates {target_rr}"));
 }

@@ -19,9 +19,6 @@ use crate::{log_debug, log_info};
 use crate::shell::systemv;
 use crate::sysprop::get_or_default;
 
-// ---------------------------------------------------------------------------
-// apply_smart_renderer
-// ---------------------------------------------------------------------------
 pub fn apply_smart_renderer(target_type: &str, saved_ref: &mut [u8], saved_sys: &mut [u8]) -> bool {
     if target_type == "default" || target_type.is_empty() {
         return false;

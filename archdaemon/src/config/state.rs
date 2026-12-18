@@ -29,7 +29,6 @@ fn profile_mode_name(mode: ProfileMode) -> &'static str {
     }
 }
 
-// Called from profile.rs via crate::config::state::save_daemon_state
 pub fn save_daemon_state(ctx: &crate::core::DaemonContext) {
     let content = format!(
         "saved_renderer={}\n\

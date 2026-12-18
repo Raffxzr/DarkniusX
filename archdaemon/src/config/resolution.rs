@@ -21,9 +21,6 @@ use crate::{log_debug, log_error, log_info, log_warn};
 use crate::shell::{CmdResult, systemv_capture_both};
 use std::sync::OnceLock;
 
-// ---------------------------------------------------------------------------
-// Capability probe (Stage 3)
-// ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameCapability {
     /// Android 14+: `cmd game set` with custom mode + `list-configs`.
@@ -69,12 +66,10 @@ fn fallback_capability_from_sdk(sdk: i32) -> GameCapability {
     }
 }
 
-/// Probes `cmd game help` once at startup (cached). Never uses `--help`,
-/// and ignores rc=255 because AOSP's `ShellCommand.handleDefaultCommands("help")`
-/// returns `-1`.
+/// Probe `cmd game help` once and cache the capability.
+/// Ignores rc=255 because AOSP's `ShellCommand` returns `-1` for `help` (and rejects `--help`).
 pub fn probe_game_capability() -> GameCapability {
     *GAME_CAPABILITY.get_or_init(|| {
-        // Never use `--help`; `cmd game help` returns rc=255 (-1) even on success.
         let res = systemv_capture_both("cmd game help");
         let parsed = parse_help_capability(&res.output);
         if parsed != GameCapability::None {
@@ -129,9 +124,6 @@ fn run_res_cmd(cmd: &str) -> (CmdResult, bool) {
     (res, !has_err)
 }
 
-// ---------------------------------------------------------------------------
-// get_prop_int
-// ---------------------------------------------------------------------------
 fn get_prop_int(prop: &str) -> i32 {
     let val = get_or_default(prop, "");
     match val.trim().parse::<i32>() {
@@ -143,9 +135,6 @@ fn get_prop_int(prop: &str) -> i32 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Value normalization (Stage 2)
-// ---------------------------------------------------------------------------
 const LEGACY_VALID_RATIOS: &[&str] = &[
     "0.3", "0.35", "0.4", "0.45", "0.5", "0.55", "0.6", "0.65", "0.7", "0.75", "0.8", "0.85", "0.9",
 ];
@@ -249,9 +238,6 @@ fn normalize_fps(raw: &str, sdk: i32) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Snapshot & Restore helpers (Stage 4)
-// ---------------------------------------------------------------------------
 fn parse_mode_block(configs_out: &str, mode_num: u8) -> (bool, Option<String>, Option<String>) {
     let needle = format!("Game Mode:{mode_num},");
     let Some(start) = configs_out.find(&needle) else {
@@ -296,8 +282,7 @@ fn parse_current_mode(modes_out: &str) -> Option<String> {
 fn capture_game_snapshot(pkg: &str, cap: GameCapability) -> GameSnapshot {
     let mut snap = GameSnapshot::default();
 
-    // Capture any pre-existing device_config game_overlay entry so we never
-    // wipe a value AZenith did not create.
+    // Save any pre-existing game_overlay value so restore never wipes user or ROM entries.
     let dc_res = systemv_capture_both(&format!("cmd device_config get game_overlay {pkg}"));
     if dc_res.exit_code == 0 {
         let v = dc_res.output.trim();
@@ -466,9 +451,6 @@ fn restore_from_snapshot(pkg: &str, snap: Option<&GameSnapshot>, cap: GameCapabi
     }
 }
 
-// ---------------------------------------------------------------------------
-// Post-apply verification (Stage 6)
-// ---------------------------------------------------------------------------
 fn verify_a14_custom_applied(pkg: &str, expected_downscale: &str) -> bool {
     let res = systemv_capture_both(&format!("cmd game list-configs {pkg}"));
     if res.exit_code != 0 || output_has_error(&res.output) {
@@ -512,8 +494,7 @@ fn verify_a14_custom_applied(pkg: &str, expected_downscale: &str) -> bool {
     true
 }
 
-/// Verifies DOWNSCALED compat override via `dumpsys platform_compat` for A12/A13.
-/// UNTESTED on live Android 12/13 hardware (no device).
+/// Verify the `DOWNSCALED` compat override on Android 12/13 (untested on live A12/A13 hardware).
 fn verify_platform_compat_downscale(pkg: &str, expected_downscale: &str) -> bool {
     if IS_DEFAULT!(expected_downscale) {
         return true;
@@ -534,9 +515,7 @@ fn verify_platform_compat_downscale(pkg: &str, expected_downscale: &str) -> bool
     true
 }
 
-// ---------------------------------------------------------------------------
-// apply_a12_downscale (Android 12 / 12L — UNTESTED, no device)
-// ---------------------------------------------------------------------------
+/// Android 12/12L downscale path (untested on live hardware).
 fn apply_a12_downscale(pkg: &str, downscale: &str) -> bool {
     if IS_DEFAULT!(downscale) {
         log_warn!("resolution", "A12 downscale path skipped pkg={pkg}: no downscale ratio");
@@ -553,10 +532,7 @@ fn apply_a12_downscale(pkg: &str, downscale: &str) -> bool {
     true
 }
 
-// ---------------------------------------------------------------------------
-// apply_a13_mode2 (Android 13 — UNTESTED, no device)
-// Handles "--mode 2 not supported" via device_config pre-seed + short wait.
-// ---------------------------------------------------------------------------
+/// Android 13 mode-2 path; pre-seeds `device_config` if `--mode 2` is unsupported (untested on live hardware).
 fn apply_a13_mode2(
     pkg: &str,
     user_id: &str,
@@ -627,10 +603,7 @@ fn apply_a13_mode2(
     (true, true)
 }
 
-// ---------------------------------------------------------------------------
-// apply_game_set_custom (Android 14+, custom mode 4, preserves ROM mode 2)
-// Note: Android 14 is UNTESTED (live-verified on Android 16).
-// ---------------------------------------------------------------------------
+/// Android 14+ custom mode 4 path preserving ROM mode 2 (verified on A16; A14 untested).
 fn apply_game_set_custom(pkg: &str, user_id: &str, downscale: &str, fps: &str) -> bool {
     let mut cmd = format!("cmd game set --user {user_id}");
 
@@ -646,9 +619,7 @@ fn apply_game_set_custom(pkg: &str, user_id: &str, downscale: &str, fps: &str) -
     ok
 }
 
-// ---------------------------------------------------------------------------
-// apply_legacy (Android 12 fallback)
-// ---------------------------------------------------------------------------
+/// Android 12 `device_config` fallback path.
 fn apply_legacy(pkg: &str, downscale: &str, fps: &str, prev_dc: Option<&str>) -> bool {
     let mut config = String::from("mode=2");
 
@@ -666,7 +637,6 @@ fn apply_legacy(pkg: &str, downscale: &str, fps: &str, prev_dc: Option<&str>) ->
 
     let (_, ok_mode) = run_res_cmd(&format!("cmd game mode 2 {pkg}"));
     if !ok_mode {
-        // Clean up orphan device_config entry on partial failure.
         log_warn!(
             "resolution",
             "apply_legacy partial failure pkg={pkg}, reverting device_config"
@@ -677,9 +647,6 @@ fn apply_legacy(pkg: &str, downscale: &str, fps: &str, prev_dc: Option<&str>) ->
     true
 }
 
-// ---------------------------------------------------------------------------
-// apply_resolution_target
-// ---------------------------------------------------------------------------
 pub fn apply_resolution_target(ctx: &mut DaemonContext, pkg: &str, downscale: &str, fps: &str) -> bool {
     let first_for_pkg = ctx.render.last_resolution_log_pkg.as_deref() != Some(pkg);
     if first_for_pkg {
@@ -829,9 +796,6 @@ pub fn apply_resolution_target(ctx: &mut DaemonContext, pkg: &str, downscale: &s
     true
 }
 
-// ---------------------------------------------------------------------------
-// restore_resolution_target
-// ---------------------------------------------------------------------------
 pub fn restore_resolution_target(ctx: &mut DaemonContext, pkg: &str) {
     if !ctx.render.resolution_applied {
         return;
