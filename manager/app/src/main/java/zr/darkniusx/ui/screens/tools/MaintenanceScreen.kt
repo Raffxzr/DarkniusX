@@ -79,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +111,7 @@ import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.component.middleShape
 import zr.darkniusx.ui.component.rememberConfirmDialog
 import zr.darkniusx.ui.component.topShape
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.ToolEmptyState
 import zr.darkniusx.ui.screens.ToolErrorCard
@@ -121,6 +123,7 @@ import zr.darkniusx.ui.screens.cleanerIntervalLabel
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
 import zr.darkniusx.ui.util.RebootManager
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 import java.util.Locale
 
 private val CLEANER_INTERVAL_PRESETS_MIN = listOf(0L, 60L, 180L, 360L, 720L, 1440L)
@@ -129,10 +132,10 @@ private val DOZE_DELAY_PRESETS_SEC = listOf(10L, 30L, 60L, 120L, 300L, 600L, 180
 @Composable
 fun MaintenanceScreen(
     navController: NavController,
-    initialSection: String? = null
+    initialSection: String? = null,
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
 ) {
     val context = LocalContext.current
-    val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -140,12 +143,15 @@ fun MaintenanceScreen(
     val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
-    var cleanerStatus by remember { mutableStateOf<CleanerStatus?>(null) }
-    var fstrimStatus by remember { mutableStateOf<FstrimStatus?>(null) }
-    var dozeStatus by remember { mutableStateOf<DozeStatus?>(null) }
-    var installedApps by remember { mutableStateOf<List<InstalledAppMeta>>(emptyList()) }
+    var cleanerStatus by remember { mutableStateOf(toolsViewModel.cleanerStatus) }
+    var fstrimStatus by remember { mutableStateOf(toolsViewModel.fstrimStatus) }
+    var dozeStatus by remember { mutableStateOf(toolsViewModel.dozeStatus) }
+    var installedApps by remember { mutableStateOf(toolsViewModel.installedApps) }
 
-    var isLoading by remember { mutableStateOf(true) }
+    val hasCached = remember {
+        cleanerStatus != null || fstrimStatus != null || dozeStatus != null
+    }
+    var isLoading by remember { mutableStateOf(!hasCached) }
     var isRunningCleaner by remember { mutableStateOf(false) }
     var isRunningFstrim by remember { mutableStateOf(false) }
     var isMutating by remember { mutableStateOf(false) }
@@ -153,9 +159,25 @@ fun MaintenanceScreen(
     var isPartialError by remember { mutableStateOf(false) }
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
 
+    val initialScrollIndex = remember(initialSection) {
+        if (!hasCached || initialSection == null) {
+            0
+        } else {
+            val headerOffset = if (RebootManager.pendingReboot.value) 1 else 0
+            val sectionOffset = when (initialSection.lowercase(Locale.US)) {
+                "cleaner" -> 0
+                "fstrim" -> if (cleanerStatus != null) 1 else 0
+                "doze" -> (if (cleanerStatus != null) 1 else 0) + (if (fstrimStatus != null) 1 else 0)
+                else -> 0
+            }
+            headerOffset + sectionOffset
+        }
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+
     var showExcludedSheet by remember { mutableStateOf(false) }
     var excludedSearch by remember { mutableStateOf("") }
-    var scrolledToInitial by remember { mutableStateOf(false) }
+    var scrolledToInitial by remember { mutableStateOf(hasCached && initialSection != null) }
 
     val rebootConfirmDialog = rememberConfirmDialog(
         onConfirm = { Shell.cmd("svc power reboot || reboot").submit() }
@@ -171,7 +193,7 @@ fun MaintenanceScreen(
             val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
             val dozeDef = async(Dispatchers.IO) { DarkniusToolsRepository.dozeStatus() }
             val appsDef = async(Dispatchers.IO) {
-                if (installedApps.isEmpty()) DarkniusToolsRepository.loadInstalledApps(context) else installedApps
+                toolsViewModel.ensureInstalledApps(context)
             }
 
             val cleanerRes = cleanerDef.await()
@@ -179,9 +201,18 @@ fun MaintenanceScreen(
             val dozeRes = dozeDef.await()
             installedApps = appsDef.await()
 
-            cleanerRes.onSuccess { cleanerStatus = it }
-            fstrimRes.onSuccess { fstrimStatus = it }
-            dozeRes.onSuccess { dozeStatus = it }
+            cleanerRes.onSuccess {
+                cleanerStatus = it
+                toolsViewModel.updateCleaner(it)
+            }
+            fstrimRes.onSuccess {
+                fstrimStatus = it
+                toolsViewModel.updateFstrim(it)
+            }
+            dozeRes.onSuccess {
+                dozeStatus = it
+                toolsViewModel.updateDoze(it)
+            }
 
             val taggedErrors = listOfNotNull(
                 cleanerRes.exceptionOrNull()?.let { err -> "Cache Cleaner: ${err.message ?: err.javaClass.simpleName}" },
@@ -198,7 +229,7 @@ fun MaintenanceScreen(
 
     LaunchedEffect(Unit) {
         RebootManager.refreshModuleFlag()
-        loadData(initial = true)
+        loadData(initial = !hasCached)
     }
 
     LaunchedEffect(isLoading, initialSection) {
@@ -353,7 +384,9 @@ fun MaintenanceScreen(
                                         isRunningCleaner = true
                                         DarkniusToolsRepository.cleanerRun().fold(
                                             onSuccess = { res ->
-                                                cleanerStatus = cleanerStatus?.copy(lastRun = res)
+                                                cleanerStatus = cleanerStatus?.copy(lastRun = res)?.also {
+                                                    toolsViewModel.updateCleaner(it)
+                                                }
                                                 snackbarHostState.showSnackbar(
                                                     context.getString(
                                                         R.string.cleaner_done_snackbar,
@@ -420,7 +453,10 @@ fun MaintenanceScreen(
                                         scope.launch {
                                             isMutating = true
                                             DarkniusToolsRepository.cleanerSetSchedule(mins).fold(
-                                                onSuccess = { cleanerStatus = it },
+                                                onSuccess = {
+                                                    cleanerStatus = it
+                                                    toolsViewModel.updateCleaner(it)
+                                                },
                                                 onFailure = { err ->
                                                     snackbarHostState.showSnackbar(
                                                         err.message ?: context.getString(R.string.tools_status_unknown)
@@ -516,7 +552,9 @@ fun MaintenanceScreen(
                                         isRunningFstrim = true
                                         DarkniusToolsRepository.fstrimRun().fold(
                                             onSuccess = { res ->
-                                                fstrimStatus = fstrimStatus?.copy(lastRun = res)
+                                                fstrimStatus = fstrimStatus?.copy(lastRun = res)?.also {
+                                                    toolsViewModel.updateFstrim(it)
+                                                }
                                                 snackbarHostState.showSnackbar(
                                                     context.getString(
                                                         R.string.fstrim_done_snackbar,
@@ -626,6 +664,7 @@ fun MaintenanceScreen(
                                             DarkniusToolsRepository.dozeSetGms(checked).fold(
                                                 onSuccess = { updated ->
                                                     dozeStatus = updated
+                                                    toolsViewModel.updateDoze(updated)
                                                     if (hadOverlays || updated.patchedCount > 0) {
                                                         RebootManager.markRebootRequired("tools_doze_overlay")
                                                     }
@@ -656,7 +695,10 @@ fun MaintenanceScreen(
                                                 enabled = checked,
                                                 delaySecs = doze.screenOffDelaySecs
                                             ).fold(
-                                                onSuccess = { dozeStatus = it },
+                                                onSuccess = {
+                                                    dozeStatus = it
+                                                    toolsViewModel.updateDoze(it)
+                                                },
                                                 onFailure = { err ->
                                                     snackbarHostState.showSnackbar(
                                                         err.message ?: context.getString(R.string.tools_status_unknown)
@@ -685,7 +727,10 @@ fun MaintenanceScreen(
                                                 enabled = doze.deepSleepEnabled,
                                                 delaySecs = sec
                                             ).fold(
-                                                onSuccess = { dozeStatus = it },
+                                                onSuccess = {
+                                                    dozeStatus = it
+                                                    toolsViewModel.updateDoze(it)
+                                                },
                                                 onFailure = { err ->
                                                     snackbarHostState.showSnackbar(
                                                         err.message ?: context.getString(R.string.tools_status_unknown)
@@ -733,6 +778,7 @@ fun MaintenanceScreen(
                                         DarkniusToolsRepository.dozeReplayOverlay().fold(
                                             onSuccess = { updated ->
                                                 dozeStatus = updated
+                                                toolsViewModel.updateDoze(updated)
                                                 if (updated.patchedCount > 0) {
                                                     RebootManager.markRebootRequired("tools_doze_overlay")
                                                 }
@@ -854,7 +900,10 @@ fun MaintenanceScreen(
                                             scope.launch {
                                                 isMutating = true
                                                 DarkniusToolsRepository.cleanerExcludeToggle(app.packageName).fold(
-                                                    onSuccess = { cleanerStatus = it },
+                                                    onSuccess = {
+                                                        cleanerStatus = it
+                                                        toolsViewModel.updateCleaner(it)
+                                                    },
                                                     onFailure = { err ->
                                                         snackbarHostState.showSnackbar(
                                                             err.message ?: context.getString(R.string.tools_status_unknown)
@@ -894,7 +943,10 @@ fun MaintenanceScreen(
                                                 scope.launch {
                                                     isMutating = true
                                                     DarkniusToolsRepository.cleanerExcludeToggle(app.packageName).fold(
-                                                        onSuccess = { cleanerStatus = it },
+                                                        onSuccess = {
+                                                            cleanerStatus = it
+                                                            toolsViewModel.updateCleaner(it)
+                                                        },
                                                         onFailure = { err ->
                                                             snackbarHostState.showSnackbar(
                                                                 err.message ?: context.getString(R.string.tools_status_unknown)
