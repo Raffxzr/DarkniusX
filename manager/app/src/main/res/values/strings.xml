@@ -955,6 +955,8 @@
     <string name="lod_global_note">Global scope is active. Your selected apps below remain saved for when you switch back to Selected apps.</string>
     <string name="lod_section_apps">Applications (%1$d selected)</string>
     <string name="lod_empty_apps">No apps match the current search or filter.</string>
+    <string name="pixel_lod_title">Pixel LOD</string>
+    <string name="pixel_lod_desc">Override ANGLE texture LOD offset for this app</string>
 
     <string name="flush_title">RAM Flush</string>
     <string name="flush_loading">Reading memory stats and whitelist…</string>
