@@ -168,6 +168,16 @@ fun AppSettingsScreen(
         if (supportsThreadedRenderer) add("skiaglthreaded")
     }
 
+    val pixelLodModes = listOf(
+        stringResource(R.string.default_label),
+        stringResource(R.string.lod_level_off),
+        "+1",
+        "+2",
+        "+3",
+        "+4"
+    )
+    val pixelLodValues = listOf("default", "off", "1", "2", "3", "4")
+
     val defaultLabel = stringResource(R.string.default_label)
     
     val rawRefreshModes = remember { getSupportedRefreshRates(context) }
@@ -389,6 +399,19 @@ fun AppSettingsScreen(
                                     onItemSelected = { index ->
                                         val value = rendererValues[index]
                                         packageName?.let { viewModel.updateSetting(it, "renderer", value) }
+                                    }
+                                )
+                            }
+                            add {
+                                ExpressiveDropdownItem(
+                                    icon = Icons.Rounded.GridView,
+                                    title = stringResource(R.string.pixel_lod_title),
+                                    summary = stringResource(R.string.pixel_lod_desc),
+                                    items = pixelLodModes,
+                                    selectedIndex = pixelLodValues.indexOfFirst { it.equals(displayConfig.pixel_lod, ignoreCase = true) }.coerceAtLeast(0),
+                                    onItemSelected = { index ->
+                                        val value = pixelLodValues[index]
+                                        packageName?.let { viewModel.updateSetting(it, "pixel_lod", value) }
                                     }
                                 )
                             }
