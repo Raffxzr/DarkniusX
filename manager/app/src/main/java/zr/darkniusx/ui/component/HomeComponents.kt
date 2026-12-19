@@ -495,81 +495,91 @@ fun BannerCard(
                     statusTextColor
                 }
 
-                Column(
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 24.dp, bottom = 20.dp)
-                        .animateContentSize(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)), 
-                    horizontalAlignment = Alignment.Start
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Surface(
-                        color = if (isBlurEnabled) Color.Transparent else statusBgColor,
-                        shape = CircleShape,
-                        modifier = if (isBlurEnabled) {
-                            Modifier.bannerFrostedGlass(
-                                hazeState = bannerHazeState,
-                                tintColor = frostedStatusTint
-                            )
-                        } else {
-                            Modifier.clip(CircleShape)
-                        }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .animateContentSize(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isBlurEnabled) 6.dp else 4.dp)
                     ) {
-                        AnimatedContent(
-                            targetState = status,
-                            transitionSpec = {
-                                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
-                            },
-                            label = "BannerStatusTextAnim"
-                        ) { targetStatus ->
-                            Text(
-                                text = targetStatus, 
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), 
-                                fontWeight = FontWeight.Bold,
-                                color = bannerStatusTextColor
-                            )
-                        }
-                    }
-
-
-                    if (pid.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(if (isBlurEnabled) 6.dp else 4.dp))
                         Surface(
-                            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
+                            color = if (isBlurEnabled) Color.Transparent else statusBgColor,
                             shape = CircleShape,
-                            modifier = if (isBlurEnabled) {
-                                Modifier.bannerFrostedGlass(
-                                    hazeState = bannerHazeState,
-                                    tintColor = cardFrostedTint
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .then(
+                                    if (isBlurEnabled) {
+                                        Modifier.bannerFrostedGlass(
+                                            hazeState = bannerHazeState,
+                                            tintColor = frostedStatusTint
+                                        )
+                                    } else {
+                                        Modifier.clip(CircleShape)
+                                    }
                                 )
-                            } else {
-                                Modifier.clip(CircleShape)
-                            }
                         ) {
                             AnimatedContent(
-                                targetState = pid,
+                                targetState = status,
                                 transitionSpec = {
                                     fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
                                 },
-                                label = "BannerPidAnim"
-                            ) { targetPid ->
+                                label = "BannerStatusTextAnim"
+                            ) { targetStatus ->
                                 Text(
-                                    text = stringResource(R.string.pid_format, targetPid),
+                                    text = targetStatus,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold, 
-                                    color = if (isBlurEnabled) colorScheme.onSurface.copy(alpha = 0.88f) else colorScheme.onPrimaryContainer
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = bannerStatusTextColor
                                 )
                             }
                         }
-                    }
-                }
 
-                if (trailingPill != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 24.dp, bottom = 20.dp)
-                    ) {
+                        if (pid.isNotEmpty()) {
+                            Surface(
+                                color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                modifier = if (isBlurEnabled) {
+                                    Modifier.bannerFrostedGlass(
+                                        hazeState = bannerHazeState,
+                                        tintColor = cardFrostedTint
+                                    )
+                                } else {
+                                    Modifier.clip(CircleShape)
+                                }
+                            ) {
+                                AnimatedContent(
+                                    targetState = pid,
+                                    transitionSpec = {
+                                        fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
+                                    },
+                                    label = "BannerPidAnim"
+                                ) { targetPid ->
+                                    Text(
+                                        text = stringResource(R.string.pid_format, targetPid),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (isBlurEnabled) colorScheme.onSurface.copy(alpha = 0.88f) else colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (trailingPill != null) {
                         trailingPill(bannerHazeState)
                     }
                 }
