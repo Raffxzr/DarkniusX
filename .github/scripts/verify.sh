@@ -40,8 +40,13 @@ sed -i "s/versionCode =.*/versionCode = $VERSION_CODE/" "$GRADLE_FILE"
 sed -i "s/versionName =.*/versionName = \"$FULL_VERSION\"/" "$GRADLE_FILE"
 
 # Checked-in Cargo.toml files default to 1.0.0; CI injects the release version here.
+# Cargo manifests require 3-part SemVer (MAJOR.MINOR.PATCH), so pad 2-part versions like "1.2" to "1.2.0".
+CARGO_VERSION="$VERSION"
+if [[ "$CARGO_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+	CARGO_VERSION="${CARGO_VERSION}.0"
+fi
 for cargo_toml in "${CARGO_TOMLS[@]}"; do
-	sed -i "s/^version = .*/version = \"$VERSION\"/" "$cargo_toml"
+	sed -i "s/^version = .*/version = \"$CARGO_VERSION\"/" "$cargo_toml"
 done
 
 # Embed the full version in archdaemon for the module.prop check.
