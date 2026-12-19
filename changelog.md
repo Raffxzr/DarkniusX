@@ -1,3 +1,11 @@
+## DarkniusX 1.2 (Void)
+### • Changelog
+- Fixed main pager tab transitions teleporting across 3 to 4 tabs by using continuous pixel-based horizontal scrolling
+- Removed the blocking loading skeleton when opening the Tools tab by prefetching tool summaries in a shared `ToolsViewModel`
+- Eliminated the screen blink when opening Tools and Device Maintenance subscreens (Pixel LOD Scaler, RAM Flush, Cache Cleaner, Storage Fstrim, GMS Doze, and App Freezer & Debloater) so transitions match Tweaks subscreens
+- Updated the `@ZrPrjkt` Telegram release bot post to use a banner photo card with structured Download, Changelogs, Credits, Channel, Support, GitHub, and Source Code links while keeping `.zip` uploads on `@DarkniusX`
+
+
 ## DarkniusX 1.1.0 (Void)
 ### • Changelog
 - Aligned the Home banner status pill (`Running`) inline with the PID badge and Game Space button
