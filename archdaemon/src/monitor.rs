@@ -158,6 +158,7 @@ pub fn reload_gamelist_cache_at(ctx: &mut crate::core::DaemonContext, path: &str
         set!(resolution_downscale, "resolution_downscale");
         set!(resolution_fps, "resolution_fps");
         set!(bypass_charging, "bypass_charging");
+        set!(pixel_lod, "pixel_lod");
         new_cache.push(entry);
     }
 
@@ -210,7 +211,7 @@ mod tests {
 
     const APP_STATUS_NONGAME: &str = "focused_app bin.mt.plus.canary 5555 10002\nscreen_awake 1\nbattery_saver 0\nzen_mode 0\nbattery_level 80\nis_charging 1\napp_name MT Manager\nrefresh_rate 120\nmax_refresh_rate 120\n";
 
-    const GAMELIST_JSON: &str = r#"{ "com.test.game": { "perf_lite_mode": "true", "dnd_on_gaming": "true", "app_priority": "true", "game_preload": "false", "refresh_rate": "120", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "false" }, "com.other.game": { "perf_lite_mode": "false", "dnd_on_gaming": "false", "app_priority": "false", "game_preload": "false", "refresh_rate": "default", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "true" } }"#;
+    const GAMELIST_JSON: &str = r#"{ "com.test.game": { "perf_lite_mode": "true", "dnd_on_gaming": "true", "app_priority": "true", "game_preload": "false", "refresh_rate": "120", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "false", "pixel_lod": "2" }, "com.other.game": { "perf_lite_mode": "false", "dnd_on_gaming": "false", "app_priority": "false", "game_preload": "false", "refresh_rate": "default", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "true" } }"#;
 
     #[test]
     fn detection_chain_game_and_nongame() {
@@ -240,6 +241,7 @@ mod tests {
             assert_eq!(gs.as_deref(), Some("com.test.game"), "round {round}");
             assert_eq!(opts.field_as_str(&opts.refresh_rate), "120");
             assert_eq!(opts.field_as_str(&opts.dnd_on_gaming), "true");
+            assert_eq!(opts.field_as_str(&opts.pixel_lod), "2");
 
             let nongame_path = tmp_file("appstatus", APP_STATUS_NONGAME);
             read_app_status_at(nongame_path.to_str().unwrap(), &mut ctx.current_system_cache);
