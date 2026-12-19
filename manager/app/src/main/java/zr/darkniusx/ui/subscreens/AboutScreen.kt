@@ -286,9 +286,7 @@ fun AboutScreen(navController: NavController) {
                                 supportingContent = { Text(stringResource(R.string.str_creator_maintainer)) },
                                 leadingContent = {
                                     Image(
-                                        painter = rememberDrawablePainter(
-                                            context.applicationInfo.loadIcon(context.packageManager)
-                                        ),
+                                        painter = painterResource(R.drawable.avatar_raffxzr),
                                         contentDescription = "Raffxzr",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(48.dp).clip(CircleShape)
@@ -304,6 +302,14 @@ fun AboutScreen(navController: NavController) {
                                                 painter = painterResource(id = R.drawable.ic_github),
                                                 contentDescription = stringResource(R.string.cd_github),
                                                 modifier = Modifier.size(29.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(onClick = { openLink("https://t.me/Faranzz04") }) {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_telegram),
+                                                contentDescription = stringResource(R.string.cd_telegram),
+                                                modifier = Modifier.size(26.dp),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -456,30 +462,74 @@ fun AboutScreen(navController: NavController) {
                         },
                         {
                             ExpressiveListItem(
+                                onClick = { openLink("https://t.me/WeAreRavenS") },
                                 headlineContent = { Text(text = stringResource(R.string.str_credit_weare_ravens), fontWeight = FontWeight.SemiBold) },
                                 supportingContent = { Text(stringResource(R.string.str_credit_weare_ravens_desc)) },
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.BatterySaver) }
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Memory) },
+                                trailingContent = {
+                                    IconButton(onClick = { openLink("https://t.me/WeAreRavenS") }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_telegram),
+                                            contentDescription = stringResource(R.string.cd_telegram),
+                                            modifier = Modifier.size(24.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             )
                         },
                         {
                             ExpressiveListItem(
+                                onClick = { openLink("https://github.com/taamarin/cleaner") },
                                 headlineContent = { Text(text = stringResource(R.string.str_credit_taamarin_cleaner), fontWeight = FontWeight.SemiBold) },
                                 supportingContent = { Text(stringResource(R.string.str_credit_taamarin_cleaner_desc)) },
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.CleaningServices) }
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.CleaningServices) },
+                                trailingContent = {
+                                    IconButton(onClick = { openLink("https://github.com/taamarin/cleaner") }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_github),
+                                            contentDescription = stringResource(R.string.cd_github),
+                                            modifier = Modifier.size(26.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             )
                         },
                         {
                             ExpressiveListItem(
+                                onClick = { openLink("https://github.com/Skyghost090/Extreme-Gms-Doze") },
                                 headlineContent = { Text(text = stringResource(R.string.str_credit_skyghost090), fontWeight = FontWeight.SemiBold) },
                                 supportingContent = { Text(stringResource(R.string.str_credit_skyghost090_desc)) },
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Layers) }
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.BatterySaver) },
+                                trailingContent = {
+                                    IconButton(onClick = { openLink("https://github.com/Skyghost090/Extreme-Gms-Doze") }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_github),
+                                            contentDescription = stringResource(R.string.cd_github),
+                                            modifier = Modifier.size(26.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             )
                         },
                         {
                             ExpressiveListItem(
+                                onClick = { openLink("https://github.com/gloeyisk/universal-gms-doze") },
                                 headlineContent = { Text(text = stringResource(R.string.str_credit_gloeyisk), fontWeight = FontWeight.SemiBold) },
                                 supportingContent = { Text(stringResource(R.string.str_credit_gloeyisk_desc)) },
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Build) }
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.BatterySaver) },
+                                trailingContent = {
+                                    IconButton(onClick = { openLink("https://github.com/gloeyisk/universal-gms-doze") }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_github),
+                                            contentDescription = stringResource(R.string.cd_github),
+                                            modifier = Modifier.size(26.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             )
                         }
                     )
