@@ -143,6 +143,7 @@ fun AppManagerScreen(navController: NavController) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
     var users by remember { mutableStateOf<List<AndroidUserInfo>>(emptyList()) }
@@ -561,6 +562,11 @@ fun AppManagerScreen(navController: NavController) {
 
                         Surface(
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                    fadeOutSpec = motionScheme.defaultEffectsSpec(),
+                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                )
                                 .fillMaxWidth()
                                 .padding(bottom = 2.dp)
                                 .clip(shape),
