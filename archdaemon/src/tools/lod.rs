@@ -315,6 +315,112 @@ where
     ToolResponse::ok_serialize(&LodStatus::from(cfg))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerAppLodOverride {
+    Inherit,
+    Off,
+    Level(u8),
+}
+
+pub fn parse_per_app_override(raw: &str) -> PerAppLodOverride {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" | "0" => PerAppLodOverride::Off,
+        "1" => PerAppLodOverride::Level(1),
+        "2" => PerAppLodOverride::Level(2),
+        "3" => PerAppLodOverride::Level(3),
+        "4" => PerAppLodOverride::Level(4),
+        _ => PerAppLodOverride::Inherit,
+    }
+}
+
+pub fn build_per_app_config(pkg: &str, raw_override: &str) -> Option<LodConfig> {
+    match parse_per_app_override(raw_override) {
+        PerAppLodOverride::Inherit => None,
+        PerAppLodOverride::Off => Some(LodConfig {
+            level: 0,
+            scope: LodScope::Selected,
+            packages: Vec::new(),
+        }),
+        PerAppLodOverride::Level(level) => {
+            if !is_valid_package_name(pkg) {
+                return None;
+            }
+            Some(LodConfig {
+                level,
+                scope: LodScope::Selected,
+                packages: vec![pkg.to_string()],
+            })
+        }
+    }
+}
+
+pub fn baseline_differs_for_pkg(baseline: &LodConfig, target: &LodConfig, pkg: &str) -> bool {
+    let base_plan = build_apply_plan(baseline);
+    let target_plan = build_apply_plan(target);
+
+    let base_active_for_pkg = base_plan.prop_override.is_some()
+        && (base_plan.global_all_angle || base_plan.selection_pkgs.split(',').any(|p| p == pkg));
+    let target_active_for_pkg = target_plan.prop_override.is_some()
+        && (target_plan.global_all_angle || target_plan.selection_pkgs.split(',').any(|p| p == pkg));
+
+    if !base_active_for_pkg && !target_active_for_pkg {
+        return false;
+    }
+    if base_active_for_pkg != target_active_for_pkg {
+        return true;
+    }
+    base_plan.prop_override != target_plan.prop_override
+}
+
+/// Apply a temporary per-app ANGLE LOD override without mutating `lod.json`.
+/// Returns `true` when the active override for `pkg` changed and the app should restart.
+pub fn apply_per_app_lod(
+    ctx: &mut crate::core::DaemonContext,
+    pkg: &str,
+    raw_override: &str,
+) -> bool {
+    let Some(override_cfg) = build_per_app_config(pkg, raw_override) else {
+        return false;
+    };
+    let baseline = load_normalized_config(&tool_config_path(CONFIG_FILE));
+    if !baseline_differs_for_pkg(&baseline, &override_cfg, pkg) {
+        return false;
+    }
+    if let Err(err) = apply_config(&override_cfg) {
+        crate::log_warn!(
+            "tools::lod",
+            "per-app override failed pkg={pkg} value={raw_override} err={err}"
+        );
+        return false;
+    }
+    ctx.render.pixel_lod_applied = true;
+    crate::log_info!(
+        "tools::lod",
+        "per-app override applied pkg={pkg} value={raw_override}"
+    );
+    true
+}
+
+/// Restore the saved `lod.json` configuration after a per-app override session ends.
+pub fn restore_per_app_lod(ctx: &mut crate::core::DaemonContext) {
+    if !ctx.render.pixel_lod_applied {
+        return;
+    }
+    let baseline = load_normalized_config(&tool_config_path(CONFIG_FILE));
+    if let Err(err) = apply_config(&baseline) {
+        crate::log_warn!("tools::lod", "per-app restore failed err={err}");
+        return;
+    }
+    ctx.render.pixel_lod_applied = false;
+    crate::log_info!(
+        "tools::lod",
+        "per-app override restored level={} scope={:?} pkgs={}",
+        baseline.level,
+        baseline.scope,
+        baseline.packages.len()
+    );
+}
+
 /// Re-apply saved LOD state on boot because `debug.*` properties reset across reboots.
 pub fn restore_on_boot() {
     let path = tool_config_path(CONFIG_FILE);
@@ -540,6 +646,61 @@ mod tests {
         if let Some(dir) = path.parent() {
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn per_app_override_parsing_and_diffing() {
+        assert_eq!(parse_per_app_override("default"), PerAppLodOverride::Inherit);
+        assert_eq!(parse_per_app_override(""), PerAppLodOverride::Inherit);
+        assert_eq!(parse_per_app_override("invalid"), PerAppLodOverride::Inherit);
+        assert_eq!(parse_per_app_override("off"), PerAppLodOverride::Off);
+        assert_eq!(parse_per_app_override("0"), PerAppLodOverride::Off);
+        assert_eq!(parse_per_app_override("2"), PerAppLodOverride::Level(2));
+        assert_eq!(parse_per_app_override("4"), PerAppLodOverride::Level(4));
+
+        assert_eq!(build_per_app_config("com.example.game", "default"), None);
+        assert_eq!(build_per_app_config("bad;pkg", "2"), None);
+        assert_eq!(
+            build_per_app_config("com.example.game", "off"),
+            Some(LodConfig {
+                level: 0,
+                scope: LodScope::Selected,
+                packages: Vec::new(),
+            })
+        );
+        assert_eq!(
+            build_per_app_config("com.example.game", "3"),
+            Some(LodConfig {
+                level: 3,
+                scope: LodScope::Selected,
+                packages: vec!["com.example.game".into()],
+            })
+        );
+
+        let pkg = "com.example.game";
+        let base_off = LodConfig::default();
+        let target_off = build_per_app_config(pkg, "off").unwrap();
+        let target_l2 = build_per_app_config(pkg, "2").unwrap();
+        let target_l3 = build_per_app_config(pkg, "3").unwrap();
+        assert!(!baseline_differs_for_pkg(&base_off, &target_off, pkg));
+        assert!(baseline_differs_for_pkg(&base_off, &target_l2, pkg));
+
+        let base_other = LodConfig {
+            level: 2,
+            scope: LodScope::Selected,
+            packages: vec!["com.other.game".into()],
+        };
+        assert!(!baseline_differs_for_pkg(&base_other, &target_off, pkg));
+        assert!(baseline_differs_for_pkg(&base_other, &target_l2, pkg));
+
+        let base_global_l2 = LodConfig {
+            level: 2,
+            scope: LodScope::Global,
+            packages: Vec::new(),
+        };
+        assert!(!baseline_differs_for_pkg(&base_global_l2, &target_l2, pkg));
+        assert!(baseline_differs_for_pkg(&base_global_l2, &target_l3, pkg));
+        assert!(baseline_differs_for_pkg(&base_global_l2, &target_off, pkg));
     }
 
     #[test]
