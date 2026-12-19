@@ -9,6 +9,8 @@ set -euo pipefail
 #
 # Optional env:
 #   NOTIFY_TYPE    - "ci" (default), "release", or "info"
+#   RELEASE_STYLE  - "banner" (formatted photo card for @ZrPrjkt) or default
+#   RELEASE_DATE   - Optional DD-MM-YYYY date string (defaults to current UTC+7 date)
 #   TITLE          - Message header (default: "DarkniusX")
 #   VERSION        - Build number / version tag
 #   BUILD_VERSION  - Semantic version from `version` file
@@ -58,6 +60,8 @@ fi
 # Build Telegram HTML message safely and enforce caption/text length limits.
 CAPTION="$(
   NOTIFY_TYPE="$NOTIFY_TYPE" \
+  RELEASE_STYLE="${RELEASE_STYLE:-}" \
+  RELEASE_DATE="${RELEASE_DATE:-}" \
   TITLE="$TITLE" \
   VERSION="${VERSION:-}" \
   BUILD_VERSION="${BUILD_VERSION:-}" \
@@ -71,6 +75,7 @@ CAPTION="$(
   DOWNLOAD_URL="${DOWNLOAD_URL:-}" \
   HAS_FILE="$([ -n "$FILE" ] && [ -f "$FILE" ] && echo "1" || echo "0")" \
   python3 - <<'EOF'
+import datetime
 import html
 import os
 
@@ -78,6 +83,8 @@ def esc(s):
     return html.escape(s or "", quote=True)
 
 notify_type = os.environ.get("NOTIFY_TYPE", "ci").strip().lower()
+release_style = os.environ.get("RELEASE_STYLE", "").strip().lower()
+release_date = os.environ.get("RELEASE_DATE", "").strip()
 title = esc(os.environ.get("TITLE", "DarkniusX"))
 version = os.environ.get("VERSION", "").strip()
 build_version = os.environ.get("BUILD_VERSION", "").strip()
@@ -90,6 +97,36 @@ run_url = os.environ.get("RUN_URL", "").strip()
 release_url = os.environ.get("RELEASE_URL", "").strip()
 download_url = os.environ.get("DOWNLOAD_URL", "").strip()
 has_file = os.environ.get("HAS_FILE", "0") == "1"
+
+if notify_type == "release" and release_style == "banner":
+    if not release_date:
+        wib = datetime.timezone(datetime.timedelta(hours=7))
+        release_date = datetime.datetime.now(wib).strftime("%d-%m-%Y")
+    ver_label = version or (f"v{build_version}" if build_version else "latest")
+    banner_title = f"DarkniusX - {esc(build_type)}" if build_type else "DarkniusX"
+    dl_link = release_url or download_url or "https://github.com/Raffxzr/DarkniusX/releases/latest"
+    lines = [
+        f"<b>{banner_title}</b>",
+        f"Version : <code>{esc(ver_label)}</code>",
+        "Target : Android 10+ (Root)",
+        f"Release : {esc(release_date)}",
+        'Developer : <a href="https://t.me/Faranzz04">@Faranzz04</a>',
+        "",
+        f'📦 <a href="{esc(dl_link)}">Download</a>',
+        '📝 <a href="https://github.com/Raffxzr/DarkniusX/blob/main/changelog.md">Changelogs</a>',
+        '💡 <a href="https://github.com/Raffxzr/DarkniusX#credits--license">Credits</a>',
+        '✨ <a href="https://t.me/ZrPrjkt">Channel</a> | <a href="https://t.me/Faranzz04">Support &amp; Report Bug</a>',
+        '🌐 <a href="https://github.com/Raffxzr">GitHub</a> | <a href="https://github.com/Raffxzr/DarkniusX">Source Code</a>',
+        "",
+        '⭐ Support development by giving a <a href="https://github.com/Raffxzr/DarkniusX">Star on GitHub</a>!',
+        "",
+        "<b>Notes :</b>",
+        "• Supports KernelSU Next, KernelSU, Magisk, and APatch",
+        "• Disable upstream AZenith before flashing",
+        "• DWYOR",
+    ]
+    print("\n".join(lines))
+    raise SystemExit(0)
 
 # Telegram limit: 1024 chars for media captions, 4096 chars for plain text
 max_len = 1000 if has_file else 3900
