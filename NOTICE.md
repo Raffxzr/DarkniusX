@@ -44,10 +44,10 @@ limitations under the License.
 
 The DarkniusX feature set draws design and target references from the following community contributors and projects:
 
-- **@WeAreRavenS:** Thermal control, GMS Doze, and Android maintenance references
-- **taamarin/cleaner:** App cache cleaning path patterns and exclusion references
-- **@Skyghost090:** Pixel LOD scaling concept and ANGLE feature override reference
-- **@gloeyisk:** Android module maintenance and system utility references
+- **WeAreRavenS** (https://t.me/WeAreRavenS): Flush RAM reference
+- **taamarin** (https://github.com/taamarin/cleaner): Cache Cleaner reference
+- **Skyghost090** (https://github.com/Skyghost090/Extreme-Gms-Doze): GMS Doze reference
+- **gloeyisk** (https://github.com/gloeyisk/universal-gms-doze): GMS Doze reference
 
 ---
 
