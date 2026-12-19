@@ -82,6 +82,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,7 @@ import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.component.middleShape
 import zr.darkniusx.ui.component.rememberConfirmDialog
 import zr.darkniusx.ui.component.topShape
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.ToolBadgePill
 import zr.darkniusx.ui.screens.ToolEmptyState
@@ -119,6 +121,7 @@ import zr.darkniusx.ui.screens.formatRootManagerName
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
 import zr.darkniusx.ui.util.RebootManager
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 import java.util.Locale
 
 private enum class AppManagerFilter {
@@ -136,7 +139,10 @@ private data class ManagedAppRow(
 )
 
 @Composable
-fun AppManagerScreen(navController: NavController) {
+fun AppManagerScreen(
+    navController: NavController,
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
+) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -146,12 +152,13 @@ fun AppManagerScreen(navController: NavController) {
     val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
-    var users by remember { mutableStateOf<List<AndroidUserInfo>>(emptyList()) }
-    var selectedUserId by rememberSaveable { mutableIntStateOf(-1) }
-    var appsResponse by remember { mutableStateOf<AppsListResponse?>(null) }
-    val cachedLabels = remember { mutableStateMapOf<String, String>() }
+    var users by remember { mutableStateOf(toolsViewModel.appsUsers) }
+    var selectedUserId by rememberSaveable { mutableIntStateOf(toolsViewModel.selectedUserId) }
+    var appsResponse by remember { mutableStateOf(toolsViewModel.appsResponse) }
+    val cachedLabels = toolsViewModel.cachedAppLabels
 
-    var isLoading by remember { mutableStateOf(true) }
+    val hasCached = remember { users.isNotEmpty() && appsResponse != null }
+    var isLoading by remember { mutableStateOf(!hasCached) }
     var activePkgMutation by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
@@ -172,11 +179,7 @@ fun AppManagerScreen(navController: NavController) {
         coroutineScope {
             val listDef = async(Dispatchers.IO) { DarkniusToolsRepository.appsList(uid) }
             val labelsDef = async(Dispatchers.IO) {
-                if (refreshLabels || cachedLabels.isEmpty()) {
-                    DarkniusToolsRepository.loadInstalledApps(context)
-                } else {
-                    emptyList()
-                }
+                toolsViewModel.ensureInstalledApps(context, force = refreshLabels)
             }
 
             val listRes = listDef.await()
@@ -193,10 +196,11 @@ fun AppManagerScreen(navController: NavController) {
                         knownLabels = cachedLabels
                     )
                     if (archiveLabels.isNotEmpty()) {
-                        cachedLabels.putAll(archiveLabels)
+                        toolsViewModel.putAppLabels(archiveLabels)
                     }
                     appsResponse = response
                     selectedUserId = response.userId
+                    toolsViewModel.updateAppsResponse(response)
                 },
                 onFailure = { err ->
                     errorMsg = err.message ?: context.getString(R.string.tools_status_unknown)
@@ -215,6 +219,7 @@ fun AppManagerScreen(navController: NavController) {
                     listOf(AndroidUserInfo(id = 0, name = "Owner", running = true))
                 }
                 users = list
+                toolsViewModel.updateAppsUsers(list)
                 val targetUid = if (selectedUserId >= 0 && list.any { it.id == selectedUserId }) {
                     selectedUserId
                 } else {
@@ -273,7 +278,7 @@ fun AppManagerScreen(navController: NavController) {
 
     LaunchedEffect(Unit) {
         RebootManager.refreshModuleFlag()
-        loadInitial(initial = true)
+        loadInitial(initial = !hasCached)
     }
 
     RegisterGamepadActions(
@@ -339,7 +344,7 @@ fun AppManagerScreen(navController: NavController) {
                                 if (it.packageName == pkg) it.copy(frozen = freezeRes.frozen) else it
                             }
                         )
-                    }
+                    }?.also { toolsViewModel.updateAppsResponse(it) }
                     val msgRes = if (freezeRes.frozen) {
                         R.string.apps_frozen_snackbar
                     } else {
