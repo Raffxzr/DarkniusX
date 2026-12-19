@@ -148,6 +148,7 @@ pub struct GameConfig {
     pub resolution_downscale: [u8; 8],
     pub resolution_fps: [u8; 8],
     pub bypass_charging: [u8; 16],
+    pub pixel_lod: [u8; 16],
 }
 
 impl Default for GameConfig {
@@ -163,6 +164,7 @@ impl Default for GameConfig {
             resolution_downscale: [0; 8],
             resolution_fps: [0; 8],
             bypass_charging: [0; 16],
+            pixel_lod: [0; 16],
         }
     }
 }
@@ -337,6 +339,7 @@ pub struct GameSnapshot {
 pub struct RenderState {
     pub has_applied_renderer: bool,
     pub resolution_applied: bool,
+    pub pixel_lod_applied: bool,
     pub used_legacy_fallback: bool,
     pub used_downscale_cmd: bool,
     pub is_restarting_renderer: bool,
@@ -453,6 +456,9 @@ impl DaemonContext {
     }
     pub fn opts_bypass_charging(&self) -> &str {
         self.opts.field_as_str(&self.opts.bypass_charging)
+    }
+    pub fn opts_pixel_lod(&self) -> &str {
+        self.opts.field_as_str(&self.opts.pixel_lod)
     }
 
     pub fn set_opts_field(&mut self, field: &mut [u8], value: &str) {
