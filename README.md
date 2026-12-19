@@ -83,11 +83,11 @@ Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](
 
 | Role | Developer |
 | :--- | :--- |
-| DarkniusX Maintainer | [@Raffxzr](https://github.com/Raffxzr) |
+| DarkniusX Maintainer | [Raffxzr](https://github.com/Raffxzr) ([Telegram](https://t.me/Faranzz04)) |
 | Upstream AZenith Author | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
 | Upstream AZenith Collaborators | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
 
 Additional references and community credits:
 
-- DarkniusX tools references: [@WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM Reborn), [taamarin/cleaner](https://github.com/taamarin/cleaner) (Cache Cleaner), [@Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [@gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze)
+- DarkniusX tools references: [WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM), [taamarin](https://github.com/taamarin/cleaner) (Cache Cleaner), [Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze)
 - Translations & tweaks (via upstream AZenith): @YIDYIF, @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev, @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper
