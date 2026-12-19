@@ -80,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -106,6 +107,7 @@ import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.component.middleShape
 import zr.darkniusx.ui.component.rememberConfirmDialog
 import zr.darkniusx.ui.component.topShape
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.ToolBadgePill
 import zr.darkniusx.ui.screens.ToolEmptyState
@@ -115,6 +117,7 @@ import zr.darkniusx.ui.screens.ToolSectionTitle
 import zr.darkniusx.ui.screens.ToolSubTopAppBar
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 import java.util.Locale
 
 private enum class FlushWhitelistFilter {
@@ -124,7 +127,10 @@ private enum class FlushWhitelistFilter {
 }
 
 @Composable
-fun FlushScreen(navController: NavController) {
+fun FlushScreen(
+    navController: NavController,
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
+) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -134,9 +140,10 @@ fun FlushScreen(navController: NavController) {
     val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
-    var status by remember { mutableStateOf<FlushStatus?>(null) }
-    var installedApps by remember { mutableStateOf<List<InstalledAppMeta>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var status by remember { mutableStateOf(toolsViewModel.flushStatus) }
+    var installedApps by remember { mutableStateOf(toolsViewModel.installedApps) }
+    val hasCached = remember { status != null }
+    var isLoading by remember { mutableStateOf(!hasCached) }
     var runningMode by remember { mutableStateOf<String?>(null) }
     var isMutatingWhitelist by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -149,13 +156,16 @@ fun FlushScreen(navController: NavController) {
         coroutineScope {
             val statusDef = async(Dispatchers.IO) { DarkniusToolsRepository.flushStatus() }
             val appsDef = async(Dispatchers.IO) {
-                if (installedApps.isEmpty()) DarkniusToolsRepository.loadInstalledApps(context) else installedApps
+                toolsViewModel.ensureInstalledApps(context)
             }
             val statusRes = statusDef.await()
             val apps = appsDef.await()
             installedApps = apps
             statusRes.fold(
-                onSuccess = { status = it },
+                onSuccess = {
+                    status = it
+                    toolsViewModel.updateFlush(it)
+                },
                 onFailure = { errorMsg = it.message ?: context.getString(R.string.tools_status_unknown) }
             )
         }
@@ -195,7 +205,7 @@ fun FlushScreen(navController: NavController) {
     ConfirmDialogHost(handle = extremeConfirmDialog)
 
     LaunchedEffect(Unit) {
-        loadData(initial = true)
+        loadData(initial = !hasCached)
     }
 
     RegisterGamepadActions(
@@ -245,7 +255,7 @@ fun FlushScreen(navController: NavController) {
                     status = status?.copy(
                         whitelist = toggleRes.packages,
                         whitelistCount = toggleRes.count
-                    )
+                    )?.also { toolsViewModel.updateFlush(it) }
                 },
                 onFailure = { err ->
                     snackbarHostState.showSnackbar(
