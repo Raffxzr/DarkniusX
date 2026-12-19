@@ -219,6 +219,7 @@ pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
     let had_refresh = ctx.display.saved_refresh_rate > 0;
     let had_dnd = ctx.dnd_enabled;
     let had_renderer = !ctx.saved_renderer_str().is_empty();
+    let had_lod = ctx.render.pixel_lod_applied;
 
     if had_refresh {
         apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
@@ -234,8 +235,9 @@ pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
+    crate::tools::lod::restore_per_app_lod(ctx);
 
-    if had_refresh || had_dnd || had_renderer {
+    if had_refresh || had_dnd || had_renderer || had_lod {
         fileops::remove_file_best_effort(DAEMON_STATE_FILE);
     }
 }
@@ -291,6 +293,7 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
+    crate::tools::lod::restore_per_app_lod(ctx);
 
     let start = std::time::Instant::now();
     run_profiler(3, ctx);
@@ -331,6 +334,7 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
+    crate::tools::lod::restore_per_app_lod(ctx);
 
     let start = std::time::Instant::now();
     run_profiler(2, ctx);
@@ -367,6 +371,7 @@ pub fn load_game_config_for_pkg(pkg: &str, options: &mut GameConfig) -> bool {
     GameConfig::set_field(&mut options.resolution_downscale, "default");
     GameConfig::set_field(&mut options.resolution_fps, "default");
     GameConfig::set_field(&mut options.bypass_charging, "default");
+    GameConfig::set_field(&mut options.pixel_lod, "default");
     false
 }
 
@@ -384,6 +389,7 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
                 crate::config::resolution::restore_resolution_target(ctx, &old_gs);
             }
         }
+        crate::tools::lod::restore_per_app_lod(ctx);
     }
 
     let in_applist = load_game_config_for_pkg(pkg, &mut ctx.opts);
@@ -420,6 +426,11 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
             &downscale,
             &fps,
         );
+    }
+
+    if !IS_DEFAULT!(ctx.opts_pixel_lod()) {
+        let pixel_lod = ctx.opts_pixel_lod().to_string();
+        let _ = crate::tools::lod::apply_per_app_lod(ctx, pkg, &pixel_lod);
     }
     ctx.render.has_applied_renderer = true;
 
@@ -498,6 +509,7 @@ pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Opti
     let mut resolution_downscale = String::new();
     let mut resolution_fps = String::new();
     let mut bypass_charging = String::new();
+    let mut pixel_lod = String::new();
 
     for entry in cache_vec.iter() {
         let entry_pkg = entry.field_as_str(&entry.package);
@@ -512,6 +524,7 @@ pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Opti
             resolution_downscale = entry.field_as_str(&entry.resolution_downscale).to_string();
             resolution_fps = entry.field_as_str(&entry.resolution_fps).to_string();
             bypass_charging = entry.field_as_str(&entry.bypass_charging).to_string();
+            pixel_lod = entry.field_as_str(&entry.pixel_lod).to_string();
             break;
         }
     }
@@ -526,6 +539,7 @@ pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Opti
         GameConfig::set_field(&mut options.resolution_downscale, &resolution_downscale);
         GameConfig::set_field(&mut options.resolution_fps, &resolution_fps);
         GameConfig::set_field(&mut options.bypass_charging, &bypass_charging);
+        GameConfig::set_field(&mut options.pixel_lod, &pixel_lod);
     }
 
     if !match_found {
