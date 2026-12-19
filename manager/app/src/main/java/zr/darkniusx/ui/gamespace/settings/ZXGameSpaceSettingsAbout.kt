@@ -600,11 +600,11 @@ internal fun SettingsAboutPane(
                         )
 
                         DeveloperCreditCard(
-                            avatarRes = null,
+                            avatarRes = R.drawable.avatar_raffxzr,
                             name = "Raffxzr",
                             role = stringResource(R.string.str_creator_maintainer),
                             githubUrl = "https://github.com/Raffxzr",
-                            telegramUrl = null,
+                            telegramUrl = "https://t.me/Faranzz04",
                             onOpenUrl = { uriHandler.openUri(it) }
                         )
 
@@ -695,11 +695,11 @@ internal fun SettingsAboutPane(
                         )
 
                         DeveloperCreditCard(
-                            avatarRes = null,
+                            avatarRes = R.drawable.avatar_raffxzr,
                             name = "Raffxzr",
                             role = stringResource(R.string.str_creator_maintainer),
                             githubUrl = "https://github.com/Raffxzr",
-                            telegramUrl = null,
+                            telegramUrl = "https://t.me/Faranzz04",
                             onOpenUrl = { uriHandler.openUri(it) }
                         )
 
