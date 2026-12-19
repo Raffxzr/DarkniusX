@@ -879,14 +879,14 @@
     <string name="str_upstream_credits">Upstream &amp; Credits</string>
     <string name="str_azenith_upstream">Liliya2727/AZenith</string>
     <string name="str_azenith_upstream_desc">Upstream Android performance manager and module foundation (Apache 2.0)</string>
-    <string name="str_credit_weare_ravens">\@WeAreRavenS</string>
-    <string name="str_credit_weare_ravens_desc">Thermal control, GMS Doze, and Android maintenance references</string>
-    <string name="str_credit_taamarin_cleaner">taamarin/cleaner</string>
-    <string name="str_credit_taamarin_cleaner_desc">App cache cleaning path patterns and exclusion references</string>
-    <string name="str_credit_skyghost090">\@Skyghost090</string>
-    <string name="str_credit_skyghost090_desc">Pixel LOD scaling concept and ANGLE feature override reference</string>
-    <string name="str_credit_gloeyisk">\@gloeyisk</string>
-    <string name="str_credit_gloeyisk_desc">Android module maintenance and system utility references</string>
+    <string name="str_credit_weare_ravens">WeAreRavenS</string>
+    <string name="str_credit_weare_ravens_desc">Flush RAM reference</string>
+    <string name="str_credit_taamarin_cleaner">taamarin</string>
+    <string name="str_credit_taamarin_cleaner_desc">Cache Cleaner reference</string>
+    <string name="str_credit_skyghost090">Skyghost090</string>
+    <string name="str_credit_skyghost090_desc">GMS Doze reference</string>
+    <string name="str_credit_gloeyisk">gloeyisk</string>
+    <string name="str_credit_gloeyisk_desc">GMS Doze reference</string>
 
     <string name="tools_cd_refresh">Refresh tool status</string>
     <string name="tools_loading">Reading tool state from DarkniusX service…</string>
