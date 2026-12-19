@@ -38,6 +38,7 @@ use crate::profile::{
 };
 use crate::proc::{get_pids_of, set_priority, setspid};
 use crate::shell::systemv;
+use crate::tools::lod::{apply_per_app_lod, restore_per_app_lod};
 use crate::startup::{
     init_daemon_context, load_initial_config_files, restore_tools_on_boot, validateprop,
     wait_for_java_companion,
@@ -300,6 +301,7 @@ pub fn main_daemon() -> c_int {
                             restore_resolution_target(&mut ctx, gs);
                         }
                     }
+                    restore_per_app_lod(&mut ctx);
                     ctx.game.gamestart = Some(current_focused_game.clone());
                     ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
                     ctx.game.prelaunch_until_ms = 0;
@@ -421,6 +423,7 @@ pub fn main_daemon() -> c_int {
                             ctx.power.fg_away_timer = 0;
                             ctx.render.manual_sidepanel_shown = false;
                             restore_resolution_target(&mut ctx, gs);
+                            restore_per_app_lod(&mut ctx);
                             ctx.game.gamestart = None;
                             ctx.game.active_app_name = None;
                             ctx.game.prelaunched_pkg = None;
@@ -497,7 +500,13 @@ pub fn main_daemon() -> c_int {
                     );
                 }
 
-                if renderer_changed || reso_changed {
+                let mut lod_changed = false;
+                if !IS_DEFAULT!(ctx.opts_pixel_lod()) {
+                    let pixel_lod = ctx.opts_pixel_lod().to_string();
+                    lod_changed = apply_per_app_lod(&mut ctx, &gs, &pixel_lod);
+                }
+
+                if renderer_changed || reso_changed || lod_changed {
                     ctx.render.is_restarting_renderer = true;
                     restart_target_app_inner(&gs);
                     ctx.render.is_restarting_renderer = false;
@@ -535,6 +544,7 @@ pub fn main_daemon() -> c_int {
                     } else {
                         log_error!("profile", "no pid found app={} after retries=5 action=drop",
                             ctx.game.active_app_name.as_deref().unwrap_or(&gs));
+                        restore_per_app_lod(&mut ctx);
                         ctx.game.gamestart = None;
                         ctx.game.active_app_name = None;
                         ctx.game.prelaunched_pkg = None;
