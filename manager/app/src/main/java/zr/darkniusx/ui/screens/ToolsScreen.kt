@@ -103,11 +103,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import zr.darkniusx.R
 import zr.darkniusx.data.AppsListResponse
 import zr.darkniusx.data.CleanerStatus
@@ -129,7 +126,6 @@ import zr.darkniusx.ui.component.PublishNavDockActions
 import zr.darkniusx.ui.component.RegisterGamepadActions
 import zr.darkniusx.ui.component.ScaffoldContainerColor
 import zr.darkniusx.ui.component.ScaffoldContentColor
-import zr.darkniusx.ui.component.SkeletonSettingsList
 import zr.darkniusx.ui.component.ZenithSnackbarHost
 import zr.darkniusx.ui.component.appBarFade
 import zr.darkniusx.ui.component.gamepadNotFocusable
@@ -140,26 +136,19 @@ import zr.darkniusx.ui.component.navBarBottomClearance
 import zr.darkniusx.ui.component.navBarEndClearance
 import zr.darkniusx.ui.component.safeAreaStartInset
 import zr.darkniusx.ui.mainscreens.ExpressiveTile
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.theme.azShape
-
-private data class ToolsHubState(
-    val lod: LodStatus? = null,
-    val flush: FlushStatus? = null,
-    val cleaner: CleanerStatus? = null,
-    val fstrim: FstrimStatus? = null,
-    val doze: DozeStatus? = null,
-    val apps: AppsListResponse? = null,
-    val error: String? = null,
-    val isPartialError: Boolean = false
-)
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 
 @Composable
-fun ToolsScreen(navController: NavController) {
+fun ToolsScreen(
+    navController: NavController,
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
+) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val colorScheme = MaterialTheme.colorScheme
     val scaffoldColor = ScaffoldContainerColor(colorScheme.surface)
@@ -168,34 +157,24 @@ fun ToolsScreen(navController: NavController) {
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current
 
-    var hubState by remember { mutableStateOf(ToolsHubState()) }
-    var hasLoadedOnce by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
-    var isRefreshing by remember { mutableStateOf(false) }
+    val isRefreshing = toolsViewModel.isRefreshingHub
+    val hasLoadedOnce = toolsViewModel.hasLoadedHub
 
-    suspend fun refreshStatus(initial: Boolean) {
-        if (isLoading || isRefreshing) return
-        if (initial) isLoading = true else isRefreshing = true
-        try {
-            val loaded = loadAllToolSummaries()
-            hubState = loaded
-            hasLoadedOnce = true
-        } finally {
-            isLoading = false
-            isRefreshing = false
-        }
+    // Prefetch tool summaries as soon as the main pager composes so Tools opens immediately without a loading gate.
+    LaunchedEffect(Unit) {
+        toolsViewModel.ensureHubLoaded(context)
     }
 
     LaunchedEffect(isCurrentPage) {
         if (isCurrentPage) {
-            refreshStatus(initial = !hasLoadedOnce)
+            toolsViewModel.refreshHub(context)
         }
     }
 
     DisposableEffect(lifecycleOwner, isCurrentPage) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && isCurrentPage && hasLoadedOnce && !isLoading && !isRefreshing) {
-                scope.launch { refreshStatus(initial = false) }
+            if (event == Lifecycle.Event.ON_RESUME && isCurrentPage && hasLoadedOnce) {
+                toolsViewModel.refreshHub(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -205,7 +184,7 @@ fun ToolsScreen(navController: NavController) {
     RegisterGamepadActions(
         enabled = isCurrentPage && isPagerActive,
         hasTopAction = true,
-        onTopAction = { scope.launch { refreshStatus(initial = false) } },
+        onTopAction = { toolsViewModel.refreshHub(context) },
         scrollState = listState,
         onScrollDelta = { delta ->
             scrollBehavior.state.heightOffset =
@@ -221,7 +200,7 @@ fun ToolsScreen(navController: NavController) {
                 ToolsTopAppBar(
                     scrollBehavior = scrollBehavior,
                     isRefreshing = isRefreshing,
-                    onRefreshClick = { scope.launch { refreshStatus(initial = false) } }
+                    onRefreshClick = { toolsViewModel.refreshHub(context) }
                 )
             }
             PublishNavDockActions(
@@ -229,7 +208,7 @@ fun ToolsScreen(navController: NavController) {
                     NavDockAction(
                         icon = Icons.Rounded.Refresh,
                         contentDescription = stringResource(R.string.tools_cd_refresh),
-                        onClick = { scope.launch { refreshStatus(initial = false) } },
+                        onClick = { toolsViewModel.refreshHub(context) },
                         topActionBadge = true
                     )
                 )
@@ -260,31 +239,19 @@ fun ToolsScreen(navController: NavController) {
                 )
             )
         ) {
-            if (isLoading || !hasLoadedOnce) {
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.tools_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                    )
-                    SkeletonSettingsList(rowCount = 5)
-                }
-                return@LazyColumn
-            }
-
-            hubState.error?.let { errMsg ->
-                item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ToolErrorCard(
-                        title = stringResource(
-                            if (hubState.isPartialError) R.string.tools_partial_error_title
-                            else R.string.tools_error_title
-                        ),
-                        message = errMsg,
-                        onRetry = { scope.launch { refreshStatus(initial = false) } }
-                    )
+            if (hasLoadedOnce) {
+                toolsViewModel.hubError?.let { errMsg ->
+                    item {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ToolErrorCard(
+                            title = stringResource(
+                                if (toolsViewModel.hubPartialError) R.string.tools_partial_error_title
+                                else R.string.tools_error_title
+                            ),
+                            message = errMsg,
+                            onRetry = { toolsViewModel.refreshHub(context) }
+                        )
+                    }
                 }
             }
 
@@ -293,8 +260,8 @@ fun ToolsScreen(navController: NavController) {
             }
 
             item {
-                val lodValue = formatLodSummary(context, hubState.lod)
-                val flushValue = formatFlushSummary(context, hubState.flush)
+                val lodValue = formatLodSummary(context, toolsViewModel.lodStatus)
+                val flushValue = formatFlushSummary(context, toolsViewModel.flushStatus)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -305,9 +272,9 @@ fun ToolsScreen(navController: NavController) {
                         icon = Icons.Rounded.Layers,
                         label = stringResource(R.string.tools_tile_lod),
                         value = lodValue,
-                        highlight = hubState.lod?.effectiveActive == true,
+                        highlight = toolsViewModel.lodStatus?.effectiveActive == true,
                         showArrow = true,
-                        isLoading = isRefreshing,
+                        isLoading = false,
                         focusKey = "tools.lod",
                         horizontalNav = HorizontalNav.BLOCK_LEFT,
                         onClick = { navController.navigate("tools/lod") }
@@ -317,9 +284,9 @@ fun ToolsScreen(navController: NavController) {
                         icon = Icons.Rounded.Memory,
                         label = stringResource(R.string.tools_tile_flush),
                         value = flushValue,
-                        highlight = hubState.flush?.lastFlush != null,
+                        highlight = toolsViewModel.flushStatus?.lastFlush != null,
                         showArrow = true,
-                        isLoading = isRefreshing,
+                        isLoading = false,
                         focusKey = "tools.flush",
                         horizontalNav = HorizontalNav.BLOCK_RIGHT,
                         onClick = { navController.navigate("tools/flush") }
@@ -332,9 +299,9 @@ fun ToolsScreen(navController: NavController) {
             }
 
             item {
-                val cleanerSummary = formatCleanerSummary(context, hubState.cleaner)
-                val fstrimSummary = formatFstrimSummary(context, hubState.fstrim)
-                val dozeSummary = formatDozeSummary(context, hubState.doze)
+                val cleanerSummary = formatCleanerSummary(context, toolsViewModel.cleanerStatus)
+                val fstrimSummary = formatFstrimSummary(context, toolsViewModel.fstrimStatus)
+                val dozeSummary = formatDozeSummary(context, toolsViewModel.dozeStatus)
 
                 ExpressiveList(
                     content = listOf(
@@ -398,7 +365,7 @@ fun ToolsScreen(navController: NavController) {
             }
 
             item {
-                val appsSummary = formatAppsSummary(context, hubState.apps)
+                val appsSummary = formatAppsSummary(context, toolsViewModel.appsResponse)
                 ExpressiveList(
                     content = listOf(
                         {
@@ -423,51 +390,6 @@ fun ToolsScreen(navController: NavController) {
             }
         }
     }
-}
-
-private suspend fun loadAllToolSummaries(): ToolsHubState = coroutineScope {
-    val lodDef = async(Dispatchers.IO) { DarkniusToolsRepository.lodStatus() }
-    val flushDef = async(Dispatchers.IO) { DarkniusToolsRepository.flushStatus() }
-    val cleanerDef = async(Dispatchers.IO) { DarkniusToolsRepository.cleanerStatus() }
-    val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
-    val dozeDef = async(Dispatchers.IO) { DarkniusToolsRepository.dozeStatus() }
-    val appsDef = async(Dispatchers.IO) {
-        val usersRes = DarkniusToolsRepository.appsUsers()
-        val uid = usersRes.getOrNull()?.users?.firstOrNull { it.running }?.id
-            ?: usersRes.getOrNull()?.users?.firstOrNull()?.id
-            ?: 0
-        DarkniusToolsRepository.appsList(uid)
-    }
-
-    val lod = lodDef.await()
-    val flush = flushDef.await()
-    val cleaner = cleanerDef.await()
-    val fstrim = fstrimDef.await()
-    val doze = dozeDef.await()
-    val apps = appsDef.await()
-
-    val errors = listOfNotNull(
-        lod.exceptionOrNull()?.let { err -> "Pixel LOD Scaler: ${err.message ?: err.javaClass.simpleName}" },
-        flush.exceptionOrNull()?.let { err -> "RAM Flush: ${err.message ?: err.javaClass.simpleName}" },
-        cleaner.exceptionOrNull()?.let { err -> "Cache Cleaner: ${err.message ?: err.javaClass.simpleName}" },
-        fstrim.exceptionOrNull()?.let { err -> "Storage Fstrim: ${err.message ?: err.javaClass.simpleName}" },
-        doze.exceptionOrNull()?.let { err -> "GMS Doze & Deep Sleep: ${err.message ?: err.javaClass.simpleName}" },
-        apps.exceptionOrNull()?.let { err -> "App Control: ${err.message ?: err.javaClass.simpleName}" }
-    )
-
-    val allFailed = lod.isFailure && flush.isFailure && cleaner.isFailure &&
-        fstrim.isFailure && doze.isFailure && apps.isFailure
-
-    ToolsHubState(
-        lod = lod.getOrNull(),
-        flush = flush.getOrNull(),
-        cleaner = cleaner.getOrNull(),
-        fstrim = fstrim.getOrNull(),
-        doze = doze.getOrNull(),
-        apps = apps.getOrNull(),
-        error = errors.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-        isPartialError = errors.isNotEmpty() && !allFailed
-    )
 }
 
 private fun formatLodSummary(context: Context, status: LodStatus?): String {
