@@ -1,3 +1,12 @@
+## DarkniusX 1.1.0 (Void)
+### • Changelog
+- Aligned the Home banner status pill (`Running`) inline with the PID badge and Game Space button
+- Added per-app Pixel LOD level submenu (`Default`, `Off`, `+1` to `+4`) in Manager App Settings and Game Space App Settings, with daemon-side temporary override apply, restart, and restore on exit
+- Added smooth item reordering animations across Tools app lists (Pixel LOD Scaler, RAM Flush whitelist, Cache Cleaner exclusions, and App Freezer & Debloater)
+- Replaced Raffxzr's About icon with the bundled GitHub avatar and added maintainer Telegram link
+- Updated Tools reference credits (`WeAreRavenS` for Flush RAM, `taamarin` for Cache Cleaner, `Skyghost090` and `gloeyisk` for GMS Doze) with direct Telegram/GitHub links and synced `README.md` and `NOTICE.md`
+
+
 ## DarkniusX 1.0.0 (Void)
 ### • Changelog
 - Initial DarkniusX release forked from Liliya2727/AZenith under Apache License 2.0
