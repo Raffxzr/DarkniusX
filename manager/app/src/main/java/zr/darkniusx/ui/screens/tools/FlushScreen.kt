@@ -131,6 +131,7 @@ fun FlushScreen(navController: NavController) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
     var status by remember { mutableStateOf<FlushStatus?>(null) }
@@ -603,6 +604,11 @@ fun FlushScreen(navController: NavController) {
 
                         Surface(
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                    fadeOutSpec = motionScheme.defaultEffectsSpec(),
+                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                )
                                 .fillMaxWidth()
                                 .padding(bottom = 2.dp)
                                 .clip(shape),
