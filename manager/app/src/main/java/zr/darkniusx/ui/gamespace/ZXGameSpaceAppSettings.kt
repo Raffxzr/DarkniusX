@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Cable
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -331,6 +332,15 @@ internal fun ZXGameSpaceAppSettingsOverlay(
             add("skiagl")
             if (supportsThreadedRenderer) add("skiaglthreaded")
         }
+        val pixelLodModes = listOf(
+            stringResource(R.string.default_label),
+            stringResource(R.string.lod_level_off),
+            "+1",
+            "+2",
+            "+3",
+            "+4"
+        )
+        val pixelLodValues = listOf("default", "off", "1", "2", "3", "4")
         val defaultLabel = stringResource(R.string.default_label)
         val rawRefreshModes = remember { getSupportedRefreshRates(context) }
         val rawDownscaleSteps = remember { getSupportedDownscaleFactors() }
@@ -844,6 +854,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 val dndMenu = rememberZXDropDownState()
                                 val refreshMenu = rememberZXDropDownState()
                                 val rendererMenu = rememberZXDropDownState()
+                                val pixelLodMenu = rememberZXDropDownState()
                                 val boolValues = listOf("default", "true", "false")
 
                                 val rightScrollState = rememberScrollState()
@@ -1039,6 +1050,24 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                             focusKey = "appsettings:renderer"
                                                         )
                                                 }
+                                                add {
+                                                    ExpressiveDropdownItem(
+                                                        icon = Icons.Rounded.GridView,
+                                                        title = stringResource(R.string.pixel_lod_title),
+                                                        summary = stringResource(R.string.pixel_lod_desc),
+                                                        items = pixelLodModes,
+                                                        selectedIndex = pixelLodValues.indexOfFirst {
+                                                            it.equals(displayConfig.pixel_lod, ignoreCase = true)
+                                                        }.coerceAtLeast(0),
+                                                        onItemSelected = { index ->
+                                                            val value = pixelLodValues[index]
+                                                            viewModel.updateSetting(pkg, "pixel_lod", value)
+                                                        },
+                                                        modifier = Modifier.zxDropDownAnchor(pixelLodMenu),
+                                                        externalMenuState = pixelLodMenu,
+                                                        focusKey = "appsettings:pixel_lod"
+                                                    )
+                                                }
                                             }
                                         )
 
@@ -1178,6 +1207,21 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                     },
                                     minWidth = 280.dp,
                                     maxWidth = 420.dp
+                                )
+
+                                ZXDropDownMenu(
+                                    state = pixelLodMenu,
+                                    options = pixelLodModes,
+                                    selectedOption = pixelLodModes.getOrNull(
+                                        pixelLodValues.indexOfFirst {
+                                            it.equals(displayConfig.pixel_lod, ignoreCase = true)
+                                        }.coerceAtLeast(0)
+                                    ),
+                                    onOptionSelected = { label ->
+                                        val index = pixelLodModes.indexOf(label)
+                                        if (index >= 0) viewModel.updateSetting(pkg, "pixel_lod", pixelLodValues[index])
+                                    },
+                                    minWidth = 260.dp
                                 )
                                 }
 
