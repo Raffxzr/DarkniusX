@@ -434,6 +434,46 @@ private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
+/**
+ * Smoothly scrolls across any page distance without triggering Foundation PagerState's
+ * built-in 2-page teleport optimization on jumps of 3+ tabs.
+ */
+private suspend fun PagerState.animateScrollToPageContinuous(
+    targetPage: Int,
+    durationMillis: Int,
+    easing: Easing = Emphasized
+) {
+    val clampedTarget = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val pageSpanPx = (layoutInfo.pageSize + layoutInfo.pageSpacing).toFloat()
+    if (pageSpanPx <= 0f) {
+        animateScrollToPage(
+            page = clampedTarget,
+            animationSpec = tween(durationMillis = durationMillis, easing = easing)
+        )
+        return
+    }
+
+    val startPagePosition = currentPage + currentPageOffsetFraction
+    val totalDistancePx = (clampedTarget - startPagePosition) * pageSpanPx
+    if (abs(totalDistancePx) < 0.5f) {
+        scrollToPage(clampedTarget)
+        return
+    }
+
+    var previous = 0f
+    scroll(MutatePriority.UserInput) {
+        animate(
+            initialValue = 0f,
+            targetValue = totalDistancePx,
+            animationSpec = tween(durationMillis = durationMillis, easing = easing)
+        ) { current, _ ->
+            val delta = current - previous
+            previous += scrollBy(delta)
+        }
+    }
+    scrollToPage(clampedTarget)
+}
+
 data class NavItem(
     val route: String,
     val labelRes: Int,
@@ -688,7 +728,11 @@ fun MainScreen(fromTileType: String? = null) {
                 if (showExitConfirm) {
                     showExitConfirm = false
                 } else if (pagerState.currentPage != 0) {
-                    coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                    val dist = pagerState.currentPage
+                    val duration = (360 + (dist - 1).coerceAtLeast(0) * 60).coerceAtMost(540)
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPageContinuous(0, durationMillis = duration)
+                    }
                 } else {
                     showExitConfirm = true
                 }
@@ -918,7 +962,11 @@ fun MainScreen(fromTileType: String? = null) {
                                     navController.popBackStack("main", inclusive = false)
                                     val page = pagerRoutes.indexOf(route)
                                     if (page >= 0) {
-                                        coroutineScope.launch { pagerState.animateScrollToPage(page) }
+                                        val dist = abs(page - pagerState.currentPage)
+                                        val duration = (360 + (dist - 1).coerceAtLeast(0) * 60).coerceAtMost(540)
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPageContinuous(page, durationMillis = duration)
+                                        }
                                         highlightRoute.value = route
                                     }
                                 }
@@ -1039,12 +1087,10 @@ fun MainScreen(fromTileType: String? = null) {
                                             )
                                         )
                                     } else {
-                                        pagerState.animateScrollToPage(
-                                            targetIndex,
-                                            animationSpec = androidx.compose.animation.core.tween(
-                                                durationMillis = if (useDirectNavbarMotion) 320 else 500,
-                                                easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                            )
+                                        val duration = (380 + (distance - 1).coerceAtLeast(0) * 55).coerceAtMost(545)
+                                        pagerState.animateScrollToPageContinuous(
+                                            targetPage = targetIndex,
+                                            durationMillis = duration
                                         )
                                     }
                                 } finally {
