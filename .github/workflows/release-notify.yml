@@ -77,7 +77,10 @@ jobs:
           fi
           export BUILD_TYPE="$(tr -d '\n\r ' < version_type 2>/dev/null || true)"
           if [ -n "$CHAT_ID_ZRPRJKT" ]; then
-            CHAT_ID="$CHAT_ID_ZRPRJKT" bash .github/scripts/telebot.sh "$ZIP_PATH"
+            CHAT_ID="$CHAT_ID_ZRPRJKT" \
+            RELEASE_STYLE="banner" \
+            THUMB_PATH="$GITHUB_WORKSPACE/mainfiles/module.banner.jpg" \
+              bash .github/scripts/telebot.sh
           else
             echo "CHAT_ID_ZRPRJKT not configured; skipping @ZrPrjkt."
           fi
