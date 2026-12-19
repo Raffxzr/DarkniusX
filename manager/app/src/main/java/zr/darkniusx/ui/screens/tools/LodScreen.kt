@@ -74,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -99,6 +100,7 @@ import zr.darkniusx.ui.component.gamepadScreenEntry
 import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.component.middleShape
 import zr.darkniusx.ui.component.topShape
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.ToolBadgePill
 import zr.darkniusx.ui.screens.ToolEmptyState
@@ -108,6 +110,7 @@ import zr.darkniusx.ui.screens.ToolSectionTitle
 import zr.darkniusx.ui.screens.ToolSubTopAppBar
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 import java.util.Locale
 
 private enum class LodAppFilter {
@@ -117,7 +120,10 @@ private enum class LodAppFilter {
 }
 
 @Composable
-fun LodScreen(navController: NavController) {
+fun LodScreen(
+    navController: NavController,
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
+) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -127,9 +133,10 @@ fun LodScreen(navController: NavController) {
     val motionScheme = MaterialTheme.motionScheme
     val cornerMul = currentPersonalization().cornerMultiplier
 
-    var status by remember { mutableStateOf<LodStatus?>(null) }
-    var installedApps by remember { mutableStateOf<List<InstalledAppMeta>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var status by remember { mutableStateOf(toolsViewModel.lodStatus) }
+    var installedApps by remember { mutableStateOf(toolsViewModel.installedApps) }
+    val hasCached = remember { status != null }
+    var isLoading by remember { mutableStateOf(!hasCached) }
     var isBusy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -141,13 +148,16 @@ fun LodScreen(navController: NavController) {
         coroutineScope {
             val statusDef = async(Dispatchers.IO) { DarkniusToolsRepository.lodStatus() }
             val appsDef = async(Dispatchers.IO) {
-                if (installedApps.isEmpty()) DarkniusToolsRepository.loadInstalledApps(context) else installedApps
+                toolsViewModel.ensureInstalledApps(context)
             }
             val statusRes = statusDef.await()
             val apps = appsDef.await()
             installedApps = apps
             statusRes.fold(
-                onSuccess = { status = it },
+                onSuccess = {
+                    status = it
+                    toolsViewModel.updateLod(it)
+                },
                 onFailure = { errorMsg = it.message ?: context.getString(R.string.tools_status_unknown) }
             )
         }
@@ -155,7 +165,7 @@ fun LodScreen(navController: NavController) {
     }
 
     LaunchedEffect(Unit) {
-        loadData(initial = true)
+        loadData(initial = !hasCached)
     }
 
     RegisterGamepadActions(
@@ -203,6 +213,7 @@ fun LodScreen(navController: NavController) {
             res.fold(
                 onSuccess = { updated ->
                     status = updated
+                    toolsViewModel.updateLod(updated)
                     errorMsg = null
                     if (successMessage != null) {
                         snackbarHostState.showSnackbar(successMessage)
