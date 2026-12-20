@@ -912,7 +912,7 @@ fun MaintenanceScreen(
                                 index == filteredSheetApps.lastIndex -> bottomShape(cornerMul)
                                 else -> middleShape(cornerMul)
                             }
-                            val toggleExcluded = {
+                            val toggleExcluded: () -> Unit = {
                                 val prev = cleanerStatus
                                 if (prev != null) {
                                     val updatedPkgs = if (prev.excludedPackages.contains(app.packageName)) {
