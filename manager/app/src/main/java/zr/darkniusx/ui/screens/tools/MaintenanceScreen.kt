@@ -86,6 +86,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import zr.darkniusx.R
 import zr.darkniusx.data.CleanerStatus
 import zr.darkniusx.data.DarkniusToolsRepository
@@ -154,10 +156,12 @@ fun MaintenanceScreen(
     var isLoading by remember { mutableStateOf(!hasCached) }
     var isRunningCleaner by remember { mutableStateOf(false) }
     var isRunningFstrim by remember { mutableStateOf(false) }
-    var isMutating by remember { mutableStateOf(false) }
+    var isReplayingOverlay by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isPartialError by remember { mutableStateOf(false) }
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
+    val cleanerMutex = remember { Mutex() }
+    val dozeMutex = remember { Mutex() }
 
     val initialScrollIndex = remember(initialSection) {
         if (!hasCached || initialSection == null) {
@@ -265,8 +269,6 @@ fun MaintenanceScreen(
         scrollState = listState
     )
 
-    val anyBusy = isRunningCleaner || isRunningFstrim || isMutating
-
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -276,8 +278,7 @@ fun MaintenanceScreen(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(
-                        onClick = { scope.launch { loadData(initial = false) } },
-                        enabled = !anyBusy
+                        onClick = { scope.launch { loadData(initial = false) } }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -379,7 +380,7 @@ fun MaintenanceScreen(
 
                             Button(
                                 onClick = {
-                                    if (anyBusy) return@Button
+                                    if (isRunningCleaner) return@Button
                                     scope.launch {
                                         isRunningCleaner = true
                                         DarkniusToolsRepository.cleanerRun().fold(
@@ -404,7 +405,7 @@ fun MaintenanceScreen(
                                         isRunningCleaner = false
                                     }
                                 },
-                                enabled = !anyBusy,
+                                enabled = !isRunningCleaner,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -445,25 +446,32 @@ fun MaintenanceScreen(
                                     icon = Icons.Rounded.Schedule,
                                     title = stringResource(R.string.cleaner_schedule_title),
                                     items = scheduleLabels,
-                                    enabled = !anyBusy,
                                     selectedIndex = selectedScheduleIdx,
                                     onItemSelected = { idx ->
                                         val mins = scheduleMinutes.getOrNull(idx) ?: return@ExpressiveDropdownItem
-                                        if (mins == cleaner.intervalMinutes || anyBusy) return@ExpressiveDropdownItem
+                                        if (mins == cleaner.intervalMinutes) return@ExpressiveDropdownItem
+                                        val prev = cleanerStatus
+                                        cleanerStatus = cleaner.copy(intervalMinutes = mins, enabled = mins > 0L).also {
+                                            toolsViewModel.updateCleaner(it)
+                                        }
                                         scope.launch {
-                                            isMutating = true
-                                            DarkniusToolsRepository.cleanerSetSchedule(mins).fold(
-                                                onSuccess = {
-                                                    cleanerStatus = it
-                                                    toolsViewModel.updateCleaner(it)
-                                                },
-                                                onFailure = { err ->
-                                                    snackbarHostState.showSnackbar(
-                                                        err.message ?: context.getString(R.string.tools_status_unknown)
-                                                    )
-                                                }
-                                            )
-                                            isMutating = false
+                                            cleanerMutex.withLock {
+                                                DarkniusToolsRepository.cleanerSetSchedule(mins).fold(
+                                                    onSuccess = {
+                                                        cleanerStatus = it
+                                                        toolsViewModel.updateCleaner(it)
+                                                    },
+                                                    onFailure = { err ->
+                                                        if (prev != null) {
+                                                            cleanerStatus = prev
+                                                            toolsViewModel.updateCleaner(prev)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            err.message ?: context.getString(R.string.tools_status_unknown)
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -547,7 +555,7 @@ fun MaintenanceScreen(
 
                             FilledTonalButton(
                                 onClick = {
-                                    if (anyBusy) return@FilledTonalButton
+                                    if (isRunningFstrim) return@FilledTonalButton
                                     scope.launch {
                                         isRunningFstrim = true
                                         DarkniusToolsRepository.fstrimRun().fold(
@@ -571,7 +579,7 @@ fun MaintenanceScreen(
                                         isRunningFstrim = false
                                     }
                                 },
-                                enabled = !anyBusy,
+                                enabled = !isRunningFstrim,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -655,27 +663,33 @@ fun MaintenanceScreen(
                                             doze.patchedCount
                                         ),
                                     checked = doze.gmsDozeEnabled,
-                                    enabled = !anyBusy,
                                     onCheckedChange = { checked ->
-                                        if (anyBusy) return@ExpressiveSwitchItem
-                                        val hadOverlays = (dozeStatus?.patchedCount ?: 0) > 0
+                                        val prev = dozeStatus
+                                        val hadOverlays = (prev?.patchedCount ?: 0) > 0
+                                        dozeStatus = doze.copy(gmsDozeEnabled = checked).also {
+                                            toolsViewModel.updateDoze(it)
+                                        }
                                         scope.launch {
-                                            isMutating = true
-                                            DarkniusToolsRepository.dozeSetGms(checked).fold(
-                                                onSuccess = { updated ->
-                                                    dozeStatus = updated
-                                                    toolsViewModel.updateDoze(updated)
-                                                    if (hadOverlays || updated.patchedCount > 0) {
-                                                        RebootManager.markRebootRequired("tools_doze_overlay")
+                                            dozeMutex.withLock {
+                                                DarkniusToolsRepository.dozeSetGms(checked).fold(
+                                                    onSuccess = { updated ->
+                                                        dozeStatus = updated
+                                                        toolsViewModel.updateDoze(updated)
+                                                        if (hadOverlays || updated.patchedCount > 0) {
+                                                            RebootManager.markRebootRequired("tools_doze_overlay")
+                                                        }
+                                                    },
+                                                    onFailure = { err ->
+                                                        if (prev != null) {
+                                                            dozeStatus = prev
+                                                            toolsViewModel.updateDoze(prev)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            err.message ?: context.getString(R.string.tools_status_unknown)
+                                                        )
                                                     }
-                                                },
-                                                onFailure = { err ->
-                                                    snackbarHostState.showSnackbar(
-                                                        err.message ?: context.getString(R.string.tools_status_unknown)
-                                                    )
-                                                }
-                                            )
-                                            isMutating = false
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -686,26 +700,33 @@ fun MaintenanceScreen(
                                     title = stringResource(R.string.doze_deep_sleep_title),
                                     summary = stringResource(R.string.doze_deep_sleep_summary),
                                     checked = doze.deepSleepEnabled,
-                                    enabled = !anyBusy,
                                     onCheckedChange = { checked ->
-                                        if (anyBusy) return@ExpressiveSwitchItem
+                                        val prev = dozeStatus
+                                        val delaySecs = doze.screenOffDelaySecs
+                                        dozeStatus = doze.copy(deepSleepEnabled = checked).also {
+                                            toolsViewModel.updateDoze(it)
+                                        }
                                         scope.launch {
-                                            isMutating = true
-                                            DarkniusToolsRepository.dozeSetDeepSleep(
-                                                enabled = checked,
-                                                delaySecs = doze.screenOffDelaySecs
-                                            ).fold(
-                                                onSuccess = {
-                                                    dozeStatus = it
-                                                    toolsViewModel.updateDoze(it)
-                                                },
-                                                onFailure = { err ->
-                                                    snackbarHostState.showSnackbar(
-                                                        err.message ?: context.getString(R.string.tools_status_unknown)
-                                                    )
-                                                }
-                                            )
-                                            isMutating = false
+                                            dozeMutex.withLock {
+                                                DarkniusToolsRepository.dozeSetDeepSleep(
+                                                    enabled = checked,
+                                                    delaySecs = delaySecs
+                                                ).fold(
+                                                    onSuccess = {
+                                                        dozeStatus = it
+                                                        toolsViewModel.updateDoze(it)
+                                                    },
+                                                    onFailure = { err ->
+                                                        if (prev != null) {
+                                                            dozeStatus = prev
+                                                            toolsViewModel.updateDoze(prev)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            err.message ?: context.getString(R.string.tools_status_unknown)
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -716,28 +737,36 @@ fun MaintenanceScreen(
                                     title = stringResource(R.string.doze_delay_title),
                                     summary = stringResource(R.string.doze_delay_summary),
                                     items = delayLabels,
-                                    enabled = !anyBusy,
                                     selectedIndex = selectedDelayIdx,
                                     onItemSelected = { idx ->
                                         val sec = delayOptionsSec.getOrNull(idx) ?: return@ExpressiveDropdownItem
-                                        if (sec == doze.screenOffDelaySecs || anyBusy) return@ExpressiveDropdownItem
+                                        if (sec == doze.screenOffDelaySecs) return@ExpressiveDropdownItem
+                                        val prev = dozeStatus
+                                        val deepSleep = doze.deepSleepEnabled
+                                        dozeStatus = doze.copy(screenOffDelaySecs = sec).also {
+                                            toolsViewModel.updateDoze(it)
+                                        }
                                         scope.launch {
-                                            isMutating = true
-                                            DarkniusToolsRepository.dozeSetDeepSleep(
-                                                enabled = doze.deepSleepEnabled,
-                                                delaySecs = sec
-                                            ).fold(
-                                                onSuccess = {
-                                                    dozeStatus = it
-                                                    toolsViewModel.updateDoze(it)
-                                                },
-                                                onFailure = { err ->
-                                                    snackbarHostState.showSnackbar(
-                                                        err.message ?: context.getString(R.string.tools_status_unknown)
-                                                    )
-                                                }
-                                            )
-                                            isMutating = false
+                                            dozeMutex.withLock {
+                                                DarkniusToolsRepository.dozeSetDeepSleep(
+                                                    enabled = deepSleep,
+                                                    delaySecs = sec
+                                                ).fold(
+                                                    onSuccess = {
+                                                        dozeStatus = it
+                                                        toolsViewModel.updateDoze(it)
+                                                    },
+                                                    onFailure = { err ->
+                                                        if (prev != null) {
+                                                            dozeStatus = prev
+                                                            toolsViewModel.updateDoze(prev)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            err.message ?: context.getString(R.string.tools_status_unknown)
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 )
@@ -772,33 +801,35 @@ fun MaintenanceScreen(
                             )
                             OutlinedButton(
                                 onClick = {
-                                    if (anyBusy) return@OutlinedButton
+                                    if (isReplayingOverlay) return@OutlinedButton
                                     scope.launch {
-                                        isMutating = true
-                                        DarkniusToolsRepository.dozeReplayOverlay().fold(
-                                            onSuccess = { updated ->
-                                                dozeStatus = updated
-                                                toolsViewModel.updateDoze(updated)
-                                                if (updated.patchedCount > 0) {
-                                                    RebootManager.markRebootRequired("tools_doze_overlay")
-                                                }
-                                                snackbarHostState.showSnackbar(
-                                                    context.getString(
-                                                        R.string.doze_replayed_snackbar,
-                                                        updated.patchedCount
+                                        isReplayingOverlay = true
+                                        dozeMutex.withLock {
+                                            DarkniusToolsRepository.dozeReplayOverlay().fold(
+                                                onSuccess = { updated ->
+                                                    dozeStatus = updated
+                                                    toolsViewModel.updateDoze(updated)
+                                                    if (updated.patchedCount > 0) {
+                                                        RebootManager.markRebootRequired("tools_doze_overlay")
+                                                    }
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(
+                                                            R.string.doze_replayed_snackbar,
+                                                            updated.patchedCount
+                                                        )
                                                     )
-                                                )
-                                            },
-                                            onFailure = { err ->
-                                                snackbarHostState.showSnackbar(
-                                                    err.message ?: context.getString(R.string.tools_status_unknown)
-                                                )
-                                            }
-                                        )
-                                        isMutating = false
+                                                },
+                                                onFailure = { err ->
+                                                    snackbarHostState.showSnackbar(
+                                                        err.message ?: context.getString(R.string.tools_status_unknown)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                        isReplayingOverlay = false
                                     }
                                 },
-                                enabled = !anyBusy,
+                                enabled = !isReplayingOverlay,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -881,6 +912,38 @@ fun MaintenanceScreen(
                                 index == filteredSheetApps.lastIndex -> bottomShape(cornerMul)
                                 else -> middleShape(cornerMul)
                             }
+                            val toggleExcluded = {
+                                val prev = cleanerStatus
+                                if (prev != null) {
+                                    val updatedPkgs = if (prev.excludedPackages.contains(app.packageName)) {
+                                        prev.excludedPackages - app.packageName
+                                    } else {
+                                        prev.excludedPackages + app.packageName
+                                    }
+                                    cleanerStatus = prev.copy(excludedPackages = updatedPkgs).also {
+                                        toolsViewModel.updateCleaner(it)
+                                    }
+                                }
+                                scope.launch {
+                                    cleanerMutex.withLock {
+                                        DarkniusToolsRepository.cleanerExcludeToggle(app.packageName).fold(
+                                            onSuccess = {
+                                                cleanerStatus = it
+                                                toolsViewModel.updateCleaner(it)
+                                            },
+                                            onFailure = { err ->
+                                                if (prev != null) {
+                                                    cleanerStatus = prev
+                                                    toolsViewModel.updateCleaner(prev)
+                                                }
+                                                snackbarHostState.showSnackbar(
+                                                    err.message ?: context.getString(R.string.tools_status_unknown)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
                                 modifier = Modifier
                                     .animateItem(
@@ -895,25 +958,7 @@ fun MaintenanceScreen(
                                 color = colorScheme.surfaceContainerHigh
                             ) {
                                 ExpressiveListItem(
-                                    onClick = {
-                                        if (!anyBusy) {
-                                            scope.launch {
-                                                isMutating = true
-                                                DarkniusToolsRepository.cleanerExcludeToggle(app.packageName).fold(
-                                                    onSuccess = {
-                                                        cleanerStatus = it
-                                                        toolsViewModel.updateCleaner(it)
-                                                    },
-                                                    onFailure = { err ->
-                                                        snackbarHostState.showSnackbar(
-                                                            err.message ?: context.getString(R.string.tools_status_unknown)
-                                                        )
-                                                    }
-                                                )
-                                                isMutating = false
-                                            }
-                                        }
-                                    },
+                                    onClick = toggleExcluded,
                                     leadingContent = {
                                         PackageIconImage(
                                             packageName = app.packageName,
@@ -938,24 +983,7 @@ fun MaintenanceScreen(
                                     trailingContent = {
                                         Switch(
                                             checked = isExcluded,
-                                            enabled = !anyBusy,
-                                            onCheckedChange = {
-                                                scope.launch {
-                                                    isMutating = true
-                                                    DarkniusToolsRepository.cleanerExcludeToggle(app.packageName).fold(
-                                                        onSuccess = {
-                                                            cleanerStatus = it
-                                                            toolsViewModel.updateCleaner(it)
-                                                        },
-                                                        onFailure = { err ->
-                                                            snackbarHostState.showSnackbar(
-                                                                err.message ?: context.getString(R.string.tools_status_unknown)
-                                                            )
-                                                        }
-                                                    )
-                                                    isMutating = false
-                                                }
-                                            }
+                                            onCheckedChange = { toggleExcluded() }
                                         )
                                     }
                                 )
