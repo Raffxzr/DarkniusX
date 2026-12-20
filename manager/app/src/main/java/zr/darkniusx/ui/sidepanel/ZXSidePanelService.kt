@@ -18,6 +18,7 @@
 
 package zr.darkniusx.ui.sidepanel
 
+import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.ui.gamespace.ZXFloatingAppManager
 import zr.darkniusx.ui.livemonitor.FloatingMonitorPill
 import zr.darkniusx.ui.livemonitor.LiveMonitorSubscreen
@@ -511,6 +512,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onToggleRecord = { onMonitorTap() }
         panelState.onSelectProfileRequest = { profileCode ->
             applyDaemonProfile(profileCode)
+        }
+        panelState.onRamFlushRequest = { mode ->
+            runSidepanelRamFlush(mode)
         }
 
         syncInitialAudioAndBrightness()
@@ -2057,6 +2061,34 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         serviceScope.launch(Dispatchers.IO) {
             if (checkRootGranted()) {
                 Shell.cmd("$DAEMON_BIN -p $profileCode").submit()
+            }
+        }
+    }
+
+    private fun runSidepanelRamFlush(mode: String) {
+        if (panelState.isRamFlushing) return
+        panelState.isRamFlushing = true
+        val modeLabel = if (mode == "aggressive") "Aggressive" else "Safe"
+        panelState.showToast("Running $modeLabel RAM Flush...", "cleaning_services")
+
+        serviceScope.launch(Dispatchers.IO) {
+            val result = DarkniusToolsRepository.flushRun(mode)
+            withContext(Dispatchers.Main) {
+                panelState.isRamFlushing = false
+                result.fold(
+                    onSuccess = { res ->
+                        panelState.showToast(
+                            "RAM Flush ($modeLabel): freed ${res.reclaimedMb} MB (${res.killedProcesses} killed)",
+                            "cleaning_services"
+                        )
+                    },
+                    onFailure = { err ->
+                        panelState.showToast(
+                            err.message ?: "RAM Flush failed",
+                            "cleaning_services"
+                        )
+                    }
+                )
             }
         }
     }

@@ -58,6 +58,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -1804,6 +1807,8 @@ private fun QuickToolsWidget(
         return
     }
 
+    var showFlushModes by remember { mutableStateOf(false) }
+
     M3WidgetCard(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1820,24 +1825,30 @@ private fun QuickToolsWidget(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             state.quickTools.forEach { tool ->
+                val isCleanup = tool.id == "cleanup"
+                val isToolActive = if (isCleanup) {
+                    showFlushModes || state.isRamFlushing
+                } else {
+                    tool.active
+                }
                 val interactionSource = remember { MutableInteractionSource() }
                 val isPressed by interactionSource.collectIsPressedAsState()
                 val scale by animateFloatAsState(
                     targetValue = when {
                         isPressed -> 0.96f
-                        tool.active -> 1.03f
+                        isToolActive -> 1.03f
                         else -> 1f
                     },
                     animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
                     label = "QuickToolScale"
                 )
                 val containerColor by animateColorAsState(
-                    targetValue = if (tool.active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    targetValue = if (isToolActive) scheme.primaryContainer else scheme.surfaceContainerHigh,
                     animationSpec = tween(durationMillis = 250),
                     label = "QuickToolContainer"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (tool.active) scheme.onPrimaryContainer else scheme.onSurface,
+                    targetValue = if (isToolActive) scheme.onPrimaryContainer else scheme.onSurface,
                     animationSpec = tween(durationMillis = 250),
                     label = "QuickToolContent"
                 )
@@ -1857,7 +1868,15 @@ private fun QuickToolsWidget(
                         .clickable(
                             interactionSource = interactionSource,
                             indication = androidx.compose.material3.ripple(),
-                            onClick = { state.triggerQuickTool(tool.id) }
+                            onClick = {
+                                if (isCleanup) {
+                                    if (!state.isRamFlushing) {
+                                        showFlushModes = !showFlushModes
+                                    }
+                                } else {
+                                    state.triggerQuickTool(tool.id)
+                                }
+                            }
                         )
                 ) {
                     Column(
@@ -1874,10 +1893,76 @@ private fun QuickToolsWidget(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = tool.name.substringBefore(" "),
+                            text = if (isCleanup) "Flush" else tool.name.substringBefore(" "),
                             style = MaterialTheme.typography.labelSmall,
                             color = contentColor,
                             textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showFlushModes || state.isRamFlushing,
+            enter = expandVertically() + fadeIn(tween(180)),
+            exit = shrinkVertically() + fadeOut(tween(150))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.secondaryContainer,
+                    contentColor = scheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !state.isRamFlushing) {
+                            showFlushModes = false
+                            state.triggerRamFlush("safe")
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.isRamFlushing) "Flushing..." else "Safe Flush",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.tertiaryContainer,
+                    contentColor = scheme.onTertiaryContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !state.isRamFlushing) {
+                            showFlushModes = false
+                            state.triggerRamFlush("aggressive")
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Aggressive Flush",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

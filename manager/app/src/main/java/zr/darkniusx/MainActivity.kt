@@ -254,6 +254,7 @@ class MainActivity : ComponentActivity() {
             when (component?.className) {
                 "zr.darkniusx.TileService.BypassChgTileService" -> "bypass"
                 "zr.darkniusx.TileService.ProfileTileService" -> "profile"
+                "zr.darkniusx.TileService.RamFlushTileService" -> "ram_flush"
                 else -> null
             }
         } else null
@@ -518,6 +519,13 @@ fun MainScreen(fromTileType: String? = null) {
             }
             "profile" -> {
                 navController.navigate(rootNav) {
+                    popUpTo(rootNav) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            "ram_flush" -> {
+                navController.navigate("tools/flush") {
                     popUpTo(rootNav) { saveState = true }
                     launchSingleTop = true
                     restoreState = true

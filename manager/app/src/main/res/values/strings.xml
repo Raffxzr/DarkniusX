@@ -989,6 +989,11 @@
     <string name="flush_badge_builtin">Built-in protected</string>
     <string name="flush_badge_whitelisted">Whitelisted</string>
     <string name="flush_empty_whitelist">No apps match the current search or whitelist filter.</string>
+    <string name="qs_ram_flush_free_mb">%1$d MB free</string>
+    <string name="qs_ram_flush_freed_mb">Freed %1$d MB</string>
+    <string name="qs_ram_flush_ready">Tap to flush</string>
+    <string name="qs_ram_flush_safe_hint">Drop caches &amp; compact</string>
+    <string name="qs_ram_flush_aggressive_hint">Trim idle background</string>
 
     <string name="maintenance_title">Device Maintenance</string>
     <string name="maintenance_loading">Loading cleaner, storage, and doze state…</string>

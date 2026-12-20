@@ -282,7 +282,7 @@ class ZXSidePanelStateHolder {
         SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false),
         SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false),
         SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false),
-        SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false)
+        SidePanelQuickTool(id = "cleanup", name = "RAM Flush", icon = "cleaning_services", active = false)
     )
 
     val antiInterference = mutableStateListOf(
@@ -306,6 +306,8 @@ class ZXSidePanelStateHolder {
     var onBrightnessCommittedRequest: ((Int) -> Unit)? = null
     var onVolumeChangedRequest: ((Int, Boolean) -> Unit)? = null
     var onVolumeCommittedRequest: ((Int, Boolean) -> Unit)? = null
+    var isRamFlushing by mutableStateOf(false)
+    var onRamFlushRequest: ((String) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -985,14 +987,23 @@ class ZXSidePanelStateHolder {
         }
     }
 
+    fun triggerRamFlush(mode: String) {
+        if (isRamFlushing) return
+        val normalized = if (mode == "aggressive") "aggressive" else "safe"
+        val callback = onRamFlushRequest
+        if (callback == null) {
+            showToast("RAM Flush service unavailable", "cleaning_services")
+            return
+        }
+        callback.invoke(normalized)
+    }
+
     fun triggerQuickTool(toolId: String) {
         val idx = quickTools.indexOfFirst { it.id == toolId }
         if (idx == -1) return
         val tool = quickTools[idx]
         if (toolId == "cleanup") {
-            cpuLoad = (cpuLoad - 15).coerceAtLeast(18)
-            gpuLoad = (gpuLoad - 12).coerceAtLeast(15)
-            showToast("Memory cleaned — freed 1.4 GB RAM", "cleaning_services")
+            triggerRamFlush("safe")
             return
         }
         val updated = tool.copy(active = !tool.active)

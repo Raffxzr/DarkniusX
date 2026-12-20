@@ -70,6 +70,17 @@
         </service>
 
         <service
+            android:name=".TileService.RamFlushTileService"
+            android:icon="@drawable/ramflushicon"
+            android:label="@string/tools_tile_flush"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".ui.sidepanel.ZXSidePanelService"
             android:foregroundServiceType="specialUse"
             android:exported="false">
