@@ -5,6 +5,14 @@ on:
     branches:
       - main
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      zip_name:
+        description: "Packaged flashable module zip filename"
+        value: ${{ jobs.package.outputs.zip_name }}
+      artifact_name:
+        description: "Uploaded module zip artifact name"
+        value: ${{ jobs.package.outputs.artifact_name }}
   push:
     branches:
       - main
@@ -45,6 +53,11 @@ jobs:
       - name: Read compile_apk Flag
         id: flag
         run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "compile_apk=false" >> "$GITHUB_OUTPUT"
+            echo "Tag push detected -> forcing full build workflow"
+            exit 0
+          fi
           if [ -f compile_apk ]; then
             VAL=$(tr -d '\n\r ' < compile_apk | tr '[:upper:]' '[:lower:]')
           else
@@ -320,7 +333,11 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 -d > manager/app/darkniusx.jks
           else
-            echo "KEYSTORE secret not set; skipping release keystore decode (debug signing fallback)."
+            if [ "${{ github.ref_type }}" = "tag" ]; then
+              echo "::warning::KEYSTORE secret is not set; this tagged release APK will use debug signing fallback."
+            else
+              echo "KEYSTORE secret not set; skipping release keystore decode (debug signing fallback)."
+            fi
           fi
 
       - name: Build Manager APK
@@ -392,7 +409,7 @@ jobs:
           EOF
 
       - name: Upload APK To Telegram
-        if: needs.check-flag.outputs.compile_apk == 'true' && github.event_name != 'pull_request'
+        if: needs.check-flag.outputs.compile_apk == 'true' && github.event_name != 'pull_request' && github.ref_type != 'tag'
         env:
           CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
@@ -419,6 +436,9 @@ jobs:
     needs: [check-flag, build-rust, build-sysdaemon, build-manager]
     if: needs.check-flag.outputs.compile_apk != 'true'
     runs-on: ubuntu-latest
+    outputs:
+      zip_name: ${{ steps.compileZip.outputs.zipName }}
+      artifact_name: ${{ steps.compileZip.outputs.artifactName }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -483,7 +503,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload To Telegram
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag'
         env:
           CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}

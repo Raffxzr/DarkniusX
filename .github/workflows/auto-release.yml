@@ -1,0 +1,163 @@
+name: Auto Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Release Artifacts
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  release:
+    name: Publish GitHub Release & Notify Telegram
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Download Module Zip Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: release-dist
+
+      - name: Download Manager APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: darkniusx-apk
+          path: release-dist
+
+      - name: Flatten Assets and Generate SHA256SUMS
+        id: assets
+        run: |
+          set -euo pipefail
+          find release-dist -mindepth 2 -type f \( -name "*.zip" -o -name "*.apk" \) -exec mv -t release-dist {} +
+          ZIP_FILE=$(find release-dist -maxdepth 1 -type f -name "*.zip" | head -n 1)
+          APK_FILE=$(find release-dist -maxdepth 1 -type f -name "*.apk" | head -n 1)
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            echo "Error: Packaged module .zip not found in release-dist!" >&2
+            exit 1
+          fi
+          if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
+            echo "Error: Manager .apk not found in release-dist!" >&2
+            exit 1
+          fi
+          (
+            cd release-dist
+            sha256sum "$(basename "$ZIP_FILE")" "$(basename "$APK_FILE")" > SHA256SUMS
+          )
+          cat release-dist/SHA256SUMS
+          echo "zip_path=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK_FILE" >> "$GITHUB_OUTPUT"
+          echo "sums_path=release-dist/SHA256SUMS" >> "$GITHUB_OUTPUT"
+
+      - name: Extract Release Notes
+        id: notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'EOF'
+          import os, re
+
+          tag = os.environ["TAG_NAME"].strip()
+          ver = tag.lstrip("vV")
+          notes = ""
+          if os.path.isfile("changelog.md"):
+              with open("changelog.md", "r", encoding="utf-8") as f:
+                  content = f.read()
+              pattern = re.compile(
+                  rf"(?ms)^##\s+DarkniusX\s+{re.escape(ver)}\b[^\n]*\n(.*?)(?=^##\s+|\Z)"
+              )
+              m = pattern.search(content)
+              if m:
+                  notes = m.group(1).strip()
+          with open("release-notes.md", "w", encoding="utf-8") as out:
+              out.write(notes + ("\n" if notes else ""))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
+              gh_out.write(f"has_notes={'true' if bool(notes) else 'false'}\n")
+          EOF
+
+      - name: Create or Update GitHub Release
+        id: gh_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          ZIP_PATH: ${{ steps.assets.outputs.zip_path }}
+          APK_PATH: ${{ steps.assets.outputs.apk_path }}
+          SUMS_PATH: ${{ steps.assets.outputs.sums_path }}
+          HAS_NOTES: ${{ steps.notes.outputs.has_notes }}
+        run: |
+          set -euo pipefail
+          BUILD_TYPE="$(tr -d '\n\r ' < version_type 2>/dev/null || true)"
+          PRERELEASE_FLAG=()
+          if [[ "$TAG_NAME" == *-* ]] || [ "$BUILD_TYPE" = "experimental" ] || [ "$BUILD_TYPE" = "beta" ]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$ZIP_PATH" "$APK_PATH" "$SUMS_PATH" --clobber
+          else
+            if [ "$HAS_NOTES" = "true" ]; then
+              gh release create "$TAG_NAME" "$ZIP_PATH" "$APK_PATH" "$SUMS_PATH" \
+                --title "DarkniusX $TAG_NAME" \
+                --notes-file release-notes.md \
+                "${PRERELEASE_FLAG[@]}"
+            else
+              gh release create "$TAG_NAME" "$ZIP_PATH" "$APK_PATH" "$SUMS_PATH" \
+                --title "DarkniusX $TAG_NAME" \
+                --generate-notes \
+                "${PRERELEASE_FLAG[@]}"
+            fi
+          fi
+
+          RELEASE_URL="$(gh release view "$TAG_NAME" --json url --jq .url)"
+          ZIP_NAME="$(basename "$ZIP_PATH")"
+          DOWNLOAD_URL="$(gh release view "$TAG_NAME" --json assets --jq ".assets[] | select(.name == \"$ZIP_NAME\") | .url" | head -n 1)"
+          echo "release_url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
+          echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Telegram Channels
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID_ZRPRJKT: ${{ secrets.CHAT_ID_ZRPRJKT }}
+          CHAT_ID_DARKNIUSX: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
+          NOTIFY_TYPE: release
+          TITLE: DarkniusX ${{ github.ref_name }}
+          VERSION: ${{ github.ref_name }}
+          RELEASE_URL: ${{ steps.gh_release.outputs.release_url }}
+          DOWNLOAD_URL: ${{ steps.gh_release.outputs.download_url }}
+          ZIP_PATH: ${{ steps.assets.outputs.zip_path }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "BOT_TOKEN secret not configured; skipping release notification."
+            exit 0
+          fi
+          export BUILD_TYPE="$(tr -d '\n\r ' < version_type 2>/dev/null || true)"
+          export COMMIT_MESSAGE="$(cat release-notes.md 2>/dev/null || true)"
+          if [ -n "$CHAT_ID_ZRPRJKT" ]; then
+            CHAT_ID="$CHAT_ID_ZRPRJKT" \
+            RELEASE_STYLE="banner" \
+            THUMB_PATH="$GITHUB_WORKSPACE/mainfiles/module.banner.jpg" \
+              bash .github/scripts/telebot.sh
+          else
+            echo "CHAT_ID_ZRPRJKT not configured; skipping @ZrPrjkt."
+          fi
+          if [ -n "$CHAT_ID_DARKNIUSX" ]; then
+            CHAT_ID="$CHAT_ID_DARKNIUSX" bash .github/scripts/telebot.sh "$ZIP_PATH"
+          else
+            echo "CHAT_ID_DARKNIUSX not configured; skipping @DarkniusX."
+          fi
