@@ -86,6 +86,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import zr.darkniusx.R
 import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.data.FlushStatus
@@ -145,7 +147,7 @@ fun FlushScreen(
     val hasCached = remember { status != null }
     var isLoading by remember { mutableStateOf(!hasCached) }
     var runningMode by remember { mutableStateOf<String?>(null) }
-    var isMutatingWhitelist by remember { mutableStateOf(false) }
+    val whitelistMutex = remember { Mutex() }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf(FlushWhitelistFilter.ALL) }
@@ -173,7 +175,7 @@ fun FlushScreen(
     }
 
     fun executeFlush(mode: String) {
-        if (runningMode != null || isMutatingWhitelist) return
+        if (runningMode != null) return
         scope.launch {
             runningMode = mode
             val res = DarkniusToolsRepository.flushRun(mode)
@@ -246,24 +248,39 @@ fun FlushScreen(
     }
 
     fun toggleWhitelist(pkg: String) {
-        if (isMutatingWhitelist || runningMode != null) return
+        val prev = status
+        if (prev != null) {
+            val nextList = if (prev.whitelist.contains(pkg)) {
+                prev.whitelist - pkg
+            } else {
+                prev.whitelist + pkg
+            }
+            status = prev.copy(
+                whitelist = nextList,
+                whitelistCount = nextList.size
+            ).also { toolsViewModel.updateFlush(it) }
+        }
         scope.launch {
-            isMutatingWhitelist = true
-            val res = DarkniusToolsRepository.flushWhitelistToggle(pkg)
-            res.fold(
-                onSuccess = { toggleRes ->
-                    status = status?.copy(
-                        whitelist = toggleRes.packages,
-                        whitelistCount = toggleRes.count
-                    )?.also { toolsViewModel.updateFlush(it) }
-                },
-                onFailure = { err ->
-                    snackbarHostState.showSnackbar(
-                        err.message ?: context.getString(R.string.tools_status_unknown)
-                    )
-                }
-            )
-            isMutatingWhitelist = false
+            whitelistMutex.withLock {
+                val res = DarkniusToolsRepository.flushWhitelistToggle(pkg)
+                res.fold(
+                    onSuccess = { toggleRes ->
+                        status = status?.copy(
+                            whitelist = toggleRes.packages,
+                            whitelistCount = toggleRes.count
+                        )?.also { toolsViewModel.updateFlush(it) }
+                    },
+                    onFailure = { err ->
+                        if (prev != null) {
+                            status = prev
+                            toolsViewModel.updateFlush(prev)
+                        }
+                        snackbarHostState.showSnackbar(
+                            err.message ?: context.getString(R.string.tools_status_unknown)
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -413,7 +430,7 @@ fun FlushScreen(
                                 title = stringResource(R.string.flush_mode_safe),
                                 description = stringResource(R.string.flush_mode_safe_desc),
                                 actionLabel = stringResource(R.string.flush_mode_safe),
-                                enabled = runningMode == null && !isMutatingWhitelist,
+                                enabled = runningMode == null,
                                 onClick = { executeFlush("safe") }
                             )
 
@@ -421,7 +438,7 @@ fun FlushScreen(
                                 title = stringResource(R.string.flush_mode_aggressive),
                                 description = stringResource(R.string.flush_mode_aggressive_desc),
                                 actionLabel = stringResource(R.string.flush_mode_aggressive),
-                                enabled = runningMode == null && !isMutatingWhitelist,
+                                enabled = runningMode == null,
                                 isTonal = true,
                                 onClick = { executeFlush("aggressive") }
                             )
@@ -446,7 +463,7 @@ fun FlushScreen(
                                             dismiss = context.getString(android.R.string.cancel)
                                         )
                                     },
-                                    enabled = runningMode == null && !isMutatingWhitelist,
+                                    enabled = runningMode == null,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colorScheme.error,
                                         contentColor = colorScheme.onError
@@ -626,7 +643,7 @@ fun FlushScreen(
                             color = colorScheme.surfaceContainerLow
                         ) {
                             ExpressiveListItem(
-                                onClick = if (!isBuiltIn && !isMutatingWhitelist && runningMode == null) {
+                                onClick = if (!isBuiltIn) {
                                     { toggleWhitelist(app.packageName) }
                                 } else null,
                                 leadingContent = {
@@ -672,7 +689,6 @@ fun FlushScreen(
                                     if (!isBuiltIn) {
                                         Switch(
                                             checked = isWhitelisted,
-                                            enabled = !isMutatingWhitelist && runningMode == null,
                                             onCheckedChange = { toggleWhitelist(app.packageName) }
                                         )
                                     }
