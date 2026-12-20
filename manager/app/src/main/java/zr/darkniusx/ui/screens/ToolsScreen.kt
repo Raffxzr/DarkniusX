@@ -138,6 +138,7 @@ import zr.darkniusx.ui.component.safeAreaStartInset
 import zr.darkniusx.ui.mainscreens.ExpressiveTile
 import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.theme.azShape
+import zr.darkniusx.ui.viewmodel.SearchTab
 import zr.darkniusx.ui.viewmodel.ToolsViewModel
 
 @Composable
@@ -183,6 +184,9 @@ fun ToolsScreen(
 
     RegisterGamepadActions(
         enabled = isCurrentPage && isPagerActive,
+        hasSearch = true,
+        isSearchOpen = false,
+        onSearchToggle = { navController.navigate(SearchTab.Tools.searchRoute) },
         hasTopAction = true,
         onTopAction = { toolsViewModel.refreshHub(context) },
         scrollState = listState,
@@ -200,6 +204,7 @@ fun ToolsScreen(
                 ToolsTopAppBar(
                     scrollBehavior = scrollBehavior,
                     isRefreshing = isRefreshing,
+                    onSearchClick = { navController.navigate(SearchTab.Tools.searchRoute) },
                     onRefreshClick = { toolsViewModel.refreshHub(context) }
                 )
             }
@@ -210,6 +215,11 @@ fun ToolsScreen(
                         contentDescription = stringResource(R.string.tools_cd_refresh),
                         onClick = { toolsViewModel.refreshHub(context) },
                         topActionBadge = true
+                    ),
+                    NavDockAction(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.cd_search),
+                        onClick = { navController.navigate(SearchTab.Tools.searchRoute) }
                     )
                 )
             )
@@ -490,6 +500,7 @@ private fun formatAppsSummary(context: Context, status: AppsListResponse?): Stri
 private fun ToolsTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior,
     isRefreshing: Boolean,
+    onSearchClick: () -> Unit,
     onRefreshClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -528,6 +539,17 @@ private fun ToolsTopAppBar(
                 scrolledContainerColor = Color.Transparent
             ),
             actions = {
+                GamepadActionBadge(topAction = false) {
+                    IconButton(
+                        onClick = onSearchClick,
+                        modifier = Modifier.focusProperties { canFocus = false }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.cd_search)
+                        )
+                    }
+                }
                 GamepadActionBadge(topAction = true) {
                     IconButton(
                         onClick = onRefreshClick,

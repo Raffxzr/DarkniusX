@@ -76,6 +76,11 @@ data class SearchEntry(
 
 /** Result section header per destination screen, tied to the [tab] that reaches it. */
 enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
+    Tools(R.string.nav_tools, SearchTab.Tools),
+    ToolsLod(R.string.lod_title, SearchTab.Tools),
+    ToolsFlush(R.string.flush_title, SearchTab.Tools),
+    ToolsMaintenance(R.string.maintenance_title, SearchTab.Tools),
+    ToolsApps(R.string.apps_title, SearchTab.Tools),
     Tweaks(R.string.nav_tweaks, SearchTab.Tweaks),
     Settings(R.string.nav_settings, SearchTab.Settings),
     Governors(R.string.gov_settings, SearchTab.Tweaks),
@@ -89,6 +94,7 @@ enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
 
 /** Search scopes matching the tabs that expose a search entry point. */
 enum class SearchTab(val labelRes: Int) {
+    Tools(R.string.nav_tools),
     Tweaks(R.string.nav_tweaks),
     Settings(R.string.nav_settings);
 
@@ -797,6 +803,222 @@ object SearchIndex {
             icon = Icons.AutoMirrored.Rounded.LibraryBooks,
             group = SearchGroup.About,
             target = SearchTarget.Nested("librariesscreen", "aboutscreen", R.string.section_about)
+        ),
+
+        // Tools hub
+        SearchEntry(
+            id = "tools.lod",
+            titleRes = R.string.tools_tile_lod,
+            summaryRes = R.string.tools_tile_lod_desc,
+            icon = Icons.Rounded.Layers,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/lod"),
+            keywordsRes = listOf(R.string.pixel_lod_title, R.string.lod_section_level, R.string.lod_section_scope)
+        ),
+        SearchEntry(
+            id = "tools.flush",
+            titleRes = R.string.tools_tile_flush,
+            summaryRes = R.string.tools_tile_flush_desc,
+            icon = Icons.Rounded.Memory,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/flush"),
+            keywordsRes = listOf(R.string.flush_mode_safe, R.string.flush_mode_aggressive, R.string.flush_mode_extreme)
+        ),
+        SearchEntry(
+            id = "tools.cleaner",
+            titleRes = R.string.tools_item_cleaner,
+            summaryRes = R.string.cleaner_run_now,
+            icon = Icons.Rounded.CleaningServices,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/maintenance?section=cleaner"),
+            keywordsRes = listOf(R.string.cleaner_schedule_title, R.string.cleaner_excluded_title)
+        ),
+        SearchEntry(
+            id = "tools.fstrim",
+            titleRes = R.string.tools_item_fstrim,
+            summaryRes = R.string.fstrim_run_now,
+            icon = Icons.Rounded.Storage,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/maintenance?section=fstrim"),
+            keywordsRes = listOf(R.string.fstrim_mounts_title)
+        ),
+        SearchEntry(
+            id = "tools.doze",
+            titleRes = R.string.tools_item_doze,
+            summaryRes = R.string.doze_gms_summary,
+            icon = Icons.Rounded.BatterySaver,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/maintenance?section=doze"),
+            keywordsRes = listOf(R.string.doze_deep_sleep_title, R.string.doze_delay_title, R.string.doze_overlays_title)
+        ),
+        SearchEntry(
+            id = "tools.apps",
+            titleRes = R.string.tools_item_apps,
+            summaryRes = R.string.tools_item_apps_desc,
+            icon = Icons.Rounded.Apps,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/apps"),
+            keywordsRes = listOf(R.string.apps_action_freeze, R.string.apps_action_debloat, R.string.apps_action_restore)
+        ),
+
+        // Pixel LOD
+        SearchEntry(
+            id = "tools.lod.level",
+            titleRes = R.string.lod_section_level,
+            summaryRes = R.string.lod_level_hint_2,
+            icon = Icons.Rounded.Layers,
+            group = SearchGroup.ToolsLod,
+            target = SearchTarget.Route("tools/lod"),
+            keywordsRes = listOf(R.string.pixel_lod_title, R.string.lod_title)
+        ),
+        SearchEntry(
+            id = "tools.lod.scope",
+            titleRes = R.string.lod_section_scope,
+            summaryRes = R.string.lod_scope_selected_desc,
+            icon = Icons.Rounded.Tune,
+            group = SearchGroup.ToolsLod,
+            target = SearchTarget.Route("tools/lod"),
+            keywordsRes = listOf(R.string.lod_scope_selected, R.string.lod_scope_global)
+        ),
+        SearchEntry(
+            id = "tools.lod.reapply",
+            titleRes = R.string.lod_reapply,
+            summaryRes = R.string.lod_status_global_detail,
+            icon = Icons.Rounded.RestartAlt,
+            group = SearchGroup.ToolsLod,
+            target = SearchTarget.Route("tools/lod")
+        ),
+
+        // RAM Flush
+        SearchEntry(
+            id = "tools.flush.safe",
+            titleRes = R.string.flush_mode_safe,
+            summaryRes = R.string.flush_mode_safe_desc,
+            icon = Icons.Rounded.Memory,
+            group = SearchGroup.ToolsFlush,
+            target = SearchTarget.Route("tools/flush"),
+            keywordsRes = listOf(R.string.flush_title)
+        ),
+        SearchEntry(
+            id = "tools.flush.aggressive",
+            titleRes = R.string.flush_mode_aggressive,
+            summaryRes = R.string.flush_mode_aggressive_desc,
+            icon = Icons.Rounded.Memory,
+            group = SearchGroup.ToolsFlush,
+            target = SearchTarget.Route("tools/flush"),
+            keywordsRes = listOf(R.string.flush_title)
+        ),
+        SearchEntry(
+            id = "tools.flush.extreme",
+            titleRes = R.string.flush_mode_extreme,
+            summaryRes = R.string.flush_mode_extreme_desc,
+            icon = Icons.Rounded.CleaningServices,
+            group = SearchGroup.ToolsFlush,
+            target = SearchTarget.Route("tools/flush"),
+            keywordsRes = listOf(R.string.flush_title)
+        ),
+        SearchEntry(
+            id = "tools.flush.whitelist",
+            titleRes = R.string.flush_filter_protected,
+            summaryRes = R.string.flush_whitelist_note,
+            icon = Icons.Rounded.Shield,
+            group = SearchGroup.ToolsFlush,
+            target = SearchTarget.Route("tools/flush"),
+            keywordsRes = listOf(R.string.flush_badge_whitelisted, R.string.flush_badge_builtin)
+        ),
+
+        // Device Maintenance
+        SearchEntry(
+            id = "tools.cleaner.schedule",
+            titleRes = R.string.cleaner_schedule_title,
+            summaryRes = R.string.cleaner_schedule_off,
+            icon = Icons.Rounded.Schedule,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=cleaner"),
+            keywordsRes = listOf(R.string.cleaner_section_title)
+        ),
+        SearchEntry(
+            id = "tools.cleaner.excluded",
+            titleRes = R.string.cleaner_excluded_title,
+            summaryRes = R.string.cleaner_excluded_sheet_subtitle,
+            icon = Icons.Rounded.FilterList,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=cleaner"),
+            keywordsRes = listOf(R.string.cleaner_section_title)
+        ),
+        SearchEntry(
+            id = "tools.fstrim.mounts",
+            titleRes = R.string.fstrim_mounts_title,
+            summaryRes = R.string.fstrim_run_now,
+            icon = Icons.Rounded.Storage,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=fstrim"),
+            keywordsRes = listOf(R.string.fstrim_section_title)
+        ),
+        SearchEntry(
+            id = "tools.doze.gms",
+            titleRes = R.string.doze_gms_title,
+            summaryRes = R.string.doze_gms_summary,
+            icon = Icons.Rounded.BatterySaver,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=doze"),
+            keywordsRes = listOf(R.string.doze_section_title)
+        ),
+        SearchEntry(
+            id = "tools.doze.deepsleep",
+            titleRes = R.string.doze_deep_sleep_title,
+            summaryRes = R.string.doze_deep_sleep_summary,
+            icon = Icons.Rounded.Bedtime,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=doze"),
+            keywordsRes = listOf(R.string.doze_section_title)
+        ),
+        SearchEntry(
+            id = "tools.doze.delay",
+            titleRes = R.string.doze_delay_title,
+            summaryRes = R.string.doze_delay_summary,
+            icon = Icons.Rounded.Timer,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=doze"),
+            keywordsRes = listOf(R.string.doze_section_title)
+        ),
+        SearchEntry(
+            id = "tools.doze.overlays",
+            titleRes = R.string.doze_overlays_title,
+            summaryRes = R.string.doze_replay_overlay,
+            icon = Icons.Rounded.Layers,
+            group = SearchGroup.ToolsMaintenance,
+            target = SearchTarget.Route("tools/maintenance?section=doze"),
+            keywordsRes = listOf(R.string.doze_section_title)
+        ),
+
+        // App Freezer & Debloater
+        SearchEntry(
+            id = "tools.apps.users",
+            titleRes = R.string.apps_user_selector,
+            summaryRes = R.string.tools_item_apps_desc,
+            icon = Icons.Rounded.People,
+            group = SearchGroup.ToolsApps,
+            target = SearchTarget.Route("tools/apps"),
+            keywordsRes = listOf(R.string.apps_title)
+        ),
+        SearchEntry(
+            id = "tools.apps.freeze",
+            titleRes = R.string.apps_filter_frozen,
+            summaryRes = R.string.apps_action_freeze,
+            icon = Icons.Rounded.AcUnit,
+            group = SearchGroup.ToolsApps,
+            target = SearchTarget.Route("tools/apps"),
+            keywordsRes = listOf(R.string.apps_action_unfreeze, R.string.apps_title)
+        ),
+        SearchEntry(
+            id = "tools.apps.debloat",
+            titleRes = R.string.apps_filter_debloated,
+            summaryRes = R.string.apps_action_debloat,
+            icon = Icons.Rounded.Delete,
+            group = SearchGroup.ToolsApps,
+            target = SearchTarget.Route("tools/apps"),
+            keywordsRes = listOf(R.string.apps_action_restore, R.string.apps_title)
         )
     )
 
