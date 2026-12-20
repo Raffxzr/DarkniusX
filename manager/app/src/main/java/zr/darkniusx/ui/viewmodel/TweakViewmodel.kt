@@ -35,8 +35,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import zr.darkniusx.R
 import zr.darkniusx.RefreshRateReceiver
+import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.ui.util.BackupManager
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.PropertyUtils
@@ -48,6 +50,7 @@ class TweakViewModel : ViewModel() {
         val message: String, 
         val hasTweaks: Boolean, 
         val hasApplist: Boolean,
+        val hasTools: Boolean = false,
         val socType: String?,
         val data: Map<String, String>?
     )
@@ -140,12 +143,21 @@ class TweakViewModel : ViewModel() {
     
     private val APPLIST_BACKUP_KEY = "__DARKNIUSX_APPLIST_DATA__"
     private val APPLIST_PATH = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json"
+    private val TOOLS_BACKUP_KEY = "__DARKNIUSX_TOOLS_DATA__"
+    private val TOOLS_DIR_PATH = "/data/adb/.config/DarkniusX/tools"
+    private val TOOLS_BACKUP_FILES = listOf(
+        "lod.json",
+        "flush_whitelist.json",
+        "cleaner.json",
+        "doze.json"
+    )
     
     suspend fun createConfigFileBackup(
         context: Context, 
         uri: Uri, 
         backupTweaks: Boolean, 
-        backupApplist: Boolean
+        backupApplist: Boolean,
+        backupTools: Boolean = false
     ): Boolean {
         return withContext(Dispatchers.IO) {
             val propsMap = mutableMapOf<String, String>()
@@ -162,10 +174,22 @@ class TweakViewModel : ViewModel() {
             }
 
             if (backupApplist) {
-
                 val applistContent = RootUtils.readRootFile(APPLIST_PATH).orEmpty()
                 if (applistContent.isNotBlank()) {
                     propsMap[APPLIST_BACKUP_KEY] = applistContent
+                }
+            }
+
+            if (backupTools) {
+                val toolsJson = JSONObject()
+                TOOLS_BACKUP_FILES.forEach { fileName ->
+                    val content = RootUtils.readRootFile("$TOOLS_DIR_PATH/$fileName").orEmpty()
+                    if (content.isNotBlank()) {
+                        toolsJson.put(fileName, content)
+                    }
+                }
+                if (toolsJson.length() > 0) {
+                    propsMap[TOOLS_BACKUP_KEY] = toolsJson.toString()
                 }
             }
 
@@ -182,20 +206,29 @@ class TweakViewModel : ViewModel() {
             val backupData = BackupManager.readBackup(context, uri)
             
             if (backupData == null) {
-                return@withContext ValidationResult(false, context.getString(R.string.err_invalid_backup), false, false, null, null)
+                return@withContext ValidationResult(false, context.getString(R.string.err_invalid_backup), false, false, false, null, null)
             }
             val backupSocType = backupData["soc_type"]
                 ?: backupData["persist.sys.darkniusx.soctype"]
                 ?: backupData["persist.sys.darkniusxdebug.soctype"]
                 
             val hasApplist = backupData.containsKey(APPLIST_BACKUP_KEY)
+            val hasTools = backupData[TOOLS_BACKUP_KEY]?.let { raw ->
+                runCatching {
+                    val obj = JSONObject(raw)
+                    TOOLS_BACKUP_FILES.any { obj.has(it) && obj.optString(it).isNotBlank() }
+                }.getOrDefault(false)
+            } ?: false
             
             val hasTweaks = backupData.keys.any { key ->
-                val canonical = ConfigUtils.mapLegacyOrNewKey(key)
-                canonical != null && canonical != "soc_type"
+                key != APPLIST_BACKUP_KEY &&
+                    key != TOOLS_BACKUP_KEY &&
+                    ConfigUtils.mapLegacyOrNewKey(key).let { canonical ->
+                        canonical != null && canonical != "soc_type"
+                    }
             }
     
-            ValidationResult(true, "", hasTweaks, hasApplist, backupSocType, backupData)
+            ValidationResult(true, "", hasTweaks, hasApplist, hasTools, backupSocType, backupData)
         }
     }
 
@@ -203,7 +236,8 @@ class TweakViewModel : ViewModel() {
         context: Context, 
         backupData: Map<String, String>, 
         restoreTweaks: Boolean, 
-        restoreApplist: Boolean
+        restoreApplist: Boolean,
+        restoreTools: Boolean = false
     ) {
         withContext(Dispatchers.IO) {
             if (restoreTweaks) {
@@ -213,6 +247,7 @@ class TweakViewModel : ViewModel() {
                     if (canonical != null &&
                         canonical != "soc_type" &&
                         key != APPLIST_BACKUP_KEY &&
+                        key != TOOLS_BACKUP_KEY &&
                         value.isNotEmpty()
                     ) {
                         updates[canonical] = value
@@ -224,6 +259,31 @@ class TweakViewModel : ViewModel() {
             if (restoreApplist && backupData.containsKey(APPLIST_BACKUP_KEY)) {
                 val applistContent = backupData[APPLIST_BACKUP_KEY]!!
                 RootUtils.writeRootFile(APPLIST_PATH, applistContent)
+            }
+
+            if (restoreTools && backupData.containsKey(TOOLS_BACKUP_KEY)) {
+                var restoredLod = false
+                var restoredDoze = false
+                runCatching {
+                    val toolsJson = JSONObject(backupData[TOOLS_BACKUP_KEY]!!)
+                    TOOLS_BACKUP_FILES.forEach { fileName ->
+                        if (toolsJson.has(fileName)) {
+                            val raw = toolsJson.optString(fileName)
+                            if (raw.isNotBlank()) {
+                                val normalized = if (raw.endsWith("\n")) raw else "$raw\n"
+                                RootUtils.writeRootFile("$TOOLS_DIR_PATH/$fileName", normalized)
+                                if (fileName == "lod.json") restoredLod = true
+                                if (fileName == "doze.json") restoredDoze = true
+                            }
+                        }
+                    }
+                }
+                if (restoredLod) {
+                    DarkniusToolsRepository.lodApply()
+                }
+                if (restoredDoze) {
+                    DarkniusToolsRepository.dozeReplayOverlay()
+                }
             }
             
             RootUtils.touchRootFile("/data/adb/modules/DarkniusX/reboot")

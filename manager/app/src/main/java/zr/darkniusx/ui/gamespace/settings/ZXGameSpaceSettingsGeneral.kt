@@ -136,10 +136,12 @@ internal fun SettingsGeneralPane(
     var showBackupOptionsDialog by remember { mutableStateOf(false) }
     var optBackupTweaks by remember { mutableStateOf(true) }
     var optBackupApplist by remember { mutableStateOf(true) }
+    var optBackupTools by remember { mutableStateOf(true) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var pendingRestoreResult by remember { mutableStateOf<TweakViewModel.ValidationResult?>(null) }
     var optRestoreTweaks by remember { mutableStateOf(true) }
     var optRestoreApplist by remember { mutableStateOf(true) }
+    var optRestoreTools by remember { mutableStateOf(true) }
     var isBackupRestoreBusy by remember { mutableStateOf(false) }
 
     val currentSocType by produceState("") {
@@ -155,7 +157,7 @@ internal fun SettingsGeneralPane(
             isBackupRestoreBusy = true
             coroutineScope.launch {
                 val success = try {
-                    tweakViewModel.createConfigFileBackup(context, it, optBackupTweaks, optBackupApplist)
+                    tweakViewModel.createConfigFileBackup(context, it, optBackupTweaks, optBackupApplist, optBackupTools)
                 } finally {
                     isBackupRestoreBusy = false
                 }
@@ -183,6 +185,7 @@ internal fun SettingsGeneralPane(
                     pendingRestoreResult = result
                     optRestoreTweaks = result.hasTweaks
                     optRestoreApplist = result.hasApplist
+                    optRestoreTools = result.hasTools
                     showRestoreDialog = true
                 } else {
                     val err = result.message.ifBlank { context.getString(R.string.err_invalid_backup) }
@@ -612,6 +615,19 @@ internal fun SettingsGeneralPane(
                 Text(stringResource(R.string.str_per_app_applist_settings), color = scheme.onSurface)
             }
             Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .gamepadFocusOutline(
+                        shape = RoundedCornerShape(12.dp),
+                        onActivate = { optBackupTools = !optBackupTools }
+                    )
+                    .clickable { optBackupTools = !optBackupTools }
+            ) {
+                Checkbox(checked = optBackupTools, onCheckedChange = { optBackupTools = it })
+                Text(stringResource(R.string.str_tools_configuration_settings), color = scheme.onSurface)
+            }
+            Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
@@ -629,10 +645,10 @@ internal fun SettingsGeneralPane(
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = confirmBackup,
-                    enabled = optBackupTweaks || optBackupApplist,
+                    enabled = optBackupTweaks || optBackupApplist || optBackupTools,
                     modifier = Modifier.gamepadFocusOutline(
                         shape = CircleShape,
-                        onActivate = { if (optBackupTweaks || optBackupApplist) confirmBackup() }
+                        onActivate = { if (optBackupTweaks || optBackupApplist || optBackupTools) confirmBackup() }
                     )
                 ) {
                     Text(stringResource(R.string.dialog_backup_options_confirm))
@@ -654,7 +670,7 @@ internal fun SettingsGeneralPane(
     ) {
         val result = pendingRestoreResult
         val isSocMismatch = result != null && result.socType != currentSocType
-        val canConfirmRestore = result != null && ((optRestoreTweaks && !isSocMismatch) || optRestoreApplist)
+        val canConfirmRestore = result != null && ((optRestoreTweaks && !isSocMismatch) || optRestoreApplist || optRestoreTools)
         val confirmRestore = {
             if (result != null && result.data != null && canConfirmRestore) {
                 AudioUtil.playOk(context)
@@ -666,7 +682,8 @@ internal fun SettingsGeneralPane(
                             context,
                             result.data,
                             optRestoreTweaks && !isSocMismatch,
-                            optRestoreApplist
+                            optRestoreApplist,
+                            optRestoreTools
                         )
                         tweakViewModel.loadAllConfiguration(context)
                     } finally {
@@ -737,6 +754,21 @@ internal fun SettingsGeneralPane(
                     ) {
                         Checkbox(checked = optRestoreApplist, onCheckedChange = { optRestoreApplist = it })
                         Text(stringResource(R.string.str_per_app_applist_settings), color = scheme.onSurface)
+                    }
+                }
+                if (result.hasTools) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .gamepadFocusOutline(
+                                shape = RoundedCornerShape(12.dp),
+                                onActivate = { optRestoreTools = !optRestoreTools }
+                            )
+                            .clickable { optRestoreTools = !optRestoreTools }
+                    ) {
+                        Checkbox(checked = optRestoreTools, onCheckedChange = { optRestoreTools = it })
+                        Text(stringResource(R.string.str_tools_configuration_settings), color = scheme.onSurface)
                     }
                 }
             }

@@ -170,10 +170,12 @@ fun TweakScreen(
     var showBackupOptionsDialog by remember { mutableStateOf(false) }
     var optBackupTweaks by remember { mutableStateOf(true) }
     var optBackupApplist by remember { mutableStateOf(true) }
+    var optBackupTools by remember { mutableStateOf(true) }
 
     var pendingRestoreResult by remember { mutableStateOf<TweakViewModel.ValidationResult?>(null) }
     var optRestoreTweaks by remember { mutableStateOf(true) }
     var optRestoreApplist by remember { mutableStateOf(true) }
+    var optRestoreTools by remember { mutableStateOf(true) }
     
     val loadingDialog = rememberLoadingDialog()
     val confirmDialog = rememberConfirmDialog(onConfirm = {}, onDismiss = {})
@@ -245,7 +247,7 @@ fun TweakScreen(
         uri?.let {
             scope.launch {
                 val success = loadingDialog.withLoading {
-                    viewModel.createConfigFileBackup(context, it, optBackupTweaks, optBackupApplist)
+                    viewModel.createConfigFileBackup(context, it, optBackupTweaks, optBackupApplist, optBackupTools)
                 }
                 if (success) {
                     snackbarHostState.showSnackbar(context.getString(R.string.dialog_backup_success))
@@ -266,6 +268,7 @@ fun TweakScreen(
                         pendingRestoreResult = result
                         optRestoreTweaks = result.hasTweaks
                         optRestoreApplist = result.hasApplist
+                        optRestoreTools = result.hasTools
                         showRestoreDialog = true
                     } else {
                         confirmDialog.showConfirm(context.getString(R.string.dialog_restore_fail_title), result.message, context.getString(android.R.string.ok), null)
@@ -827,7 +830,7 @@ fun TweakScreen(
             title = context.getString(R.string.dialog_backup_options_title),
             origin = backupOptionsOrigin.origin,
             confirmText = context.getString(R.string.dialog_backup_options_confirm),
-            confirmEnabled = optBackupTweaks || optBackupApplist,
+            confirmEnabled = optBackupTweaks || optBackupApplist || optBackupTools,
             onDismiss = { showBackupOptionsDialog = false },
             onConfirm = {
                 showBackupOptionsDialog = false
@@ -872,6 +875,20 @@ fun TweakScreen(
                     Checkbox(checked = optBackupApplist, onCheckedChange = { optBackupApplist = it })
                     Text(stringResource(R.string.str_per_app_applist_settings), color = MaterialTheme.colorScheme.onSurface)
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .gamepadFocusOutline(
+                            shape = RoundedCornerShape(12.dp),
+                            focusKey = "dialog.backup.tools",
+                            onActivate = { optBackupTools = !optBackupTools }
+                        )
+                        .clickable { optBackupTools = !optBackupTools }
+                ) {
+                    Checkbox(checked = optBackupTools, onCheckedChange = { optBackupTools = it })
+                    Text(stringResource(R.string.str_tools_configuration_settings), color = MaterialTheme.colorScheme.onSurface)
+                }
             }
         }
     }
@@ -884,7 +901,7 @@ fun TweakScreen(
             confirmText = context.getString(R.string.dialog_restore_confirm),
             confirmEnabled = pendingRestoreResult?.let { result ->
                 val isSocMismatch = result.socType != currentSocType
-                (optRestoreTweaks && !isSocMismatch) || optRestoreApplist
+                (optRestoreTweaks && !isSocMismatch) || optRestoreApplist || optRestoreTools
             } ?: false,
             onDismiss = { showRestoreDialog = false },
             onConfirm = {
@@ -898,7 +915,13 @@ fun TweakScreen(
                     if (dataToRestore != null) {
                         scope.launch {
                             loadingDialog.withLoading {
-                                viewModel.applyRestoreData(context, dataToRestore, optRestoreTweaks && !isSocMismatch, optRestoreApplist)
+                                viewModel.applyRestoreData(
+                                    context,
+                                    dataToRestore,
+                                    optRestoreTweaks && !isSocMismatch,
+                                    optRestoreApplist,
+                                    optRestoreTools
+                                )
                                 viewModel.loadAllConfiguration(context)
                             }
                         }
@@ -962,6 +985,22 @@ fun TweakScreen(
                         ) {
                             Checkbox(checked = optRestoreApplist, onCheckedChange = { optRestoreApplist = it })
                             Text(stringResource(R.string.str_per_app_applist_settings), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (result.hasTools) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .gamepadFocusOutline(
+                                    shape = RoundedCornerShape(12.dp),
+                                    focusKey = "dialog.restore.tools",
+                                    onActivate = { optRestoreTools = !optRestoreTools }
+                                )
+                                .clickable { optRestoreTools = !optRestoreTools }
+                        ) {
+                            Checkbox(checked = optRestoreTools, onCheckedChange = { optRestoreTools = it })
+                            Text(stringResource(R.string.str_tools_configuration_settings), color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
