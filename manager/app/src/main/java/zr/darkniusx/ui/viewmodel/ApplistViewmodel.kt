@@ -41,8 +41,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
+import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import zr.darkniusx.R
+import zr.darkniusx.ui.util.AppConfig
+import java.io.File
+import java.util.Locale as JavaLocale
 
 
 class ApplistViewmodel : ViewModel() {
@@ -68,7 +72,8 @@ class ApplistViewmodel : ViewModel() {
         val label: String,
         val packageInfo: PackageInfo,
         val isRecommended: Boolean = false,
-        var isEnabledInConfig: Boolean = false
+        var isEnabledInConfig: Boolean = false,
+        val overrideBadges: List<String> = emptyList()
     ) : Parcelable {
         val packageName: String get() = packageInfo.packageName
         val isSystem: Boolean get() = (packageInfo.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) != 0)
@@ -120,6 +125,11 @@ class ApplistViewmodel : ViewModel() {
     }
 
     private val configPath = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json"
+    private val mirrorPath = "/data/data/zr.darkniusx/API/darkniusxApplist.json"
+    private val jsonHandler = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     // Shared by filteredApps and countIf so preview counts always match displayed results.
     private fun matchesFilters(
@@ -181,7 +191,7 @@ class ApplistViewmodel : ViewModel() {
             val refreshStarted = SystemClock.elapsedRealtime()
             val pm = context.packageManager
 
-            val enabledList = getEnabledPackages()
+            val appConfigs = getConfiguredApps()
             val installed = pm.getInstalledPackages(PackageManager.GET_META_DATA)
 
             val loadedApps = installed.map { pkg ->
@@ -194,11 +204,13 @@ class ApplistViewmodel : ViewModel() {
                     (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
                 )
 
+                val appConfig = appConfigs[pkg.packageName]
                 AppInfo(
                     label = appInfo?.loadLabel(pm)?.toString() ?: context.getString(R.string.status_unknown),
                     packageInfo = pkg,
                     isRecommended = isGame,
-                    isEnabledInConfig = enabledList.contains(pkg.packageName)
+                    isEnabledInConfig = appConfig != null,
+                    overrideBadges = appConfig?.let { buildOverrideBadges(it) }.orEmpty()
                 )
             }
 
@@ -216,25 +228,80 @@ class ApplistViewmodel : ViewModel() {
 
     fun refreshAppConfigStatus() {
         viewModelScope.launch(Dispatchers.IO) {
-            val enabledList = getEnabledPackages()
+            val appConfigs = getConfiguredApps()
             synchronized(appsLock) {
-                apps = apps.map { it.copy(isEnabledInConfig = enabledList.contains(it.packageName)) }
+                apps = apps.map { app ->
+                    val cfg = appConfigs[app.packageName]
+                    app.copy(
+                        isEnabledInConfig = cfg != null,
+                        overrideBadges = cfg?.let { buildOverrideBadges(it) }.orEmpty()
+                    )
+                }
             }
         }
     }
 
-    private fun getEnabledPackages(): Set<String> {
-        val set = mutableSetOf<String>()
+    private fun getConfiguredApps(): Map<String, AppConfig> {
+        val result = linkedMapOf<String, AppConfig>()
         try {
-            val file = SuFile(configPath)
-            if (file.exists()) {
-                val content = SuFileInputStream.open(file).bufferedReader().use { it.readText() }
-                if (content.isNotBlank()) {
+            val mirrorFile = File(mirrorPath)
+            val content = if (mirrorFile.exists()) {
+                mirrorFile.readText()
+            } else {
+                val file = SuFile(configPath)
+                if (file.exists()) {
+                    SuFileInputStream.open(file).bufferedReader().use { it.readText() }
+                } else ""
+            }
+            if (content.isNotBlank()) {
+                val decoded = runCatching {
+                    jsonHandler.decodeFromString<Map<String, AppConfig>>(content)
+                }.getOrNull()
+                if (decoded != null) {
+                    result.putAll(decoded)
+                } else {
                     val json = JSONObject(content)
-                    json.keys().forEach { set.add(it) }
+                    json.keys().forEach { result[it] = AppConfig() }
                 }
             }
-        } catch (e: Exception) { e.printStackTrace() }
-        return set
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return result
+    }
+
+    private fun buildOverrideBadges(cfg: AppConfig): List<String> {
+        val badges = mutableListOf<String>()
+
+        val lod = cfg.pixel_lod.trim().lowercase(JavaLocale.US)
+        when {
+            lod in listOf("1", "2", "3", "4") -> badges.add("+$lod LOD")
+            lod == "off" -> badges.add("LOD Off")
+        }
+
+        val rr = cfg.refresh_rate.trim()
+        if (rr.isNotEmpty() && !rr.equals("default", ignoreCase = true)) {
+            badges.add(if (rr.endsWith("hz", ignoreCase = true)) rr else "${rr}Hz")
+        }
+
+        val scale = cfg.resolution_downscale.trim()
+        if (scale.isNotEmpty() && !scale.equals("default", ignoreCase = true)) {
+            badges.add(if (scale.contains('.')) "${scale}x" else "${scale}%")
+        }
+
+        when (cfg.renderer.trim().lowercase(JavaLocale.US)) {
+            "skiavk" -> badges.add("Vulkan")
+            "skiavkthreaded" -> badges.add("Vulkan+")
+            "skiagl" -> badges.add("OpenGL")
+            "skiaglthreaded" -> badges.add("OpenGL+")
+        }
+
+        if (cfg.game_preload.equals("true", ignoreCase = true)) badges.add("Preload")
+        if (cfg.bypass_charging.equals("true", ignoreCase = true)) badges.add("Standby")
+        if (cfg.perf_lite_mode.equals("true", ignoreCase = true)) badges.add("Lite")
+        if (cfg.app_priority.equals("true", ignoreCase = true)) badges.add("Priority")
+        if (cfg.dnd_on_gaming.equals("true", ignoreCase = true)) badges.add("DND")
+
+        return badges
     }
 }

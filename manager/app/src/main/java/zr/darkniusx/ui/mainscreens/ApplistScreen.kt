@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package zr.darkniusx.ui.mainscreens
 
@@ -299,7 +299,10 @@ fun ApplistScreen(navController: NavController) {
                                     overflow = TextOverflow.Ellipsis
                                 )
 
-                                Row(modifier = Modifier.padding(top = 4.dp)) {
+                                FlowRow(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     if (app.isEnabledInConfig) {
                                         LabelText(
                                             text = stringResource(R.string.label_enabled),
@@ -313,6 +316,23 @@ fun ApplistScreen(navController: NavController) {
                                     }
                                     if (app.isSystem) {
                                         LabelText(stringResource(R.string.label_system), MaterialTheme.colorScheme.secondary)
+                                    }
+                                    if (app.isEnabledInConfig && app.overrideBadges.isNotEmpty()) {
+                                        val maxVisible = 4
+                                        val visibleBadges = app.overrideBadges.take(maxVisible)
+                                        val extraCount = app.overrideBadges.size - visibleBadges.size
+                                        visibleBadges.forEach { badge ->
+                                            LabelText(
+                                                text = badge,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                        if (extraCount > 0) {
+                                            LabelText(
+                                                text = "+$extraCount",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
