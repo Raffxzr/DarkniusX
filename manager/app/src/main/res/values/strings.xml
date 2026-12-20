@@ -997,6 +997,10 @@
 
     <string name="maintenance_title">Device Maintenance</string>
     <string name="maintenance_loading">Loading cleaner, storage, and doze state…</string>
+    <string name="maintenance_tab_cleaner">Cleaner</string>
+    <string name="maintenance_tab_fstrim">Fstrim</string>
+    <string name="maintenance_tab_doze">Doze</string>
+    <string name="maintenance_section_unavailable">This maintenance section could not be loaded.</string>
     <string name="cleaner_section_title">Cache Cleaner</string>
     <string name="cleaner_run_now">Clean Caches Now</string>
     <string name="cleaner_running">Cleaning app caches…</string>

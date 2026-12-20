@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +97,7 @@ import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.InstalledAppMeta
 import zr.darkniusx.ui.component.AZenithSheetContent
 import zr.darkniusx.ui.component.ConfirmDialogHost
+import zr.darkniusx.ui.component.ConnectedToggleRow
 import zr.darkniusx.ui.component.ExpressiveDropdownItem
 import zr.darkniusx.ui.component.ExpressiveList
 import zr.darkniusx.ui.component.ExpressiveListItem
@@ -131,6 +133,20 @@ import java.util.Locale
 private val CLEANER_INTERVAL_PRESETS_MIN = listOf(0L, 60L, 180L, 360L, 720L, 1440L)
 private val DOZE_DELAY_PRESETS_SEC = listOf(10L, 30L, 60L, 120L, 300L, 600L, 1800L, 3600L)
 
+private enum class MaintenanceTab {
+    Cleaner,
+    Fstrim,
+    Doze;
+
+    companion object {
+        fun fromSection(section: String?): MaintenanceTab = when (section?.lowercase(Locale.US)) {
+            "fstrim" -> Fstrim
+            "doze" -> Doze
+            else -> Cleaner
+        }
+    }
+}
+
 @Composable
 fun MaintenanceScreen(
     navController: NavController,
@@ -163,25 +179,13 @@ fun MaintenanceScreen(
     val cleanerMutex = remember { Mutex() }
     val dozeMutex = remember { Mutex() }
 
-    val initialScrollIndex = remember(initialSection) {
-        if (!hasCached || initialSection == null) {
-            0
-        } else {
-            val headerOffset = if (RebootManager.pendingReboot.value) 1 else 0
-            val sectionOffset = when (initialSection.lowercase(Locale.US)) {
-                "cleaner" -> 0
-                "fstrim" -> if (cleanerStatus != null) 1 else 0
-                "doze" -> (if (cleanerStatus != null) 1 else 0) + (if (fstrimStatus != null) 1 else 0)
-                else -> 0
-            }
-            headerOffset + sectionOffset
-        }
+    var selectedTab by rememberSaveable(initialSection) {
+        mutableStateOf(MaintenanceTab.fromSection(initialSection))
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    val listState = rememberLazyListState()
 
     var showExcludedSheet by remember { mutableStateOf(false) }
     var excludedSearch by remember { mutableStateOf("") }
-    var scrolledToInitial by remember { mutableStateOf(hasCached && initialSection != null) }
 
     val rebootConfirmDialog = rememberConfirmDialog(
         onConfirm = { Shell.cmd("svc power reboot || reboot").submit() }
@@ -236,17 +240,9 @@ fun MaintenanceScreen(
         loadData(initial = !hasCached)
     }
 
-    LaunchedEffect(isLoading, initialSection) {
-        if (!isLoading && !scrolledToInitial && initialSection != null) {
-            scrolledToInitial = true
-            val headerOffset = (if (errorMsg != null) 1 else 0) + (if (pendingReboot) 1 else 0)
-            val sectionOffset = when (initialSection.lowercase(Locale.US)) {
-                "cleaner" -> 0
-                "fstrim" -> if (cleanerStatus != null) 1 else 0
-                "doze" -> (if (cleanerStatus != null) 1 else 0) + (if (fstrimStatus != null) 1 else 0)
-                else -> 0
-            }
-            listState.animateScrollToItem(headerOffset + sectionOffset)
+    LaunchedEffect(selectedTab) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
         }
     }
 
@@ -305,6 +301,23 @@ fun MaintenanceScreen(
                 bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
+            item(key = "maintenance_tabs") {
+                ConnectedToggleRow(
+                    options = MaintenanceTab.entries,
+                    selected = selectedTab,
+                    label = { tab ->
+                        when (tab) {
+                            MaintenanceTab.Cleaner -> stringResource(R.string.maintenance_tab_cleaner)
+                            MaintenanceTab.Fstrim -> stringResource(R.string.maintenance_tab_fstrim)
+                            MaintenanceTab.Doze -> stringResource(R.string.maintenance_tab_doze)
+                        }
+                    },
+                    onSelect = { selectedTab = it },
+                    focusKeyPrefix = "maintenance.tab"
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             if (isLoading) {
                 item {
                     Text(
@@ -348,8 +361,18 @@ fun MaintenanceScreen(
                 }
             }
 
-            cleanerStatus?.let { cleaner ->
-                item(key = "section_cleaner") {
+            if (selectedTab == MaintenanceTab.Cleaner) {
+                val cleaner = cleanerStatus
+                if (cleaner == null) {
+                    item(key = "section_cleaner_empty") {
+                        ToolEmptyState(
+                            message = stringResource(R.string.maintenance_section_unavailable),
+                            actionLabel = stringResource(R.string.tools_retry),
+                            onAction = { scope.launch { loadData(initial = false) } }
+                        )
+                    }
+                } else {
+                    item(key = "section_cleaner") {
                     ToolSectionTitle(stringResource(R.string.cleaner_section_title))
 
                     Surface(
@@ -508,9 +531,20 @@ fun MaintenanceScreen(
                     )
                 }
             }
+            }
 
-            fstrimStatus?.let { fstrim ->
-                item(key = "section_fstrim") {
+            if (selectedTab == MaintenanceTab.Fstrim) {
+                val fstrim = fstrimStatus
+                if (fstrim == null) {
+                    item(key = "section_fstrim_empty") {
+                        ToolEmptyState(
+                            message = stringResource(R.string.maintenance_section_unavailable),
+                            actionLabel = stringResource(R.string.tools_retry),
+                            onAction = { scope.launch { loadData(initial = false) } }
+                        )
+                    }
+                } else {
+                    item(key = "section_fstrim") {
                     ToolSectionTitle(stringResource(R.string.fstrim_section_title))
 
                     Surface(
@@ -629,9 +663,20 @@ fun MaintenanceScreen(
                     }
                 }
             }
+            }
 
-            dozeStatus?.let { doze ->
-                item(key = "section_doze") {
+            if (selectedTab == MaintenanceTab.Doze) {
+                val doze = dozeStatus
+                if (doze == null) {
+                    item(key = "section_doze_empty") {
+                        ToolEmptyState(
+                            message = stringResource(R.string.maintenance_section_unavailable),
+                            actionLabel = stringResource(R.string.tools_retry),
+                            onAction = { scope.launch { loadData(initial = false) } }
+                        )
+                    }
+                } else {
+                    item(key = "section_doze") {
                     ToolSectionTitle(stringResource(R.string.doze_section_title))
 
                     val runtimeText = when (doze.runtimeGmsRestricted) {
@@ -845,6 +890,7 @@ fun MaintenanceScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
