@@ -80,6 +80,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import zr.darkniusx.R
 import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.data.InstalledAppMeta
@@ -137,7 +139,8 @@ fun LodScreen(
     var installedApps by remember { mutableStateOf(toolsViewModel.installedApps) }
     val hasCached = remember { status != null }
     var isLoading by remember { mutableStateOf(!hasCached) }
-    var isBusy by remember { mutableStateOf(false) }
+    var isReapplying by remember { mutableStateOf(false) }
+    val lodMutex = remember { Mutex() }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf(LodAppFilter.ALL) }
@@ -203,29 +206,39 @@ fun LodScreen(
     }
 
     fun runLodMutation(
+        optimistic: ((LodStatus) -> LodStatus)? = null,
         successMessage: String? = null,
         block: suspend () -> Result<LodStatus>
     ) {
-        if (isBusy) return
+        val prev = status
+        if (optimistic != null && prev != null) {
+            val next = optimistic(prev)
+            status = next
+            toolsViewModel.updateLod(next)
+        }
         scope.launch {
-            isBusy = true
-            val res = block()
-            res.fold(
-                onSuccess = { updated ->
-                    status = updated
-                    toolsViewModel.updateLod(updated)
-                    errorMsg = null
-                    if (successMessage != null) {
-                        snackbarHostState.showSnackbar(successMessage)
+            lodMutex.withLock {
+                val res = block()
+                res.fold(
+                    onSuccess = { updated ->
+                        status = updated
+                        toolsViewModel.updateLod(updated)
+                        errorMsg = null
+                        if (successMessage != null) {
+                            snackbarHostState.showSnackbar(successMessage)
+                        }
+                    },
+                    onFailure = { err ->
+                        if (optimistic != null && prev != null) {
+                            status = prev
+                            toolsViewModel.updateLod(prev)
+                        }
+                        snackbarHostState.showSnackbar(
+                            err.message ?: context.getString(R.string.tools_status_unknown)
+                        )
                     }
-                },
-                onFailure = { err ->
-                    snackbarHostState.showSnackbar(
-                        err.message ?: context.getString(R.string.tools_status_unknown)
-                    )
-                }
-            )
-            isBusy = false
+                )
+            }
         }
     }
 
@@ -238,8 +251,7 @@ fun LodScreen(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(
-                        onClick = { scope.launch { loadData(initial = false) } },
-                        enabled = !isBusy
+                        onClick = { scope.launch { loadData(initial = false) } }
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -350,10 +362,15 @@ fun LodScreen(
                                 levelOptions.forEachIndexed { index, (lvl, label) ->
                                     SegmentedButton(
                                         selected = current.level == lvl,
-                                        enabled = !isBusy,
                                         onClick = {
                                             if (current.level != lvl) {
-                                                runLodMutation { DarkniusToolsRepository.lodSetLevel(lvl) }
+                                                runLodMutation(
+                                                    optimistic = { cur ->
+                                                        val flag = if (lvl in 1..4) "ForceTextureLodOffset$lvl" else null
+                                                        val eff = flag != null && (cur.scope == "global" || cur.packages.isNotEmpty())
+                                                        cur.copy(level = lvl, activeFlag = flag, effectiveActive = eff)
+                                                    }
+                                                ) { DarkniusToolsRepository.lodSetLevel(lvl) }
                                             }
                                         },
                                         shape = SegmentedButtonDefaults.itemShape(
@@ -388,11 +405,28 @@ fun LodScreen(
                             val reappliedMsg = stringResource(R.string.lod_reapplied)
                             FilledTonalButton(
                                 onClick = {
-                                    runLodMutation(successMessage = reappliedMsg) {
-                                        DarkniusToolsRepository.lodApply()
+                                    if (isReapplying) return@FilledTonalButton
+                                    scope.launch {
+                                        isReapplying = true
+                                        lodMutex.withLock {
+                                            DarkniusToolsRepository.lodApply().fold(
+                                                onSuccess = { updated ->
+                                                    status = updated
+                                                    toolsViewModel.updateLod(updated)
+                                                    errorMsg = null
+                                                    snackbarHostState.showSnackbar(reappliedMsg)
+                                                },
+                                                onFailure = { err ->
+                                                    snackbarHostState.showSnackbar(
+                                                        err.message ?: context.getString(R.string.tools_status_unknown)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                        isReapplying = false
                                     }
                                 },
-                                enabled = !isBusy,
+                                enabled = !isReapplying,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -418,10 +452,16 @@ fun LodScreen(
                                     title = stringResource(R.string.lod_scope_selected),
                                     summary = stringResource(R.string.lod_scope_selected_desc),
                                     selected = current.scope == "selected",
-                                    enabled = !isBusy,
                                     onClick = {
                                         if (current.scope != "selected") {
-                                            runLodMutation { DarkniusToolsRepository.lodSetScope("selected") }
+                                            runLodMutation(
+                                                optimistic = { cur ->
+                                                    cur.copy(
+                                                        scope = "selected",
+                                                        effectiveActive = cur.level in 1..4 && cur.packages.isNotEmpty()
+                                                    )
+                                                }
+                                            ) { DarkniusToolsRepository.lodSetScope("selected") }
                                         }
                                     }
                                 )
@@ -431,10 +471,16 @@ fun LodScreen(
                                     title = stringResource(R.string.lod_scope_global),
                                     summary = stringResource(R.string.lod_scope_global_desc),
                                     selected = current.scope == "global",
-                                    enabled = !isBusy,
                                     onClick = {
                                         if (current.scope != "global") {
-                                            runLodMutation { DarkniusToolsRepository.lodSetScope("global") }
+                                            runLodMutation(
+                                                optimistic = { cur ->
+                                                    cur.copy(
+                                                        scope = "global",
+                                                        effectiveActive = cur.level in 1..4
+                                                    )
+                                                }
+                                            ) { DarkniusToolsRepository.lodSetScope("global") }
                                         }
                                     }
                                 )
@@ -521,6 +567,24 @@ fun LodScreen(
                             else -> middleShape(cornerMul)
                         }
 
+                        val toggleLodPkg = {
+                            runLodMutation(
+                                optimistic = { cur ->
+                                    val nextPkgs = if (cur.packages.contains(app.packageName)) {
+                                        cur.packages - app.packageName
+                                    } else {
+                                        cur.packages + app.packageName
+                                    }
+                                    cur.copy(
+                                        packages = nextPkgs,
+                                        effectiveActive = cur.level in 1..4 && (cur.scope == "global" || nextPkgs.isNotEmpty())
+                                    )
+                                }
+                            ) {
+                                DarkniusToolsRepository.lodTogglePackage(app.packageName)
+                            }
+                        }
+
                         Surface(
                             modifier = Modifier
                                 .animateItem(
@@ -535,13 +599,7 @@ fun LodScreen(
                             color = colorScheme.surfaceContainerLow
                         ) {
                             ExpressiveListItem(
-                                onClick = {
-                                    if (!isBusy) {
-                                        runLodMutation {
-                                            DarkniusToolsRepository.lodTogglePackage(app.packageName)
-                                        }
-                                    }
-                                },
+                                onClick = toggleLodPkg,
                                 leadingContent = {
                                     PackageIconImage(
                                         packageName = app.packageName,
@@ -579,12 +637,7 @@ fun LodScreen(
                                 trailingContent = {
                                     Switch(
                                         checked = isSelected,
-                                        enabled = !isBusy,
-                                        onCheckedChange = {
-                                            runLodMutation {
-                                                DarkniusToolsRepository.lodTogglePackage(app.packageName)
-                                            }
-                                        }
+                                        onCheckedChange = { toggleLodPkg() }
                                     )
                                 }
                             )
