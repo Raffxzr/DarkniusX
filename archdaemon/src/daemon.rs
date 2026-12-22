@@ -375,6 +375,9 @@ pub fn main_daemon() -> c_int {
                     if is_manual_mode && ctx.profile.cur_mode == ProfileMode::BalancedProfile {
                         log_info!("power", "screen on action=manual_restore_performance");
                         ctx.profile.cur_mode = ProfileMode::PerformanceProfile;
+                        if let Some(gs) = ctx.game.gamestart.as_deref() {
+                            crate::tools::thermal::ensure_engaged_for_package_sync(gs);
+                        }
                         run_profiler(1, &ctx);
                     }
                 }
