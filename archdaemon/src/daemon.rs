@@ -103,6 +103,14 @@ pub fn main_daemon() -> c_int {
 
     log_debug!("apploader", "reading initial app status cache");
     read_app_status(&mut ctx.current_system_cache);
+    {
+        let init_focused = ctx.current_system_cache.focused_app_str();
+        let init_screen = get_screenstate(&ctx.current_system_cache);
+        crate::tools::thermal::update_foreground_state(
+            (!init_focused.is_empty()).then_some(init_focused),
+            init_screen,
+        );
+    }
     reload_gamelist_cache(&mut ctx);
     log_info!("apploader", "gamelist cache primed count={}", crate::core::game_cache_count());
 
@@ -218,6 +226,7 @@ pub fn main_daemon() -> c_int {
 
         if crate::core::java_daemon_died() {
             log_fatal!("daemon", "java companion lock released, stopping daemon");
+            crate::tools::thermal::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             notify("Daemon Error", "Companion monitor crashed. Stopping DarkniusX.", false, 0, None);
             set("sys.darkniusx.service", "");
@@ -226,12 +235,14 @@ pub fn main_daemon() -> c_int {
         }
 
         if should_exit {
+            crate::tools::thermal::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             break;
         }
 
         if crate::util::exit_signal() {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
+            crate::tools::thermal::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             break;
         }
@@ -240,6 +251,13 @@ pub fn main_daemon() -> c_int {
         recorder.tick(&mut ctx);
 
         let real_screen_state = get_screenstate(&ctx.current_system_cache);
+        {
+            let focused_now = ctx.current_system_cache.focused_app_str();
+            crate::tools::thermal::update_foreground_state(
+                (!focused_now.is_empty()).then_some(focused_now),
+                real_screen_state,
+            );
+        }
 
         // Only shell out to applyfreqbalance on state transitions, since systemv() forks every call.
         let freqoffset = ctx.config_freqoffset_str();

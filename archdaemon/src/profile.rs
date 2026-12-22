@@ -257,6 +257,10 @@ pub fn apply_performance_profile_inner(ctx: &mut DaemonContext) {
 
     apply_per_app_overrides(ctx);
 
+    if let Some(target_pkg) = ctx.game.gamestart.as_deref() {
+        crate::tools::thermal::ensure_engaged_for_package_sync(target_pkg);
+    }
+
     let start = std::time::Instant::now();
     run_profiler(1, ctx);
     let elapsed = start.elapsed().as_secs_f64();
@@ -433,6 +437,8 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         let _ = crate::tools::lod::apply_per_app_lod(ctx, pkg, &pixel_lod);
     }
     ctx.render.has_applied_renderer = true;
+
+    crate::tools::thermal::ensure_engaged_for_package_sync(pkg);
 
     let manual = is_manual_mode(ctx);
     if !manual {
