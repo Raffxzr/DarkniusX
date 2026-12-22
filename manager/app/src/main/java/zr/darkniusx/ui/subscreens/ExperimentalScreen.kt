@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -67,6 +68,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -158,6 +160,40 @@ fun ExperimentalScreen(
         }
     }
 
+    fun toggleThermalKiller(target: Boolean) {
+        val previous = expStatus
+        val optimistic = previous.copy(thermalKiller = target)
+        expStatus = optimistic
+        toolsViewModel.updateExperimental(optimistic)
+        scope.launch {
+            val feedbackMessage = toggleMutex.withLock {
+                val res = DarkniusToolsRepository.experimentalSet("thermal_killer", target)
+                res.fold(
+                    onSuccess = { updated ->
+                        expStatus = updated
+                        toolsViewModel.updateExperimental(updated)
+                        if (updated.thermalKiller) {
+                            withContext(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
+                                .onSuccess { toolsViewModel.updateThermal(it) }
+                        }
+                        context.getString(
+                            if (updated.thermalKiller) R.string.exp_thermal_killer_enabled_snackbar
+                            else R.string.exp_thermal_killer_disabled_snackbar
+                        )
+                    },
+                    onFailure = { err ->
+                        val reverted = expStatus.copy(thermalKiller = previous.thermalKiller)
+                        expStatus = reverted
+                        toolsViewModel.updateExperimental(reverted)
+                        err.message ?: context.getString(R.string.tools_status_unknown)
+                    }
+                )
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(feedbackMessage)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -222,68 +258,137 @@ fun ExperimentalScreen(
 
                 item {
                     ExpressiveList(
-                        content = listOf {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                ExpressiveListItem(
-                                    onClick = { toggleGameSpoofer(!expStatus.gameSpoofer) },
-                                    focusKey = "experimental.game_spoofer",
-                                    leadingContent = {
-                                        LeadingIcon(
-                                            icon = Icons.Rounded.Devices,
-                                            contentDescription = stringResource(R.string.exp_game_spoofer_title)
-                                        )
-                                    },
-                                    headlineContent = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(stringResource(R.string.exp_game_spoofer_title))
-                                            ToolBadgePill(
-                                                text = stringResource(R.string.exp_badge),
-                                                color = scheme.tertiary
+                        content = listOf(
+                            {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ExpressiveListItem(
+                                        onClick = { toggleGameSpoofer(!expStatus.gameSpoofer) },
+                                        focusKey = "experimental.game_spoofer",
+                                        leadingContent = {
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.Devices,
+                                                contentDescription = stringResource(R.string.exp_game_spoofer_title)
                                             )
-                                            ToolBadgePill(
-                                                text = stringResource(R.string.exp_game_spoofer_badge_zygisk),
-                                                color = scheme.primary
+                                        },
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(stringResource(R.string.exp_game_spoofer_title))
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_badge),
+                                                    color = scheme.tertiary
+                                                )
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_game_spoofer_badge_zygisk),
+                                                    color = scheme.primary
+                                                )
+                                            }
+                                        },
+                                        supportingContent = {
+                                            Text(stringResource(R.string.exp_game_spoofer_desc))
+                                        },
+                                        trailingContent = {
+                                            Switch(
+                                                checked = expStatus.gameSpoofer,
+                                                onCheckedChange = { toggleGameSpoofer(it) }
                                             )
                                         }
-                                    },
-                                    supportingContent = {
-                                        Text(stringResource(R.string.exp_game_spoofer_desc))
-                                    },
-                                    trailingContent = {
-                                        Switch(
-                                            checked = expStatus.gameSpoofer,
-                                            onCheckedChange = { toggleGameSpoofer(it) }
-                                        )
-                                    }
-                                )
+                                    )
 
-                                AnimatedVisibility(visible = expStatus.gameSpoofer) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = { navController.navigate("tools/spoof") },
+                                    AnimatedVisibility(visible = expStatus.gameSpoofer) {
+                                        Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(min = 48.dp)
+                                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                                         ) {
-                                            Text(stringResource(R.string.exp_game_spoofer_open))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
+                                            FilledTonalButton(
+                                                onClick = { navController.navigate("tools/spoof") },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                            ) {
+                                                Text(stringResource(R.string.exp_game_spoofer_open))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ExpressiveListItem(
+                                        onClick = { toggleThermalKiller(!expStatus.thermalKiller) },
+                                        focusKey = "experimental.thermal_killer",
+                                        leadingContent = {
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = stringResource(R.string.exp_thermal_killer_title)
                                             )
+                                        },
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.exp_thermal_killer_title),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_badge),
+                                                    color = scheme.tertiary
+                                                )
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_thermal_killer_badge_thermal),
+                                                    color = scheme.error
+                                                )
+                                            }
+                                        },
+                                        supportingContent = {
+                                            Text(stringResource(R.string.exp_thermal_killer_desc))
+                                        },
+                                        trailingContent = {
+                                            Switch(
+                                                checked = expStatus.thermalKiller,
+                                                onCheckedChange = { toggleThermalKiller(it) }
+                                            )
+                                        }
+                                    )
+
+                                    AnimatedVisibility(visible = expStatus.thermalKiller) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = { navController.navigate("tools/thermal") },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                            ) {
+                                                Text(stringResource(R.string.exp_thermal_killer_open))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
+                        )
                     )
                 }
             }
