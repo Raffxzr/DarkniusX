@@ -131,7 +131,7 @@ fun ExperimentalScreen(
         expStatus = optimistic
         toolsViewModel.updateExperimental(optimistic)
         scope.launch {
-            toggleMutex.withLock {
+            val feedbackMessage = toggleMutex.withLock {
                 val res = DarkniusToolsRepository.experimentalSet("game_spoofer", target)
                 res.fold(
                     onSuccess = { updated ->
@@ -141,22 +141,20 @@ fun ExperimentalScreen(
                             withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
                                 .onSuccess { toolsViewModel.updateSpoof(it) }
                         }
-                        snackbarHostState.showSnackbar(
-                            context.getString(
-                                if (updated.gameSpoofer) R.string.exp_game_spoofer_enabled_snackbar
-                                else R.string.exp_game_spoofer_disabled_snackbar
-                            )
+                        context.getString(
+                            if (updated.gameSpoofer) R.string.exp_game_spoofer_enabled_snackbar
+                            else R.string.exp_game_spoofer_disabled_snackbar
                         )
                     },
                     onFailure = { err ->
                         expStatus = previous
                         toolsViewModel.updateExperimental(previous)
-                        snackbarHostState.showSnackbar(
-                            err.message ?: context.getString(R.string.tools_status_unknown)
-                        )
+                        err.message ?: context.getString(R.string.tools_status_unknown)
                     }
                 )
             }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(feedbackMessage)
         }
     }
 

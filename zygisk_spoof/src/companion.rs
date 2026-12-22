@@ -30,6 +30,8 @@ use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
+    dev: u64,
+    ino: u64,
     mtime: i64,
     mtime_nsec: i64,
     len: u64,
@@ -38,6 +40,8 @@ struct FileStamp {
 fn read_file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = fs::metadata(path).ok()?;
     Some(FileStamp {
+        dev: meta.dev(),
+        ino: meta.ino(),
         mtime: meta.mtime(),
         mtime_nsec: meta.mtime_nsec(),
         len: meta.len(),
@@ -234,6 +238,79 @@ mod tests {
             query_companion("com.tencent.ig", &exp_path, &spoof_path, &marker_path, &cache),
             CompanionResponse::NoSpoof
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn companion_survives_peer_disconnect_mid_frame_without_sigpipe() {
+        let dir = std::env::temp_dir().join(format!("dx_companion_sigpipe_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let exp_path = dir.join("experimental.json");
+        let spoof_path = dir.join("spoof.json");
+        let marker_path = dir.join("spoof_zygisk_alive");
+        let cache = Mutex::new(CompanionCache::default());
+
+        let mut fds = [-1 as c_int; 2];
+        assert_eq!(
+            unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) },
+            0
+        );
+        // Send truncated frame header (claims 32 bytes, sends 3) and immediately close client end.
+        let mut partial = Vec::new();
+        partial.extend_from_slice(&(32u32).to_le_bytes());
+        partial.extend_from_slice(b"abc");
+        let _ = unsafe {
+            libc::send(
+                fds[0],
+                partial.as_ptr() as *const libc::c_void,
+                partial.len(),
+                libc::MSG_NOSIGNAL,
+            )
+        };
+        unsafe { libc::close(fds[0]) };
+
+        // Must return cleanly without SIGPIPE or panic even when writing NoSpoof to closed peer.
+        handle_companion_with(fds[1], &exp_path, &spoof_path, &marker_path, &cache);
+        unsafe { libc::close(fds[1]) };
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn companion_invalidates_cache_on_same_size_atomic_rename() {
+        let dir = std::env::temp_dir().join(format!("dx_companion_ino_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let exp_path = dir.join("experimental.json");
+        let spoof_path = dir.join("spoof.json");
+        let tmp_path = dir.join(".spoof.json.tmp");
+        let marker_path = dir.join("spoof_zygisk_alive");
+        let cache = Mutex::new(CompanionCache::default());
+
+        fs::write(&exp_path, r#"{"game_spoofer":true}"#).unwrap();
+
+        // Both preset IDs ("rog_phone_9_pro" and "rog_phone_8_pro") are identically 15 bytes long.
+        let json_v1 = r#"{"version":1,"packages":{"com.tencent.ig":{"preset":"rog_phone_9_pro"}}}"#;
+        let json_v2 = r#"{"version":1,"packages":{"com.tencent.ig":{"preset":"rog_phone_8_pro"}}}"#;
+        assert_eq!(json_v1.len(), json_v2.len());
+
+        fs::write(&spoof_path, json_v1).unwrap();
+        match query_companion("com.tencent.ig", &exp_path, &spoof_path, &marker_path, &cache) {
+            CompanionResponse::Spoof(p) => assert_eq!(p.model, "ASUS_AI2501"),
+            other => panic!("expected ROG 9 Pro, got {other:?}"),
+        }
+
+        // Atomic replace allocates a new inode even if coarse filesystem mtime and byte length match.
+        fs::write(&tmp_path, json_v2).unwrap();
+        fs::rename(&tmp_path, &spoof_path).unwrap();
+        match query_companion("com.tencent.ig", &exp_path, &spoof_path, &marker_path, &cache) {
+            CompanionResponse::Spoof(p) => assert_eq!(p.model, "ASUS_AI2401"),
+            other => panic!("expected ROG 8 Pro after atomic rename, got {other:?}"),
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

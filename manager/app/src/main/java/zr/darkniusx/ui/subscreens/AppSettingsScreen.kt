@@ -428,7 +428,9 @@ fun AppSettingsScreen(
                             }
                             val spoofExpEnabled = toolsViewModel.experimentalStatus?.gameSpoofer == true
                             val pkgForSpoof = packageName
-                            if (spoofExpEnabled && pkgForSpoof != null && !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForSpoof)) {
+                            if (spoofExpEnabled && pkgForSpoof != null &&
+                                !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForSpoof, appDetails.second?.uid)
+                            ) {
                                 val spoofState = toolsViewModel.spoofStatus
                                 val spoofPresets = spoofState?.presets.orEmpty()
                                 val currentSpoof = spoofState?.packages?.get(pkgForSpoof)

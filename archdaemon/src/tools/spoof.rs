@@ -32,6 +32,8 @@ const REZYGISK_DIR: &str = "/data/adb/modules/rezygisk";
 const MAGISK_DIR: &str = "/data/adb/magisk";
 const MODULE_ZYGISK_ARM64: &str = "/data/adb/modules/DarkniusX/zygisk/arm64-v8a.so";
 const MODULE_ZYGISK_ARM32: &str = "/data/adb/modules/DarkniusX/zygisk/armeabi-v7a.so";
+const STAGED_ZYGISK_ARM64: &str = "/data/adb/modules_update/DarkniusX/zygisk/arm64-v8a.so";
+const STAGED_ZYGISK_ARM32: &str = "/data/adb/modules_update/DarkniusX/zygisk/armeabi-v7a.so";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ZygiskStatus {
@@ -160,8 +162,10 @@ fn detect_zygisk<P: SpoofPlatform>(platform: &P) -> ZygiskStatus {
     };
 
     let detected = provider != "none";
-    let module_installed =
-        platform.path_exists(MODULE_ZYGISK_ARM64) || platform.path_exists(MODULE_ZYGISK_ARM32);
+    let module_installed = platform.path_exists(MODULE_ZYGISK_ARM64)
+        || platform.path_exists(MODULE_ZYGISK_ARM32)
+        || platform.path_exists(STAGED_ZYGISK_ARM64)
+        || platform.path_exists(STAGED_ZYGISK_ARM32);
     let module_loaded = platform.path_exists(SPOOF_ALIVE_MARKER_PATH);
     let reboot_required = detected && module_installed && !module_loaded;
 
@@ -539,5 +543,15 @@ mod tests {
         let magisk = detect_zygisk(&p);
         assert!(magisk.detected);
         assert_eq!(magisk.provider, "magisk");
+
+        // Fresh upgrade staged in modules_update before reboot reports module_installed + reboot_required
+        let mut staged = MockSpoofPlatform::default();
+        staged.paths.insert(ZYGISKNEXT_DIR.to_string());
+        staged.paths.insert(STAGED_ZYGISK_ARM64.to_string());
+        let st = detect_zygisk(&staged);
+        assert!(st.detected);
+        assert!(st.module_installed);
+        assert!(!st.module_loaded);
+        assert!(st.reboot_required);
     }
 }

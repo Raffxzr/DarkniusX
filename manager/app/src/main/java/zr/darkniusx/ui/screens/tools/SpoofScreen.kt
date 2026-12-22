@@ -272,27 +272,29 @@ fun SpoofScreen(
             toolsViewModel.updateSpoof(optimistic)
         }
         scope.launch {
+            var successMsg: String? = null
+            var failureMsg: String? = null
             mutationMutex.withLock {
                 DarkniusToolsRepository.spoofSetPackage(app.packageName, preset.id).fold(
                     onSuccess = { updated ->
                         status = updated
                         toolsViewModel.updateSpoof(updated)
                         errorMsg = null
-                        showSavedSnackbarWithForceStop(
-                            app,
-                            context.getString(R.string.spoof_saved_snackbar, app.label, preset.displayName)
-                        )
+                        successMsg = context.getString(R.string.spoof_saved_snackbar, app.label, preset.displayName)
                     },
                     onFailure = { err ->
                         if (prev != null) {
                             status = prev
                             toolsViewModel.updateSpoof(prev)
                         }
-                        snackbarHostState.showSnackbar(
-                            err.message ?: context.getString(R.string.tools_status_unknown)
-                        )
+                        failureMsg = err.message ?: context.getString(R.string.tools_status_unknown)
                     }
                 )
+            }
+            successMsg?.let { showSavedSnackbarWithForceStop(app, it) }
+            failureMsg?.let {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(it)
             }
         }
     }
@@ -307,6 +309,8 @@ fun SpoofScreen(
             toolsViewModel.updateSpoof(optimistic)
         }
         scope.launch {
+            var successMsg: String? = null
+            var failureMsg: String? = null
             mutationMutex.withLock {
                 DarkniusToolsRepository.spoofSetCustom(app.packageName, profile).fold(
                     onSuccess = { updated ->
@@ -314,21 +318,21 @@ fun SpoofScreen(
                         toolsViewModel.updateSpoof(updated)
                         errorMsg = null
                         val label = profile.name.ifBlank { profile.model }
-                        showSavedSnackbarWithForceStop(
-                            app,
-                            context.getString(R.string.spoof_saved_snackbar, app.label, label)
-                        )
+                        successMsg = context.getString(R.string.spoof_saved_snackbar, app.label, label)
                     },
                     onFailure = { err ->
                         if (prev != null) {
                             status = prev
                             toolsViewModel.updateSpoof(prev)
                         }
-                        snackbarHostState.showSnackbar(
-                            err.message ?: context.getString(R.string.tools_status_unknown)
-                        )
+                        failureMsg = err.message ?: context.getString(R.string.tools_status_unknown)
                     }
                 )
+            }
+            successMsg?.let { showSavedSnackbarWithForceStop(app, it) }
+            failureMsg?.let {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(it)
             }
         }
     }
@@ -343,27 +347,29 @@ fun SpoofScreen(
             toolsViewModel.updateSpoof(optimistic)
         }
         scope.launch {
+            var successMsg: String? = null
+            var failureMsg: String? = null
             mutationMutex.withLock {
                 DarkniusToolsRepository.spoofClearPackage(app.packageName).fold(
                     onSuccess = { updated ->
                         status = updated
                         toolsViewModel.updateSpoof(updated)
                         errorMsg = null
-                        showSavedSnackbarWithForceStop(
-                            app,
-                            context.getString(R.string.spoof_cleared_snackbar, app.label)
-                        )
+                        successMsg = context.getString(R.string.spoof_cleared_snackbar, app.label)
                     },
                     onFailure = { err ->
                         if (prev != null) {
                             status = prev
                             toolsViewModel.updateSpoof(prev)
                         }
-                        snackbarHostState.showSnackbar(
-                            err.message ?: context.getString(R.string.tools_status_unknown)
-                        )
+                        failureMsg = err.message ?: context.getString(R.string.tools_status_unknown)
                     }
                 )
+            }
+            successMsg?.let { showSavedSnackbarWithForceStop(app, it) }
+            failureMsg?.let {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(it)
             }
         }
     }
@@ -569,6 +575,8 @@ fun SpoofScreen(
 
                         zygisk.rebootRequired -> {
                             ToolRebootBanner(
+                                title = stringResource(R.string.spoof_zygisk_reboot_title),
+                                body = stringResource(R.string.spoof_zygisk_reboot_body, providerLabel),
                                 onRebootClick = {
                                     rebootConfirmDialog.showConfirm(
                                         title = context.getString(R.string.spoof_zygisk_reboot_title),

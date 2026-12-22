@@ -741,7 +741,9 @@ fun ToolErrorCard(
 @Composable
 fun ToolRebootBanner(
     onRebootClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.tools_reboot_banner_title),
+    body: String = stringResource(R.string.tools_reboot_banner_body)
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
@@ -764,13 +766,13 @@ fun ToolRebootBanner(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = stringResource(R.string.tools_reboot_banner_title),
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
             }
             Text(
-                text = stringResource(R.string.tools_reboot_banner_body),
+                text = body,
                 style = MaterialTheme.typography.bodySmall
             )
             FilledTonalButton(

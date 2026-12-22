@@ -59,11 +59,13 @@ fn read_exact_fd(fd: c_int, buf: &mut [u8]) -> io::Result<()> {
 fn write_all_fd(fd: c_int, buf: &[u8]) -> io::Result<()> {
     let mut offset = 0usize;
     while offset < buf.len() {
+        // Use MSG_NOSIGNAL so peer-closed Unix sockets return EPIPE instead of killing the companion via SIGPIPE.
         let n = unsafe {
-            libc::write(
+            libc::send(
                 fd,
                 buf[offset..].as_ptr() as *const libc::c_void,
                 buf.len() - offset,
+                libc::MSG_NOSIGNAL,
             )
         };
         if n < 0 {
@@ -76,7 +78,7 @@ fn write_all_fd(fd: c_int, buf: &[u8]) -> io::Result<()> {
         if n == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::WriteZero,
-                "companion socket write returned 0",
+                "companion socket send returned 0",
             ));
         }
         offset += n as usize;

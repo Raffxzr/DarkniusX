@@ -878,7 +878,10 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 val spoofMenu = rememberZXDropDownState()
                                 val boolValues = listOf("default", "true", "false")
                                 val showDeviceSpoof = gameSpooferExpEnabled &&
-                                    !zr.darkniusx.data.DarkniusToolsRepository.isSpoofProtectedPackage(pkg)
+                                    !zr.darkniusx.data.DarkniusToolsRepository.isSpoofProtectedPackage(
+                                        pkg,
+                                        appDetails.second?.uid
+                                    )
                                 val spoofPresets = spoofStatus?.presets.orEmpty()
                                 val currentSpoof = spoofStatus?.packages?.get(pkg)
                                 val hasCustomSpoof = currentSpoof?.preset == "custom"

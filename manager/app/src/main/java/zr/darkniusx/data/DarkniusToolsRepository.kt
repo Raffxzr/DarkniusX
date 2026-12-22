@@ -306,13 +306,19 @@ object DarkniusToolsRepository {
         "me.bmax.apatch"
     )
 
-    fun isSpoofProtected(app: InstalledAppMeta): Boolean {
-        if (SPOOF_PROTECTED_PACKAGES.contains(app.packageName.lowercase(Locale.US))) return true
-        return (app.uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
+    fun isSpoofProtectedUid(uid: Int?): Boolean {
+        if (uid == null || uid < 0) return false
+        return (uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
     }
 
-    fun isSpoofProtectedPackage(pkg: String): Boolean {
-        return SPOOF_PROTECTED_PACKAGES.contains(pkg.trim().lowercase(Locale.US))
+    fun isSpoofProtected(app: InstalledAppMeta): Boolean {
+        if (SPOOF_PROTECTED_PACKAGES.contains(app.packageName.lowercase(Locale.US))) return true
+        return isSpoofProtectedUid(app.uid)
+    }
+
+    fun isSpoofProtectedPackage(pkg: String, uid: Int? = null): Boolean {
+        if (SPOOF_PROTECTED_PACKAGES.contains(pkg.trim().lowercase(Locale.US))) return true
+        return isSpoofProtectedUid(uid)
     }
 
     fun formatZygiskProviderName(provider: String): String = when (provider.lowercase(Locale.US)) {
