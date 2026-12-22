@@ -926,19 +926,32 @@ fn parse_ppm_policy_enabled(line: &str) -> Option<bool> {
 fn parse_limit_table_rows(content: &str, max_index: u32) -> BTreeMap<u32, String> {
     let mut rows = BTreeMap::new();
     for line in content.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(idx_s), Some(v1), Some(v2), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("---") || trimmed.starts_with("===") {
             continue;
-        };
-        let Ok(idx) = idx_s.parse::<u32>() else {
+        }
+        let cleaned = trimmed.replace(['[', ']'], " ");
+        let parts: Vec<&str> = cleaned.split_whitespace().collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let Ok(idx) = parts[0].parse::<u32>() else {
             continue;
         };
         if idx > max_index {
             continue;
         }
-        if matches!(v1, "0" | "1" | "-1") && matches!(v2, "0" | "1" | "-1") {
+        let v1 = parts[parts.len() - 2];
+        let v2 = parts[parts.len() - 1];
+        if !matches!(v1, "0" | "1" | "-1") || !matches!(v2, "0" | "1" | "-1") {
+            continue;
+        }
+        // Accept bare `<idx> <v1> <v2>` lines or formatted MTK table rows with a
+        // bracketed index prefix or non-numeric limiter label in column 1.
+        let is_bare = parts.len() == 3;
+        let is_formatted = parts.len() >= 4
+            && (trimmed.starts_with('[') || parts[1].bytes().any(|b| b.is_ascii_alphabetic()));
+        if is_bare || is_formatted {
             rows.insert(idx, format!("{v1} {v2}"));
         }
     }
@@ -1010,6 +1023,44 @@ fn enforce_safety_reenable<P: ThermalPlatform>(platform: &mut P) {
                     knob,
                     err
                 );
+            }
+        }
+    }
+
+    for (table_path, max_index) in [
+        (MTK_GPUFREQ_V2_LIMIT_TABLE, 10u32),
+        (MTK_GPUFREQ_LIMIT_TABLE, 8u32),
+    ] {
+        if !platform.path_exists(table_path) {
+            continue;
+        }
+        let parsed = platform
+            .read_node(table_path)
+            .map(|content| parse_limit_table_rows(&content, max_index))
+            .unwrap_or_default();
+        if !parsed.is_empty() {
+            for idx in parsed.keys() {
+                if let Err(err) = platform.write_node(table_path, &format!("{idx} 1 1")) {
+                    crate::log_warn!(
+                        "tools::thermal",
+                        "safety re-enable limit_table failed path={} idx={} err={}",
+                        table_path,
+                        idx,
+                        err
+                    );
+                }
+            }
+        } else {
+            for idx in 0..=max_index {
+                if let Err(err) = platform.write_node(table_path, &format!("{idx} 1 1")) {
+                    crate::log_warn!(
+                        "tools::thermal",
+                        "safety re-enable limit_table fallback failed path={} idx={} err={}",
+                        table_path,
+                        idx,
+                        err
+                    );
+                }
             }
         }
     }
@@ -1330,38 +1381,86 @@ pub fn engage_with_platform<P: ThermalPlatform>(
             }
         }
 
-        // MediaTek GPU limit tables
+        // MediaTek GPU limit tables: only mutate rows successfully parsed and snapshotted
+        // so every write remains strictly reversible.
         if platform.path_exists(MTK_GPUFREQ_V2_LIMIT_TABLE) {
-            if let Some(content) = platform.read_node(MTK_GPUFREQ_V2_LIMIT_TABLE) {
-                snapshot.gpufreq_v2_limit_table_orig = parse_limit_table_rows(&content, 10);
+            let parsed = platform
+                .read_node(MTK_GPUFREQ_V2_LIMIT_TABLE)
+                .map(|content| parse_limit_table_rows(&content, 10))
+                .unwrap_or_default();
+            for (idx, orig_pair) in parsed {
+                let target_pair = if idx == 1 || idx == 3 { "1 1" } else { "0 0" };
+                match platform.write_node(
+                    MTK_GPUFREQ_V2_LIMIT_TABLE,
+                    &format!("{idx} {target_pair}"),
+                ) {
+                    Ok(()) => {
+                        snapshot.gpufreq_v2_limit_table_orig.insert(idx, orig_pair);
+                    }
+                    Err(err) => {
+                        crate::log_warn!(
+                            "tools::thermal",
+                            "gpufreqv2 limit_table write failed idx={} err={}",
+                            idx,
+                            err
+                        );
+                    }
+                }
             }
-            for i in 0..=10 {
-                let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, &format!("{i} 0 0"));
-            }
-            let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, "1 1 1");
-            let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, "3 1 1");
-            snapshot.gpufreq_v2_limit_table_touched = true;
+            snapshot.gpufreq_v2_limit_table_touched =
+                !snapshot.gpufreq_v2_limit_table_orig.is_empty();
         }
 
         if platform.path_exists(MTK_GPUFREQ_LIMIT_TABLE) {
-            if let Some(content) = platform.read_node(MTK_GPUFREQ_LIMIT_TABLE) {
-                snapshot.gpufreq_limit_table_orig = parse_limit_table_rows(&content, 8);
+            let parsed = platform
+                .read_node(MTK_GPUFREQ_LIMIT_TABLE)
+                .map(|content| parse_limit_table_rows(&content, 8))
+                .unwrap_or_default();
+            for (idx, orig_pair) in parsed {
+                let target_pair = if idx == 1 { "1 1" } else { "0 0" };
+                match platform.write_node(
+                    MTK_GPUFREQ_LIMIT_TABLE,
+                    &format!("{idx} {target_pair}"),
+                ) {
+                    Ok(()) => {
+                        snapshot.gpufreq_limit_table_orig.insert(idx, orig_pair);
+                    }
+                    Err(err) => {
+                        crate::log_warn!(
+                            "tools::thermal",
+                            "gpufreq limit_table write failed idx={} err={}",
+                            idx,
+                            err
+                        );
+                    }
+                }
             }
-            for i in 0..=8 {
-                let _ = platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, &format!("{i} 0 0"));
-            }
-            let _ = platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, "1 1 1");
-            snapshot.gpufreq_limit_table_touched = true;
+            snapshot.gpufreq_limit_table_touched = !snapshot.gpufreq_limit_table_orig.is_empty();
         }
 
         if platform.path_exists(MTK_GPUFREQ_POWER_LIMITED) {
-            if let Some(content) = platform.read_node(MTK_GPUFREQ_POWER_LIMITED) {
-                snapshot.gpufreq_power_limited_orig = parse_gpufreq_power_limited_states(&content);
-            }
+            let orig_states = platform
+                .read_node(MTK_GPUFREQ_POWER_LIMITED)
+                .map(|content| parse_gpufreq_power_limited_states(&content))
+                .unwrap_or_default();
+            let mut wrote_any = false;
             for knob in GPU_POWER_LIMITED_KNOBS {
-                let _ = platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} 1"));
+                match platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} 1")) {
+                    Ok(()) => wrote_any = true,
+                    Err(err) => {
+                        crate::log_warn!(
+                            "tools::thermal",
+                            "gpufreq_power_limited write failed knob={} err={}",
+                            knob,
+                            err
+                        );
+                    }
+                }
             }
-            snapshot.gpufreq_power_limited_touched = true;
+            if wrote_any {
+                snapshot.gpufreq_power_limited_orig = orig_states;
+                snapshot.gpufreq_power_limited_touched = true;
+            }
         }
 
         // MediaTek FPSGO, EARA, WMT TX, and batoc throttling
@@ -1871,6 +1970,7 @@ mod tests {
         thermalcore_stop_count: usize,
         thermalcore_restart_count: usize,
         notifications: Vec<(String, String)>,
+        fail_writes: Vec<String>,
     }
 
     impl MockThermalPlatform {
@@ -1905,6 +2005,9 @@ mod tests {
 
         fn write_node(&mut self, path: &str, value: &str) -> Result<(), String> {
             self.writes.push((path.to_string(), value.to_string()));
+            if self.fail_writes.iter().any(|p| p == path) {
+                return Err(format!("mock write error on {path}"));
+            }
             if let Some(zone_dir) = path.strip_suffix("/mode") {
                 self.set_zone_field(zone_dir, "mode", value);
             } else if let Some(zone_dir) = path.strip_suffix("/policy") {
@@ -2743,6 +2846,185 @@ mod tests {
         assert!(lock_path.exists());
         drop(lock);
         let _lock2 = ThermalFileLock::acquire(&lock_path).unwrap();
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn limit_table_skips_unparseable_rows_handles_formatted_mtk_and_guards_touched_flags() {
+        let dir = temp_dir_for("limit_table_guards");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Off,
+            stop_services: false,
+            soc_unlock: true,
+            ..Default::default()
+        };
+
+        // Case A: Unparseable table output must not be clobbered on engage;
+        // safety cutoff must still force explicit safe re-enable rows.
+        let mut unparseable = MockThermalPlatform {
+            battery_temp_c: Some(34.0),
+            ..Default::default()
+        };
+        unparseable.nodes.insert(
+            MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(),
+            "=== GPU Limit Table ===\n[id] [name] [priority] [ceiling] [floor]\n[0] BATT_OC: c_en=1 f_en=0\n0 1 2 3 4\n".to_string(),
+        );
+        unparseable.nodes.insert(
+            MTK_GPUFREQ_LIMIT_TABLE.to_string(),
+            "header only\nfoo bar baz\n".to_string(),
+        );
+        assert!(
+            engage_with_platform(
+                &mut unparseable,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        assert!(unparseable.writes.is_empty());
+        let snap_unparseable: ThermalRuntimeSnapshot = load_json_or_default(&state_path);
+        assert!(!snap_unparseable.gpufreq_v2_limit_table_touched);
+        assert!(!snap_unparseable.gpufreq_limit_table_touched);
+        assert!(snap_unparseable.gpufreq_v2_limit_table_orig.is_empty());
+        assert!(snap_unparseable.gpufreq_limit_table_orig.is_empty());
+
+        let _ = disengage_with_platform(
+            &mut unparseable,
+            DisengageReason::SafetyTrip { temp_c: 47.0 },
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        for i in 0..=10 {
+            assert!(
+                unparseable
+                    .writes
+                    .contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), format!("{i} 1 1"))),
+                "expected safety fallback write for gpufreqv2 idx {i}"
+            );
+        }
+        for i in 0..=8 {
+            assert!(
+                unparseable
+                    .writes
+                    .contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), format!("{i} 1 1"))),
+                "expected safety fallback write for gpufreq idx {i}"
+            );
+        }
+
+        // Case B: Formatted MediaTek rows are parsed, snapshotted, updated, and restored.
+        let mut formatted = MockThermalPlatform {
+            battery_temp_c: Some(34.0),
+            ..Default::default()
+        };
+        formatted.nodes.insert(
+            MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(),
+            "[id] [name]      [priority] [ceiling] [floor] [enable] [enforce]\n\
+             [ 0] STRESS_TEST [       0] [     -1] [   -1] [      1] [      1]\n\
+             [ 1] THERMAL_AP  [       2] [     -1] [   -1] [      1] [      0]\n\
+             [ 3] BATT_OC     [       3] [     -1] [   -1] [      0] [      1]\n".to_string(),
+        );
+        formatted.nodes.insert(
+            MTK_GPUFREQ_LIMIT_TABLE.to_string(),
+            "--- legacy limit table ---\n\
+             [0] THERMAL [0] [-1] [-1] [1] [1]\n\
+             [1] POWER   [1] [-1] [-1] [0] [1]\n".to_string(),
+        );
+        assert!(
+            engage_with_platform(
+                &mut formatted,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "0 0 0".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "1 1 1".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "3 1 1".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), "0 0 0".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), "1 1 1".to_string())));
+        assert!(!formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "2 0 0".to_string())));
+
+        let snap_formatted: ThermalRuntimeSnapshot = load_json_or_default(&state_path);
+        assert!(snap_formatted.gpufreq_v2_limit_table_touched);
+        assert!(snap_formatted.gpufreq_limit_table_touched);
+
+        formatted.writes.clear();
+        let _ = disengage_with_platform(
+            &mut formatted,
+            DisengageReason::Manual,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "0 1 1".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "1 1 0".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "3 0 1".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), "0 1 1".to_string())));
+        assert!(formatted.writes.contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), "1 0 1".to_string())));
+
+        // Case C: Failed write_node calls must never set *_touched flags or claim mutations.
+        let mut failing = MockThermalPlatform {
+            battery_temp_c: Some(34.0),
+            fail_writes: vec![
+                MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(),
+                MTK_GPUFREQ_LIMIT_TABLE.to_string(),
+                MTK_GPUFREQ_POWER_LIMITED.to_string(),
+            ],
+            ..Default::default()
+        };
+        failing.nodes.insert(
+            MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(),
+            "0 1 1\n1 1 0\n".to_string(),
+        );
+        failing.nodes.insert(
+            MTK_GPUFREQ_LIMIT_TABLE.to_string(),
+            "0 1 1\n".to_string(),
+        );
+        failing.nodes.insert(
+            MTK_GPUFREQ_POWER_LIMITED.to_string(),
+            "ignore_thermal_protect: 0\n".to_string(),
+        );
+        assert!(
+            engage_with_platform(
+                &mut failing,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        let snap_failing: ThermalRuntimeSnapshot = load_json_or_default(&state_path);
+        assert!(!snap_failing.gpufreq_v2_limit_table_touched);
+        assert!(!snap_failing.gpufreq_limit_table_touched);
+        assert!(!snap_failing.gpufreq_power_limited_touched);
+        assert!(snap_failing.gpufreq_v2_limit_table_orig.is_empty());
+        assert!(snap_failing.gpufreq_limit_table_orig.is_empty());
+        assert!(snap_failing.gpufreq_power_limited_orig.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }
