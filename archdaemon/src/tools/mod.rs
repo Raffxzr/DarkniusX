@@ -22,6 +22,7 @@ pub mod flush;
 pub mod fstrim;
 pub mod lod;
 pub mod spoof;
+pub mod thermal;
 
 #[allow(unused_imports)]
 pub use crate::core::{API_DIR, CONFIG_ROOT, TOOLS_DIR};
