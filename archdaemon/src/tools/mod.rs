@@ -17,9 +17,11 @@
 pub mod apps;
 pub mod cleaner;
 pub mod doze;
+pub mod experimental;
 pub mod flush;
 pub mod fstrim;
 pub mod lod;
+pub mod spoof;
 
 #[allow(unused_imports)]
 pub use crate::core::{API_DIR, CONFIG_ROOT, TOOLS_DIR};
@@ -33,7 +35,16 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-pub const KNOWN_TOOLS: [&str; 6] = ["lod", "flush", "cleaner", "fstrim", "doze", "apps"];
+pub const KNOWN_TOOLS: [&str; 8] = [
+    "lod",
+    "flush",
+    "cleaner",
+    "fstrim",
+    "doze",
+    "apps",
+    "experimental",
+    "spoof",
+];
 
 static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
 static RELOAD_GEN: AtomicU64 = AtomicU64::new(0);
@@ -238,7 +249,7 @@ pub fn wait_reload_timeout(flag: &AtomicBool, timeout: Duration) -> bool {
 pub fn execute_tool_command(args: &[String]) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps",
+            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof",
         );
     };
 
@@ -253,6 +264,8 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         "fstrim" => fstrim::handle_cli(&args[1..]),
         "doze" => doze::handle_cli(&args[1..]),
         "apps" => apps::handle_cli(&args[1..]),
+        "experimental" => experimental::handle_cli(&args[1..]),
+        "spoof" => spoof::handle_cli(&args[1..]),
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
     }
 }
@@ -408,6 +421,8 @@ mod tests {
         let tools = help_resp.data["tools"].as_array().unwrap();
         assert!(tools.iter().any(|v| v == "lod"));
         assert!(tools.iter().any(|v| v == "apps"));
+        assert!(tools.iter().any(|v| v == "experimental"));
+        assert!(tools.iter().any(|v| v == "spoof"));
         assert_eq!(dispatch_cli(&help_args), 0);
 
         let unknown_args = vec!["nonexistent".to_string()];
