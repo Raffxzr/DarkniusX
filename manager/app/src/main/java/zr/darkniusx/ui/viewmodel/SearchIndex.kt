@@ -43,7 +43,8 @@ enum class SearchRequirement {
     FullMode,
     MaliGpu,
     BypassSupported,
-    ExperimentalGameSpoofer
+    ExperimentalGameSpoofer,
+    ExperimentalThermalKiller
 }
 
 /** What this device can actually do, probed when the search screen opens. */
@@ -52,7 +53,8 @@ data class SearchCapabilities(
     val fullMode: Boolean = false,
     val hasMaliGpu: Boolean = false,
     val bypassSupported: Boolean = false,
-    val experimentalGameSpoofer: Boolean = false
+    val experimentalGameSpoofer: Boolean = false,
+    val experimentalThermalKiller: Boolean = false
 ) {
     /** Treats "unknown" vendor as satisfying [SearchRequirement.MediaTek] so failed probes don't hide valid rows. */
     fun satisfies(requirement: SearchRequirement): Boolean = when (requirement) {
@@ -61,6 +63,7 @@ data class SearchCapabilities(
         SearchRequirement.MaliGpu -> hasMaliGpu
         SearchRequirement.BypassSupported -> bypassSupported
         SearchRequirement.ExperimentalGameSpoofer -> experimentalGameSpoofer
+        SearchRequirement.ExperimentalThermalKiller -> experimentalThermalKiller
     }
 }
 
@@ -85,6 +88,7 @@ enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
     ToolsMaintenance(R.string.maintenance_title, SearchTab.Tools),
     ToolsApps(R.string.apps_title, SearchTab.Tools),
     ToolsSpoof(R.string.spoof_title, SearchTab.Tools),
+    ToolsThermal(R.string.thermal_title, SearchTab.Tools),
     Tweaks(R.string.nav_tweaks, SearchTab.Tweaks),
     Settings(R.string.nav_settings, SearchTab.Settings),
     Governors(R.string.gov_settings, SearchTab.Tweaks),
@@ -408,6 +412,20 @@ object SearchIndex {
             keywordsRes = listOf(R.string.section_experimental, R.string.exp_game_spoofer_badge_zygisk, R.string.spoof_title)
         ),
         SearchEntry(
+            id = "settings.experimental_thermal_killer",
+            titleRes = R.string.exp_thermal_killer_search_title,
+            summaryRes = R.string.exp_thermal_killer_desc,
+            icon = Icons.Rounded.LocalFireDepartment,
+            group = SearchGroup.Settings,
+            target = SearchTarget.Route("experimentalscreen"),
+            keywordsRes = listOf(
+                R.string.disable_thermals,
+                R.string.section_experimental,
+                R.string.thermal_title,
+                R.string.thermal_search_keywords
+            )
+        ),
+        SearchEntry(
             id = "settings.gamespace",
             titleRes = R.string.gamespace_mode_name,
             summaryRes = R.string.gamespace_desc,
@@ -631,14 +649,6 @@ object SearchIndex {
             target = SearchTarget.Route("preferenced"),
             keywordsRes = listOf(R.string.str_unavailable_mediatek),
             requires = listOf(SearchRequirement.MediaTek)
-        ),
-        SearchEntry(
-            id = "prefs.thermals",
-            titleRes = R.string.disable_thermals,
-            summaryRes = R.string.disable_thermals_desc,
-            icon = Icons.Rounded.Thermostat,
-            group = SearchGroup.Prefs,
-            target = SearchTarget.Route("preferenced")
         ),
 
         // Color scheme
@@ -883,6 +893,20 @@ object SearchIndex {
             keywordsRes = listOf(R.string.exp_game_spoofer_badge_zygisk, R.string.spoof_preset_custom, R.string.spoof_title),
             requires = listOf(SearchRequirement.ExperimentalGameSpoofer)
         ),
+        SearchEntry(
+            id = "tools.thermal",
+            titleRes = R.string.tools_item_thermal,
+            summaryRes = R.string.exp_thermal_killer_desc,
+            icon = Icons.Rounded.LocalFireDepartment,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/thermal"),
+            keywordsRes = listOf(
+                R.string.disable_thermals,
+                R.string.thermal_title,
+                R.string.thermal_search_keywords
+            ),
+            requires = listOf(SearchRequirement.ExperimentalThermalKiller)
+        ),
 
         // Pixel LOD
         SearchEntry(
@@ -1054,6 +1078,22 @@ object SearchIndex {
             target = SearchTarget.Route("tools/spoof"),
             keywordsRes = listOf(R.string.spoof_title, R.string.exp_game_spoofer_badge_zygisk),
             requires = listOf(SearchRequirement.ExperimentalGameSpoofer)
+        ),
+
+        // Thermal Killer (Experimental)
+        SearchEntry(
+            id = "tools.thermal.safety",
+            titleRes = R.string.thermal_safety_title,
+            summaryRes = R.string.thermal_safety_desc,
+            icon = Icons.Rounded.Shield,
+            group = SearchGroup.ToolsThermal,
+            target = SearchTarget.Route("tools/thermal"),
+            keywordsRes = listOf(
+                R.string.thermal_title,
+                R.string.thermal_section_safety,
+                R.string.thermal_search_keywords
+            ),
+            requires = listOf(SearchRequirement.ExperimentalThermalKiller)
         )
     )
 

@@ -138,13 +138,14 @@ fun SearchScreen(
             val maliCheck = Shell.cmd(
                 "/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings checkmalipath"
             ).exec().out.joinToString("").trim()
-            val expGameSpoofer = DarkniusToolsRepository.experimentalStatus().getOrNull()?.gameSpoofer == true
+            val expStatus = DarkniusToolsRepository.experimentalStatus().getOrNull()
             SearchCapabilities(
                 vendor = getChipsetVendor(context),
                 fullMode = DebugUtils.isFullModeEnabled(),
                 hasMaliGpu = maliCheck == "true",
                 bypassSupported = bypassPath != "UNSUPPORTED" && bypassPath != "NEED_SETUP",
-                experimentalGameSpoofer = expGameSpoofer
+                experimentalGameSpoofer = expStatus?.gameSpoofer == true,
+                experimentalThermalKiller = expStatus?.thermalKiller == true
             )
         }
     }
