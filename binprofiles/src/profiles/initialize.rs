@@ -18,10 +18,17 @@ use crate::utils::*;
 use std::fs;
 use std::process::Command;
 
-pub fn initialize() {
-    for param in &["panic", "panic_on_warn", "panic_on_oops", "softlockup_panic"] {
-        write_lock("0", &format!("/proc/sys/kernel/{}", param));
+/// Returns `true` only for non-empty, non-protected thermal zone types so
+/// missing, unreadable, empty, or battery/charger zones are left untouched.
+fn should_apply_init_zone_policy(zone_type: &str) -> bool {
+    let trimmed = zone_type.trim();
+    if trimmed.is_empty() {
+        return false;
     }
+    !archconfig::thermal::is_protected_thermal_zone_type(trimmed)
+}
+
+pub fn initialize() {
     let _ = Command::new("sync").status();
     
     // Apply SurfaceFlinger RGB color matrix (1015) and saturation (1022).
@@ -59,8 +66,14 @@ pub fn initialize() {
     
     if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*") {
         for path in paths.flatten() {
+            let Ok(zone_type) = fs::read_to_string(path.join("type")) else {
+                continue;
+            };
+            if !should_apply_init_zone_policy(&zone_type) {
+                continue;
+            }
             if let Some(p_str) = path.to_str() {
-                write_lock("step_wise", &format!("{}/policy", p_str));
+                write_unlock("step_wise", &format!("{}/policy", p_str));
             }
         }
     }
@@ -122,4 +135,20 @@ pub fn initialize() {
     let _ = Command::new("sync").status();
     log_debug("profiles", "init phase complete");
     log_info("profiles", "initializing complete");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn init_policy_skips_protected_battery_zones() {
+        assert!(!should_apply_init_zone_policy("battery"));
+        assert!(!should_apply_init_zone_policy("bms"));
+        assert!(!should_apply_init_zone_policy("USB_TYPEC\n"));
+        assert!(!should_apply_init_zone_policy(""));
+        assert!(!should_apply_init_zone_policy("   \n"));
+        assert!(should_apply_init_zone_policy("cpu0-usr"));
+        assert!(should_apply_init_zone_policy("cpu0-usr\n"));
+    }
 }
