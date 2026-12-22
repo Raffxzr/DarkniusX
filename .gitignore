@@ -22,6 +22,7 @@ build/
 mainfiles/LICENSE
 mainfiles/NOTICE.md
 mainfiles/darkniusxApplist.json
+mainfiles/zygisk/
 
 # Copied from the root changelog.md by .github/scripts/changelog.sh
 manager/app/src/main/assets/changelog.md

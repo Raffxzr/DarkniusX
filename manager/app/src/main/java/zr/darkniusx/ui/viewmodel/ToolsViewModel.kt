@@ -34,10 +34,12 @@ import zr.darkniusx.data.AppsListResponse
 import zr.darkniusx.data.CleanerStatus
 import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.data.DozeStatus
+import zr.darkniusx.data.ExperimentalStatus
 import zr.darkniusx.data.FlushStatus
 import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.InstalledAppMeta
 import zr.darkniusx.data.LodStatus
+import zr.darkniusx.data.SpoofStatus
 
 /**
  * Shared state holder for the Tools tab and its subscreens, scoped to the main navigation graph.
@@ -53,6 +55,10 @@ class ToolsViewModel : ViewModel() {
     var fstrimStatus by mutableStateOf<FstrimStatus?>(null)
         private set
     var dozeStatus by mutableStateOf<DozeStatus?>(null)
+        private set
+    var experimentalStatus by mutableStateOf<ExperimentalStatus?>(null)
+        private set
+    var spoofStatus by mutableStateOf<SpoofStatus?>(null)
         private set
     var appsUsers by mutableStateOf<List<AndroidUserInfo>>(emptyList())
         private set
@@ -91,6 +97,7 @@ class ToolsViewModel : ViewModel() {
                     val cleanerDef = async(Dispatchers.IO) { DarkniusToolsRepository.cleanerStatus() }
                     val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
                     val dozeDef = async(Dispatchers.IO) { DarkniusToolsRepository.dozeStatus() }
+                    val expDef = async(Dispatchers.IO) { DarkniusToolsRepository.experimentalStatus() }
                     val usersDef = async(Dispatchers.IO) { DarkniusToolsRepository.appsUsers() }
                     val installedDef = async(Dispatchers.IO) {
                         if (installedApps.isEmpty()) DarkniusToolsRepository.loadInstalledApps(appContext)
@@ -102,8 +109,15 @@ class ToolsViewModel : ViewModel() {
                     val cleaner = cleanerDef.await()
                     val fstrim = fstrimDef.await()
                     val doze = dozeDef.await()
+                    val exp = expDef.await()
                     val usersRes = usersDef.await()
                     val loadedInstalled = installedDef.await()
+
+                    val spoof = if (exp.getOrNull()?.gameSpoofer == true) {
+                        withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
+                    } else {
+                        null
+                    }
 
                     val resolvedUsers = usersRes.getOrNull()?.users?.ifEmpty {
                         listOf(AndroidUserInfo(id = 0, name = "Owner", running = true))
@@ -128,6 +142,8 @@ class ToolsViewModel : ViewModel() {
                     cleaner.onSuccess { cleanerStatus = it }
                     fstrim.onSuccess { fstrimStatus = it }
                     doze.onSuccess { dozeStatus = it }
+                    exp.onSuccess { experimentalStatus = it }
+                    spoof?.onSuccess { spoofStatus = it }
                     if (usersRes.isSuccess) {
                         appsUsers = resolvedUsers
                     }
@@ -188,6 +204,14 @@ class ToolsViewModel : ViewModel() {
 
     fun updateDoze(status: DozeStatus) {
         dozeStatus = status
+    }
+
+    fun updateExperimental(status: ExperimentalStatus) {
+        experimentalStatus = status
+    }
+
+    fun updateSpoof(status: SpoofStatus) {
+        spoofStatus = status
     }
 
     fun updateAppsUsers(users: List<AndroidUserInfo>) {

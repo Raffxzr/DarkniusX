@@ -211,6 +211,15 @@ cp "$TMPDIR/libs/$ARCH_TMP/"* "$MODPATH/system/bin/"
 rm -rf "$TMPDIR/libs"
 echo "- All binaries installed successfully"
 
+mkdir -p "$MODPATH/zygisk"
+echo "- Extracting Zygisk Game Spoofer library..."
+if [ "$ARCH" = "arm64" ]; then
+    extract "$ZIPFILE" "zygisk/arm64-v8a.so" "$MODPATH"
+    extract "$ZIPFILE" "zygisk/armeabi-v7a.so" "$MODPATH"
+else
+    extract "$ZIPFILE" "zygisk/armeabi-v7a.so" "$MODPATH"
+fi
+
 echo "- Extracting service.sh..."
 extract "$ZIPFILE" service.sh "$MODPATH"
 echo "- Extracting post-fs-data.sh..."
@@ -339,6 +348,7 @@ echo "- Cleaning temporary files..."
 [ -f "/data/local/tmp/module.avatar.webp" ] && rm -f "/data/local/tmp/module.avatar.webp"
 
 set_perm_recursive "$MODPATH/system/bin" 0 0 0755 0755
+set_perm_recursive "$MODPATH/zygisk" 0 0 0755 0644
 
 # Replay GMS Doze overlays into the staged module root before reboot on upgrades.
 # shellcheck disable=SC2154

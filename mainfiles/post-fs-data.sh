@@ -62,5 +62,6 @@ done
 
 rm -f "$MODULE_CONFIG/java.lock"
 rm -f "$MODULE_CONFIG/API/.lock"
+rm -f "$MODULE_CONFIG/API/spoof_zygisk_alive"
 
 exit 0

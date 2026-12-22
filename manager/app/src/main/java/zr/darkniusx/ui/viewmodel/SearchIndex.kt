@@ -42,7 +42,8 @@ enum class SearchRequirement {
     MediaTek,
     FullMode,
     MaliGpu,
-    BypassSupported
+    BypassSupported,
+    ExperimentalGameSpoofer
 }
 
 /** What this device can actually do, probed when the search screen opens. */
@@ -50,7 +51,8 @@ data class SearchCapabilities(
     val vendor: String = "unknown",
     val fullMode: Boolean = false,
     val hasMaliGpu: Boolean = false,
-    val bypassSupported: Boolean = false
+    val bypassSupported: Boolean = false,
+    val experimentalGameSpoofer: Boolean = false
 ) {
     /** Treats "unknown" vendor as satisfying [SearchRequirement.MediaTek] so failed probes don't hide valid rows. */
     fun satisfies(requirement: SearchRequirement): Boolean = when (requirement) {
@@ -58,6 +60,7 @@ data class SearchCapabilities(
         SearchRequirement.FullMode -> fullMode
         SearchRequirement.MaliGpu -> hasMaliGpu
         SearchRequirement.BypassSupported -> bypassSupported
+        SearchRequirement.ExperimentalGameSpoofer -> experimentalGameSpoofer
     }
 }
 
@@ -81,6 +84,7 @@ enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
     ToolsFlush(R.string.flush_title, SearchTab.Tools),
     ToolsMaintenance(R.string.maintenance_title, SearchTab.Tools),
     ToolsApps(R.string.apps_title, SearchTab.Tools),
+    ToolsSpoof(R.string.spoof_title, SearchTab.Tools),
     Tweaks(R.string.nav_tweaks, SearchTab.Tweaks),
     Settings(R.string.nav_settings, SearchTab.Settings),
     Governors(R.string.gov_settings, SearchTab.Tweaks),
@@ -393,6 +397,15 @@ object SearchIndex {
             icon = Icons.Rounded.Science,
             group = SearchGroup.Settings,
             target = SearchTarget.Route("experimentalscreen")
+        ),
+        SearchEntry(
+            id = "settings.experimental_game_spoofer",
+            titleRes = R.string.exp_game_spoofer_title,
+            summaryRes = R.string.exp_game_spoofer_desc,
+            icon = Icons.Rounded.Devices,
+            group = SearchGroup.Settings,
+            target = SearchTarget.Route("experimentalscreen"),
+            keywordsRes = listOf(R.string.section_experimental, R.string.exp_game_spoofer_badge_zygisk, R.string.spoof_title)
         ),
         SearchEntry(
             id = "settings.gamespace",
@@ -860,6 +873,16 @@ object SearchIndex {
             target = SearchTarget.Route("tools/apps"),
             keywordsRes = listOf(R.string.apps_action_freeze, R.string.apps_action_debloat, R.string.apps_action_restore)
         ),
+        SearchEntry(
+            id = "tools.spoof",
+            titleRes = R.string.tools_item_spoof,
+            summaryRes = R.string.exp_game_spoofer_desc,
+            icon = Icons.Rounded.Devices,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/spoof"),
+            keywordsRes = listOf(R.string.exp_game_spoofer_badge_zygisk, R.string.spoof_preset_custom, R.string.spoof_title),
+            requires = listOf(SearchRequirement.ExperimentalGameSpoofer)
+        ),
 
         // Pixel LOD
         SearchEntry(
@@ -1019,6 +1042,18 @@ object SearchIndex {
             group = SearchGroup.ToolsApps,
             target = SearchTarget.Route("tools/apps"),
             keywordsRes = listOf(R.string.apps_action_restore, R.string.apps_title)
+        ),
+
+        // Game Spoofer (Experimental)
+        SearchEntry(
+            id = "tools.spoof.custom",
+            titleRes = R.string.spoof_custom_dialog_title,
+            summaryRes = R.string.spoof_preset_custom_summary,
+            icon = Icons.Rounded.Tune,
+            group = SearchGroup.ToolsSpoof,
+            target = SearchTarget.Route("tools/spoof"),
+            keywordsRes = listOf(R.string.spoof_title, R.string.exp_game_spoofer_badge_zygisk),
+            requires = listOf(SearchRequirement.ExperimentalGameSpoofer)
         )
     )
 

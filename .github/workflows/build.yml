@@ -27,6 +27,7 @@ on:
       - "sysdaemon/**"
       - "mainfiles/**"
       - "thermalcore/**"
+      - "zygisk_spoof/**"
       - "darkniusxApplist.json"
       - "version"
       - "version_type"
@@ -102,7 +103,8 @@ jobs:
             ~/.cargo/git/db
             archconfig/target
             archdaemon/target
-          key: ${{ runner.os }}-cargo-host-${{ hashFiles('archconfig/Cargo.toml', 'archdaemon/Cargo.lock', 'archdaemon/Cargo.toml') }}
+            zygisk_spoof/target
+          key: ${{ runner.os }}-cargo-host-${{ hashFiles('archconfig/Cargo.toml', 'archdaemon/Cargo.lock', 'archdaemon/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-cargo-host-
 
@@ -112,6 +114,12 @@ jobs:
 
       - name: Run archdaemon check and tests
         working-directory: ./archdaemon
+        run: |
+          cargo check --tests
+          cargo test
+
+      - name: Run zygisk_spoof check and tests
+        working-directory: ./zygisk_spoof
         run: |
           cargo check --tests
           cargo test
@@ -287,6 +295,95 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  build-zygisk:
+    name: Build DarkniusX Zygisk Spoofer
+    needs: [check-flag]
+    if: needs.check-flag.outputs.compile_apk != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Verify Module
+        run: bash .github/scripts/verify.sh
+
+      - name: Determine Build Type
+        id: build_type
+        run: |
+          V_TYPE=$(cat version_type | tr -d '\n\r ')
+          echo "V_TYPE=$V_TYPE" >> $GITHUB_ENV
+          if [ "$V_TYPE" == "experimental" ]; then
+            echo "RUST_PROFILE=debug" >> $GITHUB_ENV
+          else
+            echo "RUST_PROFILE=release" >> $GITHUB_ENV
+          fi
+          echo "Build mode set to: $V_TYPE"
+
+      - name: NDK Setup
+        uses: nttld/setup-ndk@v1.6.0
+        with:
+          ndk-version: r30
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Cache Cargo (zygisk_spoof)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-ndk
+            zygisk_spoof/target
+          key: ${{ runner.os }}-cargo-zygisk_spoof-${{ hashFiles('archconfig/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-zygisk_spoof-
+
+      - name: Install cargo-ndk
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk
+          fi
+
+      - name: Compile and Verify DarkniusX Zygisk Spoofer
+        working-directory: ./zygisk_spoof
+        run: |
+          if [ "$V_TYPE" == "experimental" ]; then
+            cargo ndk -t arm64-v8a -t armeabi-v7a build
+          else
+            RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--as-needed" \
+              cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            "$LLVM_STRIP" --strip-unneeded --remove-section=.comment \
+              "target/aarch64-linux-android/release/libdarkniusx_zygisk.so" \
+              "target/armv7-linux-androideabi/release/libdarkniusx_zygisk.so"
+          fi
+          LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for so in \
+            "target/aarch64-linux-android/${RUST_PROFILE}/libdarkniusx_zygisk.so" \
+            "target/armv7-linux-androideabi/${RUST_PROFILE}/libdarkniusx_zygisk.so"; do
+            EXPORTS="$("$LLVM_NM" -D --defined-only "$so")"
+            echo "=== Exports: $so ==="
+            echo "$EXPORTS"
+            echo "$EXPORTS" | grep -qE '[[:space:]]zygisk_module_entry$' || { echo "Missing zygisk_module_entry in $so" >&2; exit 1; }
+            echo "$EXPORTS" | grep -qE '[[:space:]]zygisk_companion_entry$' || { echo "Missing zygisk_companion_entry in $so" >&2; exit 1; }
+          done
+
+      - name: Upload DarkniusX Zygisk Spoofer Artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: rust-zygisk_spoof
+          path: |
+            zygisk_spoof/target/aarch64-linux-android/${{ env.RUST_PROFILE }}/libdarkniusx_zygisk.so
+            zygisk_spoof/target/armv7-linux-androideabi/${{ env.RUST_PROFILE }}/libdarkniusx_zygisk.so
+          retention-days: 1
+          if-no-files-found: error
+
   build-manager:
     name: Build DarkniusX Manager APK
     needs: [check-flag]
@@ -433,7 +530,7 @@ jobs:
 
   package:
     name: Package DarkniusX Zip
-    needs: [check-flag, build-rust, build-sysdaemon, build-manager]
+    needs: [check-flag, build-rust, build-sysdaemon, build-zygisk, build-manager]
     if: needs.check-flag.outputs.compile_apk != 'true'
     runs-on: ubuntu-latest
     outputs:
@@ -480,6 +577,12 @@ jobs:
         with:
           name: rust-sysdaemon
           path: sysdaemon/target
+
+      - name: Download DarkniusX Zygisk Spoofer
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-zygisk_spoof
+          path: zygisk_spoof/target
 
       - name: Download DarkniusX Manager APK
         uses: actions/download-artifact@v4
