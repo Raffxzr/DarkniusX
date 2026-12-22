@@ -1585,9 +1585,9 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
         );
     }
 
-    if let DisengageReason::SafetyTrip { temp_c } = reason {
+    if let DisengageReason::SafetyTrip { temp_c } = &reason {
         enforce_safety_reenable(platform);
-        let temp_label = format_temp_c(temp_c);
+        let temp_label = format_temp_c(*temp_c);
         if let Err(err) = write_marker(safety_marker, &format!("{temp_label}\n")) {
             crate::log_warn!("tools::thermal", "failed to write safety marker err={}", err);
         }
@@ -1614,8 +1614,8 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
     }
 
     if had_state_file || needs_restore || is_safety_trip || is_sensor_unavail {
-        let (safety_tripped, safety_tripped_temp_c) = match reason {
-            DisengageReason::SafetyTrip { temp_c } => (true, Some(temp_c)),
+        let (safety_tripped, safety_tripped_temp_c) = match &reason {
+            DisengageReason::SafetyTrip { temp_c } => (true, Some(*temp_c)),
             DisengageReason::Manual | DisengageReason::ModeOff | DisengageReason::SensorUnavailable => {
                 (false, None)
             }
@@ -1843,5 +1843,907 @@ pub fn build_status_with_platform<P: ThermalPlatform>(
             stopped_service_count: snapshot.stopped_services.len(),
         },
         capabilities,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use archconfig::thermal::ThermalMode;
+    use std::path::PathBuf;
+
+    #[derive(Default)]
+    struct MockThermalPlatform {
+        zones: Vec<ThermalZoneInfo>,
+        nodes: BTreeMap<String, String>,
+        writes: Vec<(String, String)>,
+        spoof_backing_content: Option<String>,
+        mounts: Vec<String>,
+        unmounts: Vec<String>,
+        running_services: Vec<String>,
+        stopped_services: Vec<String>,
+        started_services: Vec<String>,
+        thermalservice_calls: Vec<String>,
+        cpu_freqs: Vec<(String, u64)>,
+        battery_temp_c: Option<f32>,
+        soc_temp_c: Option<f32>,
+        thermalcore_running: bool,
+        thermalcore_stop_count: usize,
+        thermalcore_restart_count: usize,
+        notifications: Vec<(String, String)>,
+    }
+
+    impl MockThermalPlatform {
+        fn set_zone_field(&mut self, zone_dir: &str, field: &str, value: &str) {
+            let key = format!("{zone_dir}/{field}");
+            self.nodes.insert(key, value.to_string());
+            if let Some(zone) = self.zones.iter_mut().find(|z| z.path == zone_dir) {
+                match field {
+                    "mode" => zone.mode = Some(value.to_string()),
+                    "policy" => zone.policy = Some(value.to_string()),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    impl ThermalPlatform for MockThermalPlatform {
+        fn list_thermal_zones(&self) -> Vec<ThermalZoneInfo> {
+            self.zones.clone()
+        }
+
+        fn path_exists(&self, path: &str) -> bool {
+            if path == THERMAL_SPOOF_BACKING_PATH {
+                return self.spoof_backing_content.is_some();
+            }
+            self.nodes.contains_key(path)
+        }
+
+        fn read_node(&self, path: &str) -> Option<String> {
+            self.nodes.get(path).cloned()
+        }
+
+        fn write_node(&mut self, path: &str, value: &str) -> Result<(), String> {
+            self.writes.push((path.to_string(), value.to_string()));
+            if let Some(zone_dir) = path.strip_suffix("/mode") {
+                self.set_zone_field(zone_dir, "mode", value);
+            } else if let Some(zone_dir) = path.strip_suffix("/policy") {
+                self.set_zone_field(zone_dir, "policy", value);
+            } else if path != MTK_PPM_POLICY_STATUS
+                && path != MTK_GPUFREQ_V2_LIMIT_TABLE
+                && path != MTK_GPUFREQ_LIMIT_TABLE
+                && path != MTK_GPUFREQ_POWER_LIMITED
+                && path != XIAOMI_CPU_LIMITS_PATH
+            {
+                self.nodes.insert(path.to_string(), value.to_string());
+            }
+            Ok(())
+        }
+
+        fn write_spoof_backing_file(&mut self, temp_mc: i64) -> Result<(), String> {
+            self.spoof_backing_content = Some(format!("{temp_mc}\n"));
+            Ok(())
+        }
+
+        fn remove_spoof_backing_file(&mut self) -> Result<(), String> {
+            self.spoof_backing_content = None;
+            Ok(())
+        }
+
+        fn list_spoof_mounts(&self) -> Vec<String> {
+            self.mounts.clone()
+        }
+
+        fn bind_mount_ro(&mut self, _src: &str, target: &str) -> Result<String, String> {
+            if !self.mounts.contains(&target.to_string()) {
+                self.mounts.push(target.to_string());
+            }
+            Ok(target.to_string())
+        }
+
+        fn unmount(&mut self, target: &str) -> Result<(), String> {
+            self.unmounts.push(target.to_string());
+            self.mounts.retain(|m| m != target);
+            Ok(())
+        }
+
+        fn list_running_thermal_services(&self) -> Vec<String> {
+            self.running_services.clone()
+        }
+
+        fn stop_service(&mut self, name: &str) -> Result<(), String> {
+            self.stopped_services.push(name.to_string());
+            Ok(())
+        }
+
+        fn start_service(&mut self, name: &str) -> Result<(), String> {
+            self.started_services.push(name.to_string());
+            Ok(())
+        }
+
+        fn thermalservice_override(&mut self, status: i32) -> Result<(), String> {
+            self.thermalservice_calls
+                .push(format!("override-status {status}"));
+            Ok(())
+        }
+
+        fn thermalservice_reset(&mut self) -> Result<(), String> {
+            self.thermalservice_calls.push("reset".to_string());
+            Ok(())
+        }
+
+        fn cpu_max_freqs(&self) -> Vec<(String, u64)> {
+            self.cpu_freqs.clone()
+        }
+
+        fn read_battery_temp_c(&self) -> Option<f32> {
+            self.battery_temp_c
+        }
+
+        fn read_soc_temp_c(&self) -> Option<f32> {
+            self.soc_temp_c
+        }
+
+        fn is_thermalcore_running(&self) -> bool {
+            self.thermalcore_running
+        }
+
+        fn stop_thermalcore(&mut self) -> Result<(), String> {
+            self.thermalcore_running = false;
+            self.thermalcore_stop_count += 1;
+            Ok(())
+        }
+
+        fn restart_thermalcore(&mut self) -> Result<(), String> {
+            self.thermalcore_running = true;
+            self.thermalcore_restart_count += 1;
+            Ok(())
+        }
+
+        fn notify(&mut self, title: &str, message: &str) {
+            self.notifications
+                .push((title.to_string(), message.to_string()));
+        }
+    }
+
+    fn temp_dir_for(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dx_thermal_engine_{}_{}",
+            std::process::id(),
+            name
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn base_zones() -> Vec<ThermalZoneInfo> {
+        vec![
+            ThermalZoneInfo {
+                name: "thermal_zone0".to_string(),
+                path: "/sys/class/thermal/thermal_zone0".to_string(),
+                zone_type: "cpu0-usr".to_string(),
+                mode: Some("enabled".to_string()),
+                policy: Some("step_wise".to_string()),
+                available_policies: vec![
+                    "step_wise".to_string(),
+                    "user_space".to_string(),
+                    "power_allocator".to_string(),
+                ],
+                temp_mc: Some(55000),
+                has_temp: true,
+                protected: false,
+            },
+            ThermalZoneInfo {
+                name: "thermal_zone1".to_string(),
+                path: "/sys/class/thermal/thermal_zone1".to_string(),
+                zone_type: "battery".to_string(),
+                mode: Some("enabled".to_string()),
+                policy: Some("step_wise".to_string()),
+                available_policies: vec!["step_wise".to_string(), "user_space".to_string()],
+                temp_mc: Some(35000),
+                has_temp: true,
+                protected: false, // Engine must still guard via is_zone_protected().
+            },
+            ThermalZoneInfo {
+                name: "thermal_zone2".to_string(),
+                path: "/sys/class/thermal/thermal_zone2".to_string(),
+                zone_type: "   ".to_string(),
+                mode: Some("enabled".to_string()),
+                policy: Some("step_wise".to_string()),
+                available_policies: vec!["step_wise".to_string(), "user_space".to_string()],
+                temp_mc: Some(40000),
+                has_temp: true,
+                protected: false, // Empty/whitespace type must fail closed as protected.
+            },
+        ]
+    }
+
+    #[test]
+    fn engage_disable_and_disengage_restores_all_snapshots_and_skips_battery_zones() {
+        let dir = temp_dir_for("disable_restore");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let mut plat = MockThermalPlatform {
+            zones: base_zones(),
+            running_services: vec![
+                "vendor.thermal-hal-2-0".to_string(),
+                "mi_thermald".to_string(),
+                "darkniusx-thermalcore".to_string(),
+            ],
+            cpu_freqs: vec![("cpu0".to_string(), 2000000), ("cpu4".to_string(), 2800000)],
+            battery_temp_c: Some(35.0),
+            soc_temp_c: Some(55.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone0/mode".to_string(),
+            "enabled".to_string(),
+        );
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone0/policy".to_string(),
+            "step_wise".to_string(),
+        );
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone1/mode".to_string(),
+            "enabled".to_string(),
+        );
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone1/policy".to_string(),
+            "step_wise".to_string(),
+        );
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone2/mode".to_string(),
+            "enabled".to_string(),
+        );
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone2/policy".to_string(),
+            "step_wise".to_string(),
+        );
+        plat.nodes
+            .insert(QCOM_MSM_CORE_CONTROL_ENABLED.to_string(), "1".to_string());
+        plat.nodes
+            .insert(QCOM_MSM_PARAMS_ENABLED.to_string(), "Y".to_string());
+        plat.nodes
+            .insert(QCOM_KGSL_THERMAL_PWRLEVEL.to_string(), "2".to_string());
+        plat.nodes
+            .insert(QCOM_KGSL_THROTTLING.to_string(), "1".to_string());
+        plat.nodes.insert(
+            MTK_PPM_POLICY_STATUS.to_string(),
+            "[0] PPM_POLICY_PTPOD: enabled\n[1] PPM_POLICY_FORCE_LIMIT: enabled\n[2] PPM_POLICY_THERMAL: enabled\n[3] PPM_POLICY_PWR_THRO: disabled\n".to_string(),
+        );
+        plat.nodes.insert(
+            MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(),
+            "0 1 1\n1 1 0\n3 0 1\n".to_string(),
+        );
+        plat.nodes.insert(
+            MTK_GPUFREQ_POWER_LIMITED.to_string(),
+            "ignore_batt_oc: 0\nignore_batt_percent: 0\nignore_low_batt: 0\nignore_thermal_protect: 0\nignore_pbm_limited: 0\n".to_string(),
+        );
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_ENABLE.to_string(), "1".to_string());
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_TEMP_TH.to_string(), "65".to_string());
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_LIMIT_CPU.to_string(), "0".to_string());
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_SUB_CPU.to_string(), "0".to_string());
+        plat.nodes
+            .insert(MTK_EARA_ENABLE.to_string(), "1".to_string());
+        plat.nodes
+            .insert(MTK_WMT_TX_THRO.to_string(), "1".to_string());
+        plat.nodes
+            .insert(MTK_WMT_TX_THRO_LIMIT.to_string(), "500".to_string());
+        plat.nodes
+            .insert(MTK_BATOC_PROTECT_STOP.to_string(), "stop 0".to_string());
+        plat.nodes
+            .insert(XIAOMI_CPU_LIMITS_PATH.to_string(), String::new());
+        plat.nodes
+            .insert("/proc/sys/kernel/panic".to_string(), "5".to_string());
+        plat.nodes
+            .insert("/proc/sys/kernel/panic_on_oops".to_string(), "1".to_string());
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            policy: "user_space".to_string(),
+            stop_services: true,
+            soc_unlock: true,
+            disable_kernel_panic: true,
+            safety_enabled: true,
+            safety_temp_c: 46,
+            ..Default::default()
+        };
+
+        let engaged = engage_with_platform(
+            &mut plat,
+            &cfg,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(engaged);
+        assert!(active_marker.exists());
+        assert!(state_path.exists());
+        assert!(!plat.thermalcore_running);
+        assert_eq!(plat.thermalcore_stop_count, 1);
+
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/mode").map(String::as_str),
+            Some("disabled")
+        );
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/policy").map(String::as_str),
+            Some("user_space")
+        );
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone1/mode").map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone1/policy").map(String::as_str),
+            Some("step_wise")
+        );
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone2/mode").map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            plat.stopped_services,
+            vec![
+                "vendor.thermal-hal-2-0".to_string(),
+                "mi_thermald".to_string()
+            ]
+        );
+        assert_eq!(plat.thermalservice_calls, vec!["override-status 0".to_string()]);
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_CORE_CONTROL_ENABLED).map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_PARAMS_ENABLED).map(String::as_str),
+            Some("N")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THERMAL_PWRLEVEL).map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THROTTLING).map(String::as_str),
+            Some("0")
+        );
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "1 0".to_string())));
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "2 0".to_string())));
+        assert!(!plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "3 0".to_string())));
+        assert!(plat.writes.contains(&(XIAOMI_CPU_LIMITS_PATH.to_string(), "cpu0 2000000".to_string())));
+        assert!(plat.writes.contains(&(XIAOMI_CPU_LIMITS_PATH.to_string(), "cpu4 2800000".to_string())));
+        assert_eq!(
+            plat.nodes.get("/proc/sys/kernel/panic").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            plat.nodes.get("/proc/sys/kernel/panic_on_oops").map(String::as_str),
+            Some("0")
+        );
+
+        let status = build_status_with_platform(
+            &plat,
+            true,
+            &cfg,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+        );
+        assert!(status.runtime.engaged);
+        assert!(status.runtime.paused_thermalcore);
+        assert_eq!(status.runtime.active_zone_count, 1);
+        assert_eq!(status.runtime.stopped_service_count, 2);
+        assert_eq!(status.runtime.battery_temp_c, Some(35.0));
+        assert_eq!(status.runtime.soc_temp_c, Some(55.0));
+        assert_eq!(status.capabilities.vendor, "mediatek");
+        assert!(status.capabilities.has_qualcomm);
+        assert!(status.capabilities.has_xiaomi);
+        assert_eq!(status.capabilities.controllable_zone_count, 1);
+        assert_eq!(status.capabilities.protected_zone_count, 2);
+
+        plat.writes.clear();
+        let outcome = disengage_with_platform(
+            &mut plat,
+            DisengageReason::Manual,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(outcome.restored);
+        assert!(outcome.paused_thermalcore);
+        assert!(!active_marker.exists());
+        assert!(plat.thermalcore_running);
+        assert_eq!(plat.thermalcore_restart_count, 1);
+
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/mode").map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/policy").map(String::as_str),
+            Some("step_wise")
+        );
+        assert_eq!(
+            plat.nodes.get("/proc/sys/kernel/panic").map(String::as_str),
+            Some("5")
+        );
+        assert_eq!(
+            plat.nodes.get("/proc/sys/kernel/panic_on_oops").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THERMAL_PWRLEVEL).map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_EARA_ENABLE).map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_FPSGO_THRM_TEMP_TH).map(String::as_str),
+            Some("65")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_WMT_TX_THRO_LIMIT).map(String::as_str),
+            Some("500")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_BATOC_PROTECT_STOP).map(String::as_str),
+            Some("stop 0")
+        );
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "1 1".to_string())));
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "2 1".to_string())));
+        assert!(plat.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "0 1 1".to_string())));
+        assert!(plat.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "1 1 0".to_string())));
+        assert!(plat.writes.contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), "3 0 1".to_string())));
+        assert!(plat.writes.contains(&(XIAOMI_CPU_LIMITS_PATH.to_string(), "cpu0 0".to_string())));
+        assert!(plat.writes.contains(&(XIAOMI_CPU_LIMITS_PATH.to_string(), "cpu4 0".to_string())));
+        assert_eq!(
+            plat.started_services,
+            vec![
+                "vendor.thermal-hal-2-0".to_string(),
+                "mi_thermald".to_string()
+            ]
+        );
+        assert_eq!(
+            plat.thermalservice_calls,
+            vec!["override-status 0".to_string(), "reset".to_string()]
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn engage_spoof_mounts_non_battery_only_and_reconcile_unmounts_cleanly() {
+        let dir = temp_dir_for("spoof_reconcile");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let mut plat = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: Some(36.0),
+            soc_temp_c: Some(58.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+
+        let mut cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: 32,
+            stop_services: false,
+            soc_unlock: false,
+            ..Default::default()
+        };
+
+        let engaged = engage_with_platform(
+            &mut plat,
+            &cfg,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(engaged);
+        assert_eq!(plat.spoof_backing_content.as_deref(), Some("32000\n"));
+        assert_eq!(
+            plat.mounts,
+            vec!["/sys/class/thermal/thermal_zone0/temp".to_string()]
+        );
+
+        let status = build_status_with_platform(
+            &plat,
+            true,
+            &cfg,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+        );
+        assert_eq!(status.runtime.soc_temp_c, None);
+        assert_eq!(status.runtime.spoofed_mount_count, 1);
+
+        cfg.spoof_temp_c = 28;
+        let reconciled = reconcile_engaged_config(
+            &mut plat,
+            &cfg,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(reconciled);
+        assert_eq!(
+            plat.unmounts,
+            vec!["/sys/class/thermal/thermal_zone0/temp".to_string()]
+        );
+        assert_eq!(plat.spoof_backing_content.as_deref(), Some("28000\n"));
+        assert_eq!(
+            plat.mounts,
+            vec!["/sys/class/thermal/thermal_zone0/temp".to_string()]
+        );
+        assert_eq!(plat.thermalcore_restart_count, 0);
+
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::Manual,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(plat.mounts.is_empty());
+        assert_eq!(plat.spoof_backing_content, None);
+        assert_eq!(plat.thermalcore_restart_count, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn safety_cutoff_enforces_explicit_safe_reenable_and_sets_marker() {
+        let dir = temp_dir_for("safety_cutoff");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let mut zones = base_zones();
+        zones[0].mode = Some("disabled".to_string()); // Poisoned pre-engage snapshot.
+
+        let mut plat = MockThermalPlatform {
+            zones,
+            battery_temp_c: Some(38.0),
+            ..Default::default()
+        };
+        plat.nodes.insert(
+            "/sys/class/thermal/thermal_zone0/mode".to_string(),
+            "disabled".to_string(),
+        );
+        plat.nodes
+            .insert(MTK_EARA_ENABLE.to_string(), "0".to_string());
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_ENABLE.to_string(), "0".to_string());
+        plat.nodes
+            .insert(MTK_FPSGO_THRM_TEMP_TH.to_string(), "300000".to_string());
+        plat.nodes
+            .insert(MTK_BATOC_PROTECT_STOP.to_string(), "stop 1".to_string());
+        plat.nodes
+            .insert(MTK_GPUFREQ_POWER_LIMITED.to_string(), String::new());
+        plat.nodes.insert(
+            MTK_PPM_POLICY_STATUS.to_string(),
+            "[1] PPM_POLICY_FORCE_LIMIT: disabled\n[2] PPM_POLICY_THERMAL: disabled\n".to_string(),
+        );
+        plat.nodes
+            .insert(QCOM_MSM_CORE_CONTROL_ENABLED.to_string(), "0".to_string());
+        plat.nodes
+            .insert(QCOM_MSM_PARAMS_ENABLED.to_string(), "N".to_string());
+        plat.nodes
+            .insert(QCOM_KGSL_THROTTLING.to_string(), "0".to_string());
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            stop_services: false,
+            soc_unlock: true,
+            ..Default::default()
+        };
+        assert!(
+            engage_with_platform(
+                &mut plat,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+
+        plat.writes.clear();
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SafetyTrip { temp_c: 47.0 },
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/mode").map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_EARA_ENABLE).map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_FPSGO_THRM_ENABLE).map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_FPSGO_THRM_TEMP_TH).map(String::as_str),
+            Some("65")
+        );
+        assert_eq!(
+            plat.nodes.get(MTK_BATOC_PROTECT_STOP).map(String::as_str),
+            Some("stop 0")
+        );
+        for knob in GPU_POWER_LIMITED_KNOBS {
+            assert!(
+                plat.writes
+                    .contains(&(MTK_GPUFREQ_POWER_LIMITED.to_string(), format!("{knob} 0"))),
+                "expected safe reset for {knob}"
+            );
+        }
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "1 1".to_string())));
+        assert!(plat.writes.contains(&(MTK_PPM_POLICY_STATUS.to_string(), "2 1".to_string())));
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_CORE_CONTROL_ENABLED).map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_PARAMS_ENABLED).map(String::as_str),
+            Some("Y")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THROTTLING).map(String::as_str),
+            Some("1")
+        );
+        assert!(safety_marker.exists());
+        assert!(!active_marker.exists());
+        assert_eq!(plat.notifications.len(), 1);
+        assert!(plat.notifications[0].1.contains("47°C"));
+
+        let status = build_status_with_platform(
+            &plat,
+            true,
+            &cfg,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+        );
+        assert!(!status.runtime.engaged);
+        assert!(status.runtime.safety_tripped);
+        assert_eq!(status.runtime.safety_tripped_temp_c, Some(47.0));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fail_closed_blocks_engage_when_battery_sensor_missing_or_sentinel() {
+        let dir = temp_dir_for("fail_closed");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            safety_enabled: true,
+            stop_services: true,
+            soc_unlock: false,
+            ..Default::default()
+        };
+
+        for bad_temp in [None, Some(0.0), Some(-5.0), Some(120.0), Some(125.0), Some(f32::NAN)] {
+            let mut plat = MockThermalPlatform {
+                zones: base_zones(),
+                running_services: vec!["mi_thermald".to_string()],
+                battery_temp_c: bad_temp,
+                ..Default::default()
+            };
+            let engaged = engage_with_platform(
+                &mut plat,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap();
+            assert!(!engaged, "expected fail-closed refusal for {bad_temp:?}");
+            assert!(plat.writes.is_empty());
+            assert!(plat.stopped_services.is_empty());
+            assert!(plat.mounts.is_empty());
+            assert!(!active_marker.exists());
+            assert!(!safety_marker.exists());
+
+            let status = build_status_with_platform(
+                &plat,
+                true,
+                &cfg,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+            );
+            assert!(status.runtime.safety_sensor_unavailable);
+            assert!(!status.runtime.safety_tripped);
+            assert!(!status.runtime.engaged);
+        }
+
+        let mut plat = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: None,
+            ..Default::default()
+        };
+        let mut unsafe_cfg = cfg;
+        unsafe_cfg.safety_enabled = false;
+        unsafe_cfg.stop_services = false;
+        let engaged = engage_with_platform(
+            &mut plat,
+            &unsafe_cfg,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(engaged);
+        assert!(active_marker.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_snapshot_recovered_before_fresh_engage() {
+        let dir = temp_dir_for("stale_recovery");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let stale = ThermalRuntimeSnapshot {
+            engaged: true,
+            reason: "static".to_string(),
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: Some(32),
+            paused_thermalcore: true,
+            spoofed_mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            ..Default::default()
+        };
+        save_json_atomic(&state_path, &stale).unwrap();
+        write_marker(&active_marker, "1\n").unwrap();
+
+        let mut plat = MockThermalPlatform {
+            zones: base_zones(),
+            spoof_backing_content: Some("32000\n".to_string()),
+            mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            battery_temp_c: Some(34.0),
+            thermalcore_running: false,
+            ..Default::default()
+        };
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            stop_services: false,
+            soc_unlock: false,
+            ..Default::default()
+        };
+        assert!(
+            engage_with_platform(
+                &mut plat,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            plat.unmounts,
+            vec!["/sys/class/thermal/thermal_zone0/temp".to_string()]
+        );
+        assert!(plat.mounts.is_empty());
+        assert_eq!(plat.spoof_backing_content, None);
+        assert_eq!(
+            plat.nodes.get("/sys/class/thermal/thermal_zone0/mode").map(String::as_str),
+            Some("disabled")
+        );
+
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::Manual,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        assert!(plat.thermalcore_running);
+        assert_eq!(plat.thermalcore_restart_count, 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn helpers_filter_services_parse_mountinfo_and_acquire_lock() {
+        assert!(is_zone_protected(""));
+        assert!(is_zone_protected("   \t\n"));
+        assert!(is_zone_protected("BATT_THERM"));
+        assert!(!is_zone_protected("cpu0-usr"));
+
+        assert!(is_candidate_thermal_service("vendor.thermal-hal-2-0.mtk"));
+        assert!(is_candidate_thermal_service("mi_thermald"));
+        assert!(!is_candidate_thermal_service("darkniusx-thermalcore"));
+        assert!(!is_candidate_thermal_service("thermalservice"));
+        assert!(!is_candidate_thermal_service("bad;svc"));
+
+        let mountinfo = "\
+101 20 0:22 /.darkniusx_thermal_spoof_temp /sys/devices/virtual/thermal/thermal_zone0/temp ro,relatime - tmpfs tmpfs rw\n\
+102 20 0:22 /.darkniusx_thermal_spoof_temp//deleted /sys/devices/virtual/thermal/thermal_zone3/temp ro,relatime - tmpfs tmpfs rw\n\
+103 20 0:22 /other /data ro,relatime - tmpfs tmpfs rw\n";
+        assert_eq!(
+            parse_mountinfo_spoof_targets(mountinfo),
+            vec![
+                "/sys/devices/virtual/thermal/thermal_zone0/temp".to_string(),
+                "/sys/devices/virtual/thermal/thermal_zone3/temp".to_string(),
+            ]
+        );
+
+        let mounts = "/dev/.darkniusx_thermal_spoof_temp /sys/class/thermal/thermal_zone0/temp tmpfs ro 0 0\n";
+        assert_eq!(
+            parse_mounts_spoof_targets(mounts),
+            vec!["/sys/class/thermal/thermal_zone0/temp".to_string()]
+        );
+
+        let dir = temp_dir_for("file_lock");
+        let lock_path = dir.join("nested").join(".thermal.lock");
+        let lock = ThermalFileLock::acquire(&lock_path).unwrap();
+        assert!(lock_path.exists());
+        drop(lock);
+        let _lock2 = ThermalFileLock::acquire(&lock_path).unwrap();
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
