@@ -167,7 +167,7 @@ echo "- Installing DarkniusX..."
 
 if [ -d /data/adb/modules/AZenith ] && [ ! -f /data/adb/modules/AZenith/disable ]; then
   echo "! Warning: Active AZenith module detected at /data/adb/modules/AZenith."
-  echo "! Disable or remove upstream AZenith to avoid dual performance daemons conflicting."
+  echo "! Disable or remove AZenith to avoid dual performance daemons conflicting."
 fi
 
 [ "$API_LEVEL" -lt 29 ] && abort_api

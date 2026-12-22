@@ -122,7 +122,7 @@ if notify_type == "release" and release_style == "banner":
         "",
         "<b>Notes :</b>",
         "• Supports KernelSU Next, KernelSU, Magisk, and APatch",
-        "• Disable upstream AZenith before flashing",
+        "• Disable AZenith before flashing",
         "• DWYOR",
     ]
     print("\n".join(lines))
