@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -115,6 +116,7 @@ import zr.darkniusx.data.FlushStatus
 import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.LodStatus
 import zr.darkniusx.data.SpoofStatus
+import zr.darkniusx.data.ThermalStatus
 import zr.darkniusx.ui.component.ExpressiveList
 import zr.darkniusx.ui.component.ExpressiveListItem
 import zr.darkniusx.ui.component.GamepadActionBadge
@@ -142,6 +144,7 @@ import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.viewmodel.SearchTab
 import zr.darkniusx.ui.viewmodel.ToolsViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun ToolsScreen(
@@ -401,48 +404,124 @@ fun ToolsScreen(
                 )
             }
 
-            if (toolsViewModel.experimentalStatus?.gameSpoofer == true) {
+            val showGameSpoofer = toolsViewModel.experimentalStatus?.gameSpoofer == true
+            val showThermalKiller = toolsViewModel.experimentalStatus?.thermalKiller == true
+            if (showGameSpoofer || showThermalKiller) {
                 item {
                     ToolSectionTitle(stringResource(R.string.tools_section_experimental))
                 }
 
                 item {
-                    val spoofSummary = formatSpoofSummary(context, toolsViewModel.spoofStatus)
                     ExpressiveList(
-                        content = listOf(
-                            {
-                                ExpressiveListItem(
-                                    onClick = { navController.navigate("tools/spoof") },
-                                    focusKey = "tools.spoof",
-                                    headlineContent = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(stringResource(R.string.tools_item_spoof))
-                                            ToolBadgePill(
-                                                text = stringResource(R.string.exp_badge),
-                                                color = colorScheme.tertiary
+                        content = buildList {
+                            if (showGameSpoofer) {
+                                val spoofSummary = formatSpoofSummary(context, toolsViewModel.spoofStatus)
+                                add {
+                                    ExpressiveListItem(
+                                        onClick = { navController.navigate("tools/spoof") },
+                                        focusKey = "tools.spoof",
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(stringResource(R.string.tools_item_spoof))
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_badge),
+                                                    color = colorScheme.tertiary
+                                                )
+                                            }
+                                        },
+                                        supportingContent = { Text(spoofSummary) },
+                                        leadingContent = {
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.Devices,
+                                                contentDescription = stringResource(R.string.tools_item_spoof)
                                             )
+                                        },
+                                        trailingContent = {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                                         }
-                                    },
-                                    supportingContent = { Text(spoofSummary) },
-                                    leadingContent = {
-                                        LeadingIcon(
-                                            icon = Icons.Rounded.Devices,
-                                            contentDescription = stringResource(R.string.tools_item_spoof)
-                                        )
-                                    },
-                                    trailingContent = {
-                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                                    }
-                                )
+                                    )
+                                }
                             }
-                        )
+                            if (showThermalKiller) {
+                                val thermalSummary = formatThermalSummary(context, toolsViewModel.thermalStatus)
+                                add {
+                                    ExpressiveListItem(
+                                        onClick = { navController.navigate("tools/thermal") },
+                                        focusKey = "tools.thermal",
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.tools_item_thermal),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_badge),
+                                                    color = colorScheme.tertiary
+                                                )
+                                            }
+                                        },
+                                        supportingContent = { Text(thermalSummary) },
+                                        leadingContent = {
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = stringResource(R.string.tools_item_thermal)
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
         }
+    }
+}
+
+private fun formatThermalSummary(context: Context, status: ThermalStatus?): String {
+    if (status == null) return context.getString(R.string.tools_status_unknown)
+    val runtime = status.runtime
+    if (runtime.safetyTripped) {
+        val trippedTemp = runtime.safetyTrippedTempC ?: runtime.batteryTempC
+        return if (trippedTemp != null) {
+            context.getString(R.string.tools_status_thermal_safety_cutoff_temp, trippedTemp.roundToInt())
+        } else {
+            context.getString(R.string.tools_status_thermal_safety_cutoff)
+        }
+    }
+    if (runtime.safetySensorUnavailable) {
+        return context.getString(R.string.tools_status_thermal_sensor_blocked)
+    }
+    if (runtime.engaged) {
+        val battTemp = runtime.batteryTempC
+        return if (battTemp != null) {
+            context.getString(R.string.tools_status_thermal_active_temp, battTemp.roundToInt())
+        } else {
+            context.getString(R.string.tools_status_thermal_active)
+        }
+    }
+    return when (status.config.mode) {
+        "auto" -> {
+            val count = status.config.packages.size
+            if (count > 0) {
+                context.getString(R.string.tools_status_thermal_auto_apps, count)
+            } else {
+                context.getString(R.string.tools_status_thermal_auto_none)
+            }
+        }
+        "static" -> context.getString(R.string.tools_status_thermal_static_idle)
+        else -> context.getString(R.string.tools_status_thermal_off)
     }
 }
 
