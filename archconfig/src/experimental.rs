@@ -22,7 +22,7 @@ use std::path::Path;
 pub const EXPERIMENTAL_CONFIG_FILE: &str = "experimental.json";
 pub const EXPERIMENTAL_CONFIG_PATH: &str = "/data/adb/.config/DarkniusX/tools/experimental.json";
 
-pub const KNOWN_EXPERIMENTAL_FLAGS: [&str; 1] = ["game_spoofer"];
+pub const KNOWN_EXPERIMENTAL_FLAGS: [&str; 2] = ["game_spoofer", "thermal_killer"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -55,6 +55,10 @@ pub fn set_experimental_flag(
             cfg.game_spoofer = value;
             Ok(())
         }
+        "thermal_killer" => {
+            cfg.thermal_killer = value;
+            Ok(())
+        }
         other => Err(format!(
             "unknown experimental flag '{other}'; expected one of: {}",
             KNOWN_EXPERIMENTAL_FLAGS.join(", ")
@@ -85,13 +89,17 @@ mod tests {
         assert_eq!(load_experimental_from(&corrupt), ExperimentalConfig::default());
 
         assert!(is_known_experimental_flag("game_spoofer"));
-        assert!(!is_known_experimental_flag("thermal_killer"));
+        assert!(is_known_experimental_flag("thermal_killer"));
         assert!(!is_known_experimental_flag("nonexistent"));
 
         assert!(set_experimental_flag(&mut cfg, "game_spoofer", true).is_ok());
         assert!(cfg.game_spoofer);
         assert!(set_experimental_flag(&mut cfg, "game_spoofer", false).is_ok());
         assert!(!cfg.game_spoofer);
+        assert!(set_experimental_flag(&mut cfg, "thermal_killer", true).is_ok());
+        assert!(cfg.thermal_killer);
+        assert!(set_experimental_flag(&mut cfg, "thermal_killer", false).is_ok());
+        assert!(!cfg.thermal_killer);
         assert!(set_experimental_flag(&mut cfg, "unknown_flag", true).is_err());
 
         let _ = fs::remove_dir_all(&dir);
