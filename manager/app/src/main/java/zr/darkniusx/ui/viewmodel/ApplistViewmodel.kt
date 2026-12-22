@@ -192,6 +192,7 @@ class ApplistViewmodel : ViewModel() {
             val pm = context.packageManager
 
             val appConfigs = getConfiguredApps()
+            val spoofBadges = getActiveSpoofBadges()
             val installed = pm.getInstalledPackages(PackageManager.GET_META_DATA)
 
             val loadedApps = installed.map { pkg ->
@@ -210,7 +211,9 @@ class ApplistViewmodel : ViewModel() {
                     packageInfo = pkg,
                     isRecommended = isGame,
                     isEnabledInConfig = appConfig != null,
-                    overrideBadges = appConfig?.let { buildOverrideBadges(it) }.orEmpty()
+                    overrideBadges = appConfig?.let {
+                        buildOverrideBadges(it, spoofBadges[pkg.packageName])
+                    }.orEmpty()
                 )
             }
 
@@ -229,16 +232,63 @@ class ApplistViewmodel : ViewModel() {
     fun refreshAppConfigStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             val appConfigs = getConfiguredApps()
+            val spoofBadges = getActiveSpoofBadges()
             synchronized(appsLock) {
                 apps = apps.map { app ->
                     val cfg = appConfigs[app.packageName]
                     app.copy(
                         isEnabledInConfig = cfg != null,
-                        overrideBadges = cfg?.let { buildOverrideBadges(it) }.orEmpty()
+                        overrideBadges = cfg?.let {
+                            buildOverrideBadges(it, spoofBadges[app.packageName])
+                        }.orEmpty()
                     )
                 }
             }
         }
+    }
+
+    private fun getActiveSpoofBadges(): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        runCatching {
+            val expFile = SuFile("/data/adb/.config/DarkniusX/tools/experimental.json")
+            if (!expFile.exists()) return result
+            val expRaw = SuFileInputStream.open(expFile).bufferedReader().use { it.readText() }
+            if (!JSONObject(expRaw).optBoolean("game_spoofer", false)) return result
+
+            val spoofFile = SuFile("/data/adb/.config/DarkniusX/tools/spoof.json")
+            if (!spoofFile.exists()) return result
+            val spoofRaw = SuFileInputStream.open(spoofFile).bufferedReader().use { it.readText() }
+            val pkgsObj = JSONObject(spoofRaw).optJSONObject("packages") ?: return result
+            val shortNames = mapOf(
+                "rog_phone_9_pro" to "ROG 9 Pro",
+                "rog_phone_8_pro" to "ROG 8 Pro",
+                "redmagic_10_pro" to "RedMagic 10 Pro",
+                "redmagic_9_pro" to "RedMagic 9 Pro",
+                "galaxy_s25_ultra" to "S25 Ultra",
+                "galaxy_s24_ultra" to "S24 Ultra",
+                "xiaomi_15_ultra" to "Xiaomi 15 Ultra",
+                "oneplus_13" to "OnePlus 13",
+                "iqoo_13" to "iQOO 13",
+                "poco_f6_pro" to "POCO F6 Pro"
+            )
+            val keys = pkgsObj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val entry = pkgsObj.optJSONObject(pkg) ?: continue
+                val preset = entry.optString("preset", "").trim()
+                if (preset.isEmpty()) continue
+                val label = if (preset == "custom") {
+                    val customObj = entry.optJSONObject("custom")
+                    customObj?.optString("name", "")?.trim().orEmpty()
+                        .ifEmpty { customObj?.optString("model", "")?.trim().orEmpty() }
+                        .ifEmpty { "Custom" }
+                } else {
+                    shortNames[preset] ?: preset
+                }
+                result[pkg] = "Spoof: $label"
+            }
+        }
+        return result
     }
 
     private fun getConfiguredApps(): Map<String, AppConfig> {
@@ -270,8 +320,12 @@ class ApplistViewmodel : ViewModel() {
         return result
     }
 
-    private fun buildOverrideBadges(cfg: AppConfig): List<String> {
+    private fun buildOverrideBadges(cfg: AppConfig, spoofBadge: String? = null): List<String> {
         val badges = mutableListOf<String>()
+
+        if (!spoofBadge.isNullOrBlank()) {
+            badges.add(spoofBadge)
+        }
 
         val lod = cfg.pixel_lod.trim().lowercase(JavaLocale.US)
         when {

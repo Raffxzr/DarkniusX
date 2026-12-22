@@ -149,7 +149,9 @@ class TweakViewModel : ViewModel() {
         "lod.json",
         "flush_whitelist.json",
         "cleaner.json",
-        "doze.json"
+        "doze.json",
+        "experimental.json",
+        "spoof.json"
     )
     
     suspend fun createConfigFileBackup(

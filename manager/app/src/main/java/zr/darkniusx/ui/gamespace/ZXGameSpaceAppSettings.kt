@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Cable
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Image
@@ -210,6 +211,25 @@ internal fun ZXGameSpaceAppSettingsOverlay(
     val motion = MaterialTheme.motionScheme
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    var gameSpooferExpEnabled by remember { mutableStateOf(false) }
+    var spoofStatus by remember { mutableStateOf<zr.darkniusx.data.SpoofStatus?>(null) }
+
+    LaunchedEffect(visible, packageName) {
+        if (visible) {
+            val expRes = withContext(Dispatchers.IO) {
+                zr.darkniusx.data.DarkniusToolsRepository.experimentalStatus()
+            }
+            val enabled = expRes.getOrNull()?.gameSpoofer == true
+            gameSpooferExpEnabled = enabled
+            if (enabled) {
+                withContext(Dispatchers.IO) {
+                    zr.darkniusx.data.DarkniusToolsRepository.spoofStatus()
+                }.onSuccess { spoofStatus = it }
+            } else {
+                spoofStatus = null
+            }
+        }
+    }
 
     val masterRequester = remember { FocusRequester() }
     val rightPaneRequester = remember { FocusRequester() }
@@ -855,7 +875,28 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 val refreshMenu = rememberZXDropDownState()
                                 val rendererMenu = rememberZXDropDownState()
                                 val pixelLodMenu = rememberZXDropDownState()
+                                val spoofMenu = rememberZXDropDownState()
                                 val boolValues = listOf("default", "true", "false")
+                                val showDeviceSpoof = gameSpooferExpEnabled &&
+                                    !zr.darkniusx.data.DarkniusToolsRepository.isSpoofProtectedPackage(pkg)
+                                val spoofPresets = spoofStatus?.presets.orEmpty()
+                                val currentSpoof = spoofStatus?.packages?.get(pkg)
+                                val hasCustomSpoof = currentSpoof?.preset == "custom"
+                                val customSpoofName = currentSpoof?.custom?.let { c ->
+                                    c.name.ifBlank { c.model }.ifBlank { context.getString(R.string.spoof_badge_custom) }
+                                } ?: context.getString(R.string.spoof_badge_custom)
+                                val spoofDisplayModes = buildList {
+                                    add(stringResource(R.string.spoof_preset_off))
+                                    spoofPresets.forEach { add(it.displayName) }
+                                    if (hasCustomSpoof) {
+                                        add(stringResource(R.string.spoof_per_app_custom_label, customSpoofName))
+                                    }
+                                }
+                                val spoofSelectedIdx = when {
+                                    currentSpoof == null -> 0
+                                    hasCustomSpoof -> spoofPresets.size + 1
+                                    else -> (spoofPresets.indexOfFirst { it.id == currentSpoof.preset } + 1).coerceAtLeast(0)
+                                }
 
                                 val rightScrollState = rememberScrollState()
                                 RegisterGamepadActions(
@@ -1068,6 +1109,33 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                         focusKey = "appsettings:pixel_lod"
                                                     )
                                                 }
+                                                if (showDeviceSpoof) {
+                                                    add {
+                                                        ExpressiveDropdownItem(
+                                                            icon = Icons.Rounded.Devices,
+                                                            title = stringResource(R.string.spoof_per_app_title),
+                                                            summary = stringResource(R.string.spoof_per_app_desc),
+                                                            items = spoofDisplayModes,
+                                                            selectedIndex = spoofSelectedIdx,
+                                                            onItemSelected = { index ->
+                                                                scope.launch {
+                                                                    val res = when {
+                                                                        index == 0 -> zr.darkniusx.data.DarkniusToolsRepository.spoofClearPackage(pkg)
+                                                                        index in 1..spoofPresets.size -> zr.darkniusx.data.DarkniusToolsRepository.spoofSetPackage(
+                                                                            pkg,
+                                                                            spoofPresets[index - 1].id
+                                                                        )
+                                                                        else -> null
+                                                                    }
+                                                                    res?.onSuccess { spoofStatus = it }
+                                                                }
+                                                            },
+                                                            modifier = Modifier.zxDropDownAnchor(spoofMenu),
+                                                            externalMenuState = spoofMenu,
+                                                            focusKey = "appsettings:device_spoof"
+                                                        )
+                                                    }
+                                                }
                                             }
                                         )
 
@@ -1223,6 +1291,30 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                     },
                                     minWidth = 260.dp
                                 )
+
+                                if (showDeviceSpoof) {
+                                    ZXDropDownMenu(
+                                        state = spoofMenu,
+                                        options = spoofDisplayModes,
+                                        selectedOption = spoofDisplayModes.getOrNull(spoofSelectedIdx),
+                                        onOptionSelected = { label ->
+                                            val index = spoofDisplayModes.indexOf(label)
+                                            scope.launch {
+                                                val res = when {
+                                                    index == 0 -> zr.darkniusx.data.DarkniusToolsRepository.spoofClearPackage(pkg)
+                                                    index in 1..spoofPresets.size -> zr.darkniusx.data.DarkniusToolsRepository.spoofSetPackage(
+                                                        pkg,
+                                                        spoofPresets[index - 1].id
+                                                    )
+                                                    else -> null
+                                                }
+                                                res?.onSuccess { spoofStatus = it }
+                                            }
+                                        },
+                                        minWidth = 280.dp,
+                                        maxWidth = 420.dp
+                                    )
+                                }
                                 }
 
                             }

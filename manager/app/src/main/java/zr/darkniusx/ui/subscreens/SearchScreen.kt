@@ -102,6 +102,7 @@ import zr.darkniusx.ui.component.appBarFade
 import zr.darkniusx.ui.component.gamepadScreenEntry
 import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.navigation.safePopBackStack
+import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.ui.util.DebugUtils
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.getChipsetVendor
@@ -137,11 +138,13 @@ fun SearchScreen(
             val maliCheck = Shell.cmd(
                 "/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings checkmalipath"
             ).exec().out.joinToString("").trim()
+            val expGameSpoofer = DarkniusToolsRepository.experimentalStatus().getOrNull()?.gameSpoofer == true
             SearchCapabilities(
                 vendor = getChipsetVendor(context),
                 fullMode = DebugUtils.isFullModeEnabled(),
                 hasMaliGpu = maliCheck == "true",
-                bypassSupported = bypassPath != "UNSUPPORTED" && bypassPath != "NEED_SETUP"
+                bypassSupported = bypassPath != "UNSUPPORTED" && bypassPath != "NEED_SETUP",
+                experimentalGameSpoofer = expGameSpoofer
             )
         }
     }

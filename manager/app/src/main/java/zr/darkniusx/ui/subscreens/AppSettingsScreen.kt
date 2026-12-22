@@ -98,8 +98,10 @@ import zr.darkniusx.ui.util.getSupportedFpsTargets
 import zr.darkniusx.ui.util.DebugUtils
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.component.ExpressiveSliderItem
+import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.ui.viewmodel.AppSettingsViewModel
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 
 
 import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
@@ -109,14 +111,23 @@ fun AppSettingsScreen(
     navController: NavController, 
     packageName: String?,
     viewModel: AppSettingsViewModel = viewModel(),
-    appListViewModel: ApplistViewmodel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main")) 
+    appListViewModel: ApplistViewmodel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main")),
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
 ) {
     val context = LocalContext.current
     val appDetails = remember(packageName) { getAppDetails(context, packageName) }
     val isGameApp = remember(packageName) { isGameCategory(context, packageName) }
     val colorScheme = MaterialTheme.colorScheme
     LaunchedEffect(packageName) { 
-        viewModel.loadConfig() 
+        viewModel.loadConfig()
+        val expRes = withContext(Dispatchers.IO) { DarkniusToolsRepository.experimentalStatus() }
+        expRes.onSuccess { exp ->
+            toolsViewModel.updateExperimental(exp)
+            if (exp.gameSpoofer) {
+                withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
+                    .onSuccess { toolsViewModel.updateSpoof(it) }
+            }
+        }
     }
 
     val config = viewModel.fullConfig[packageName]
@@ -414,6 +425,77 @@ fun AppSettingsScreen(
                                         packageName?.let { viewModel.updateSetting(it, "pixel_lod", value) }
                                     }
                                 )
+                            }
+                            val spoofExpEnabled = toolsViewModel.experimentalStatus?.gameSpoofer == true
+                            val pkgForSpoof = packageName
+                            if (spoofExpEnabled && pkgForSpoof != null && !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForSpoof)) {
+                                val spoofState = toolsViewModel.spoofStatus
+                                val spoofPresets = spoofState?.presets.orEmpty()
+                                val currentSpoof = spoofState?.packages?.get(pkgForSpoof)
+                                val hasCustomSpoof = currentSpoof?.preset == "custom"
+                                val customDisplayName = currentSpoof?.custom?.let { c ->
+                                    c.name.ifBlank { c.model }.ifBlank { context.getString(R.string.spoof_badge_custom) }
+                                } ?: context.getString(R.string.spoof_badge_custom)
+                                val spoofItems = buildList {
+                                    add(stringResource(R.string.spoof_preset_off))
+                                    spoofPresets.forEach { add(it.displayName) }
+                                    if (hasCustomSpoof) {
+                                        add(stringResource(R.string.spoof_per_app_custom_label, customDisplayName))
+                                    }
+                                }
+                                val spoofSelectedIdx = when {
+                                    currentSpoof == null -> 0
+                                    hasCustomSpoof -> spoofPresets.size + 1
+                                    else -> (spoofPresets.indexOfFirst { it.id == currentSpoof.preset } + 1).coerceAtLeast(0)
+                                }
+                                add {
+                                    ExpressiveDropdownItem(
+                                        icon = Icons.Rounded.Devices,
+                                        title = stringResource(R.string.spoof_per_app_title),
+                                        summary = stringResource(R.string.spoof_per_app_desc),
+                                        items = spoofItems,
+                                        selectedIndex = spoofSelectedIdx,
+                                        onItemSelected = { index ->
+                                            coroutineScope.launch {
+                                                val result = when {
+                                                    index == 0 -> DarkniusToolsRepository.spoofClearPackage(pkgForSpoof)
+                                                    index in 1..spoofPresets.size -> DarkniusToolsRepository.spoofSetPackage(
+                                                        pkgForSpoof,
+                                                        spoofPresets[index - 1].id
+                                                    )
+                                                    else -> null
+                                                }
+                                                result?.onSuccess { updated ->
+                                                    toolsViewModel.updateSpoof(updated)
+                                                    appListViewModel.refreshAppConfigStatus()
+                                                }?.onFailure { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        err.message ?: context.getString(R.string.tools_status_unknown),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                                add {
+                                    ExpressiveListItem(
+                                        onClick = { navController.navigate("tools/spoof") },
+                                        leadingContent = {
+                                            LeadingIcon(icon = Icons.Rounded.Tune)
+                                        },
+                                        headlineContent = {
+                                            Text(stringResource(R.string.spoof_per_app_edit_custom))
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Launch,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     )
