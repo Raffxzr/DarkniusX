@@ -531,6 +531,24 @@ fun AboutScreen(navController: NavController) {
                                     }
                                 }
                             )
+                        },
+                        {
+                            ExpressiveListItem(
+                                onClick = { openLink("https://github.com/fuckyoustan/Licking-Thermal") },
+                                headlineContent = { Text(text = stringResource(R.string.str_credit_fuckyoustan), fontWeight = FontWeight.SemiBold) },
+                                supportingContent = { Text(stringResource(R.string.str_credit_fuckyoustan_desc)) },
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.LocalFireDepartment) },
+                                trailingContent = {
+                                    IconButton(onClick = { openLink("https://github.com/fuckyoustan/Licking-Thermal") }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_github),
+                                            contentDescription = stringResource(R.string.cd_github),
+                                            modifier = Modifier.size(26.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            )
                         }
                     )
                 )
