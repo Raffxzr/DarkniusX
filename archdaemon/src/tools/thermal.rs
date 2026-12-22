@@ -1858,7 +1858,10 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
     let snapshot = load_snapshot_if_present(state_path).unwrap_or_default();
     let is_safety_trip = matches!(reason, DisengageReason::SafetyTrip { .. });
     let is_sensor_unavail = matches!(reason, DisengageReason::SensorUnavailable);
-    let clears_safety = matches!(reason, DisengageReason::Manual | DisengageReason::ModeOff);
+    let clears_safety = matches!(
+        reason,
+        DisengageReason::Manual | DisengageReason::ModeOff | DisengageReason::ExperimentalDisabled
+    );
 
     let needs_restore = restore_snapshot_hardware(platform, &snapshot, active_marker);
 
@@ -1893,11 +1896,11 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
     if had_state_file || needs_restore || is_safety_trip || is_sensor_unavail {
         let (safety_tripped, safety_tripped_temp_c) = match &reason {
             DisengageReason::SafetyTrip { temp_c } => (true, Some(*temp_c)),
-            DisengageReason::Manual | DisengageReason::ModeOff | DisengageReason::SensorUnavailable => {
-                (false, None)
-            }
-            DisengageReason::AutoExit
+            DisengageReason::Manual
+            | DisengageReason::ModeOff
             | DisengageReason::ExperimentalDisabled
+            | DisengageReason::SensorUnavailable => (false, None),
+            DisengageReason::AutoExit
             | DisengageReason::Shutdown
             | DisengageReason::Reconcile => (
                 snapshot.safety_tripped || safety_marker.exists(),
@@ -2438,12 +2441,15 @@ pub fn evaluate_worker_step(
     if !experimental_enabled {
         state.grace_deadline = None;
         state.consecutive_sensor_failures = 0;
+        let action = if state.engaged {
+            WorkerAction::Disengage(DisengageReason::ExperimentalDisabled)
+        } else if state.safety_tripped || state.safety_sensor_unavailable {
+            WorkerAction::ClearSafetyTrip
+        } else {
+            WorkerAction::None
+        };
         return WorkerStep {
-            action: if state.engaged {
-                WorkerAction::Disengage(DisengageReason::ExperimentalDisabled)
-            } else {
-                WorkerAction::None
-            },
+            action,
             next_wait: Duration::from_secs(IDLE_POLL_SECS),
         };
     }
@@ -2818,7 +2824,9 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
                 if paths.state_path.exists() {
                     let cleared = ThermalRuntimeSnapshot {
                         engaged: false,
-                        reason: if cfg.mode == ThermalMode::Off {
+                        reason: if !exp_cfg.thermal_killer {
+                            DisengageReason::ExperimentalDisabled.as_str().to_string()
+                        } else if cfg.mode == ThermalMode::Off {
                             DisengageReason::ModeOff.as_str().to_string()
                         } else {
                             "cooldown_cleared".to_string()
@@ -3053,6 +3061,34 @@ pub fn ensure_engaged_for_package_sync(pkg: &str) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn restore_if_needed_with<P: ThermalPlatform>(
+    platform: &mut P,
+    reason: DisengageReason,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+    include_safety_marker: bool,
+    thermalcore_enabled: bool,
+) {
+    if should_invoke_disengage(
+        platform,
+        state_path,
+        active_marker,
+        safety_marker,
+        include_safety_marker,
+    ) && let Err(err) = disengage_with_platform(
+        platform,
+        reason,
+        state_path,
+        active_marker,
+        safety_marker,
+        thermalcore_enabled,
+    ) {
+        crate::log_warn!("tools::thermal", "restore disengage failed err={}", err);
+    }
+}
+
 fn restore_if_needed(reason: DisengageReason, include_safety_marker: bool, restart_tc: bool) {
     let lock_path = Path::new(THERMAL_LOCK_PATH);
     let _file_lock = match ThermalFileLock::acquire(lock_path) {
@@ -3072,26 +3108,16 @@ fn restore_if_needed(reason: DisengageReason, include_safety_marker: bool, resta
     let active_marker = Path::new(THERMAL_ACTIVE_MARKER_PATH);
     let safety_marker = Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH);
     let mut platform = LiveThermalPlatform;
-
-    if should_invoke_disengage(
-        &platform,
+    let thermalcore_enabled = restart_tc && archconfig::load().thermalcore;
+    restore_if_needed_with(
+        &mut platform,
+        reason,
         state_path,
         active_marker,
         safety_marker,
         include_safety_marker,
-    ) {
-        let thermalcore_enabled = restart_tc && archconfig::load().thermalcore;
-        if let Err(err) = disengage_with_platform(
-            &mut platform,
-            reason,
-            state_path,
-            active_marker,
-            safety_marker,
-            thermalcore_enabled,
-        ) {
-            crate::log_warn!("tools::thermal", "restore disengage failed err={}", err);
-        }
-    }
+        thermalcore_enabled,
+    );
 
     if let Some(worker_lock) = WORKER_STATE.get() {
         let mut state = worker_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -3105,10 +3131,10 @@ pub fn restore_on_boot() {
     restore_if_needed(DisengageReason::Shutdown, false, false);
 }
 
-/// Immediately restore active thermal suppression when Experimental Labs disables
-/// `thermal_killer` from the CLI.
+/// Immediately restore active thermal suppression and clear any safety-tripped marker
+/// when Experimental Labs disables `thermal_killer` from the CLI.
 pub fn restore_from_cli_if_active() {
-    restore_if_needed(DisengageReason::ExperimentalDisabled, false, true);
+    restore_if_needed(DisengageReason::ExperimentalDisabled, true, true);
 }
 
 /// Restore active thermal suppression cleanly during daemon shutdown.
@@ -5373,6 +5399,161 @@ mod tests {
         ));
         assert!(state.engaged);
         assert!(active_marker.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn experimental_disabled_clears_active_and_safety_markers_and_preserves_packages() {
+        let dir = temp_dir_for("exp_disable_clears_safety");
+        let exp_config_path = dir.join("experimental.json");
+        let config_path = dir.join("thermal.json");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let lock_path = dir.join(".thermal.lock");
+        let paths = ThermalPaths {
+            exp_config_path: &exp_config_path,
+            config_path: &config_path,
+            state_path: &state_path,
+            active_marker: &active_marker,
+            safety_marker: &safety_marker,
+            lock_path: &lock_path,
+        };
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Auto,
+            zone_action: ThermalZoneAction::Disable,
+            packages: vec!["com.example.game".to_string()],
+            ..Default::default()
+        };
+        save_json_atomic(&config_path, &cfg).unwrap();
+        save_json_atomic(
+            &exp_config_path,
+            &ExperimentalConfig {
+                game_spoofer: false,
+                thermal_killer: false,
+            },
+        )
+        .unwrap();
+
+        let mut platform = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: Some(33.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+
+        // Sub-case A: active engagement + safety marker both cleared by ExperimentalDisabled.
+        assert!(
+            engage_with_platform(
+                &mut platform,
+                &cfg,
+                "auto:com.example.game",
+                Some("com.example.game"),
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        write_marker(&safety_marker, "46\n").unwrap();
+        let mut snap = load_snapshot_if_present(&state_path).unwrap();
+        snap.safety_tripped = true;
+        snap.safety_tripped_temp_c = Some(46.0);
+        persist_snapshot(&state_path, &snap);
+
+        restore_if_needed_with(
+            &mut platform,
+            DisengageReason::ExperimentalDisabled,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+            true,
+        );
+        assert!(!active_marker.exists());
+        assert!(!safety_marker.exists());
+        assert_eq!(
+            platform.nodes["/sys/class/thermal/thermal_zone0/mode"],
+            "enabled"
+        );
+        assert!(platform.thermalcore_running);
+        let cleared = load_snapshot_if_present(&state_path).unwrap();
+        assert!(!cleared.engaged);
+        assert!(!cleared.safety_tripped);
+        assert_eq!(cleared.safety_tripped_temp_c, None);
+        assert_eq!(cleared.reason, "experimental_disabled");
+        let saved_cfg = load_normalized_config(&config_path);
+        assert_eq!(saved_cfg.mode, ThermalMode::Auto);
+        assert_eq!(saved_cfg.packages, vec!["com.example.game".to_string()]);
+
+        // Sub-case B: already disengaged with only safety_marker + safety_tripped on disk.
+        write_marker(&safety_marker, "47\n").unwrap();
+        persist_snapshot(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: false,
+                reason: "safety_trip".to_string(),
+                safety_tripped: true,
+                safety_tripped_temp_c: Some(47.0),
+                ..Default::default()
+            },
+        );
+        restore_if_needed_with(
+            &mut platform,
+            DisengageReason::ExperimentalDisabled,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+            true,
+        );
+        assert!(!safety_marker.exists());
+        let cleared_b = load_snapshot_if_present(&state_path).unwrap();
+        assert!(!cleared_b.safety_tripped);
+        assert_eq!(cleared_b.safety_tripped_temp_c, None);
+        assert_eq!(cleared_b.reason, "experimental_disabled");
+
+        // Sub-case C: worker loop clears leftover safety_marker when experimental is disabled.
+        let mut state = ThermalWorkerState {
+            safety_tripped: true,
+            safety_tripped_temp_c: Some(48.0),
+            ..Default::default()
+        };
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                false,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(48.0),
+                Instant::now(),
+            )
+            .action,
+            WorkerAction::ClearSafetyTrip
+        );
+        let _ = fs::remove_file(&state_path);
+        write_marker(&safety_marker, "48\n").unwrap();
+        let not_shutting_down = AtomicBool::new(false);
+        let _ = run_worker_iteration_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            Some("com.example.game"),
+            true,
+            true,
+            &not_shutting_down,
+        );
+        assert!(!safety_marker.exists());
+        assert!(!state.safety_tripped);
+        assert_eq!(state.safety_tripped_temp_c, None);
+        assert_eq!(
+            load_normalized_config(&config_path).packages,
+            vec!["com.example.game".to_string()]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
