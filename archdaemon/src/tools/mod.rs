@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-pub const KNOWN_TOOLS: [&str; 8] = [
+pub const KNOWN_TOOLS: [&str; 9] = [
     "lod",
     "flush",
     "cleaner",
@@ -45,6 +45,7 @@ pub const KNOWN_TOOLS: [&str; 8] = [
     "apps",
     "experimental",
     "spoof",
+    "thermal",
 ];
 
 static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
@@ -227,9 +228,12 @@ pub fn notify_config_reload() {
         }
     }
 
-    let (lock, cvar) = reload_wait_pair();
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    cvar.notify_all();
+    {
+        let (lock, cvar) = reload_wait_pair();
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        cvar.notify_all();
+    }
+    thermal::wake_worker();
 }
 
 /// Sleep until `timeout` elapses or `flag` is signaled by `notify_config_reload`.
@@ -250,7 +254,7 @@ pub fn wait_reload_timeout(flag: &AtomicBool, timeout: Duration) -> bool {
 pub fn execute_tool_command(args: &[String]) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof",
+            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal",
         );
     };
 
@@ -267,6 +271,7 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         "apps" => apps::handle_cli(&args[1..]),
         "experimental" => experimental::handle_cli(&args[1..]),
         "spoof" => spoof::handle_cli(&args[1..]),
+        "thermal" => thermal::handle_cli(&args[1..]),
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
     }
 }
@@ -307,6 +312,7 @@ pub fn restore_on_boot() {
     }
     lod::restore_on_boot();
     doze::restore_on_boot();
+    thermal::restore_on_boot();
     crate::log_info!("tools", "tool boot restore completed");
 }
 
@@ -324,6 +330,7 @@ pub fn start_tool_workers() {
     }
     cleaner::spawn_scheduler_thread(subscribe_reload());
     doze::spawn_deep_sleep_thread(subscribe_reload());
+    thermal::spawn_thermal_worker_thread(subscribe_reload());
     crate::log_info!("tools", "tool workers initialized");
 }
 
@@ -424,6 +431,7 @@ mod tests {
         assert!(tools.iter().any(|v| v == "apps"));
         assert!(tools.iter().any(|v| v == "experimental"));
         assert!(tools.iter().any(|v| v == "spoof"));
+        assert!(tools.iter().any(|v| v == "thermal"));
         assert_eq!(dispatch_cli(&help_args), 0);
 
         let unknown_args = vec!["nonexistent".to_string()];
