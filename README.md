@@ -59,7 +59,7 @@ Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 ## Installation
 
 > **Requirements:** Android 10 (API 29) or newer, rooted with KernelSU Next (recommended), KernelSU, Magisk, or APatch. Android 12+ is recommended for dynamic theming and blur.
-> **Coexistence:** Disable or remove upstream `AZenith` before enabling DarkniusX so two performance daemons do not compete. `DarkniusXOptimizer` uses a separate config directory (`/data/adb/darkniusx/`) and does not collide with `/data/adb/.config/DarkniusX/`.
+> **Coexistence:** Disable or remove `AZenith` before enabling DarkniusX so two performance daemons do not compete. `DarkniusXOptimizer` uses a separate config directory (`/data/adb/darkniusx/`) and does not collide with `/data/adb/.config/DarkniusX/`.
 
 1. Download `DarkniusX-*.zip` from [GitHub Actions](https://github.com/Raffxzr/DarkniusX/actions) or [Releases](https://github.com/Raffxzr/DarkniusX/releases).
 2. Flash the zip in your root manager.
@@ -79,15 +79,15 @@ cd ../archdaemon && cargo test
 
 ## Credits & License
 
-Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](LICENSE), and detailed upstream attributions are in [NOTICE.md](NOTICE.md).
+Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](LICENSE), and detailed attributions are in [NOTICE.md](NOTICE.md).
 
 | Role | Developer |
 | :--- | :--- |
 | DarkniusX Maintainer | [Raffxzr](https://github.com/Raffxzr) ([Telegram](https://t.me/Faranzz04)) |
-| Upstream AZenith Author | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
-| Upstream AZenith Collaborators | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
+| AZenith Author | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
+| AZenith Collaborators | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
 
 Additional references and community credits:
 
 - DarkniusX tools references: [WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM), [taamarin](https://github.com/taamarin/cleaner) (Cache Cleaner), [Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze)
-- Translations & tweaks (via upstream AZenith): @YIDYIF, @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev, @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper
+- Translations & tweaks (via AZenith): @YIDYIF, @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev, @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper
