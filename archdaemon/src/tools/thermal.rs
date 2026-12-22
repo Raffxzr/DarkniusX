@@ -16,7 +16,9 @@
 //! reversible snapshot/restore logic, and battery safety cutoff enforcement.
 
 use crate::core::NOTIFY_TITLE;
-use crate::tools::{load_json_or_default, notify_config_reload, save_json_atomic, tool_config_path};
+use crate::tools::{
+    ToolResponse, load_json_or_default, notify_config_reload, save_json_atomic, tool_config_path,
+};
 use archconfig::experimental::{EXPERIMENTAL_CONFIG_FILE, ExperimentalConfig};
 use archconfig::thermal::{
     DEFAULT_POLICY, MAX_SAFETY_TEMP_C, MAX_SPOOF_TEMP_C, MIN_SAFETY_TEMP_C, MIN_SPOOF_TEMP_C,
@@ -2971,7 +2973,7 @@ pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
             lock_path: Path::new(THERMAL_LOCK_PATH),
         };
         let mut platform = LiveThermalPlatform;
-        let mut last_gen = 0u64;
+        let mut last_gen;
 
         crate::log_info!("tools::thermal", "thermal worker thread started");
         loop {
