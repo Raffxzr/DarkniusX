@@ -192,7 +192,9 @@ class ApplistViewmodel : ViewModel() {
             val pm = context.packageManager
 
             val appConfigs = getConfiguredApps()
-            val spoofBadges = getActiveSpoofBadges()
+            val (spoofExpEnabled, thermalExpEnabled) = readExperimentalFlags()
+            val spoofBadges = if (spoofExpEnabled) getActiveSpoofBadges() else emptyMap()
+            val thermalPackages = if (thermalExpEnabled) getActiveThermalPackages() else emptySet()
             val installed = pm.getInstalledPackages(PackageManager.GET_META_DATA)
 
             val loadedApps = installed.map { pkg ->
@@ -212,7 +214,7 @@ class ApplistViewmodel : ViewModel() {
                     isRecommended = isGame,
                     isEnabledInConfig = appConfig != null,
                     overrideBadges = appConfig?.let {
-                        buildOverrideBadges(it, spoofBadges[pkg.packageName])
+                        buildOverrideBadges(it, spoofBadges[pkg.packageName], pkg.packageName in thermalPackages)
                     }.orEmpty()
                 )
             }
@@ -232,14 +234,16 @@ class ApplistViewmodel : ViewModel() {
     fun refreshAppConfigStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             val appConfigs = getConfiguredApps()
-            val spoofBadges = getActiveSpoofBadges()
+            val (spoofExpEnabled, thermalExpEnabled) = readExperimentalFlags()
+            val spoofBadges = if (spoofExpEnabled) getActiveSpoofBadges() else emptyMap()
+            val thermalPackages = if (thermalExpEnabled) getActiveThermalPackages() else emptySet()
             synchronized(appsLock) {
                 apps = apps.map { app ->
                     val cfg = appConfigs[app.packageName]
                     app.copy(
                         isEnabledInConfig = cfg != null,
                         overrideBadges = cfg?.let {
-                            buildOverrideBadges(it, spoofBadges[app.packageName])
+                            buildOverrideBadges(it, spoofBadges[app.packageName], app.packageName in thermalPackages)
                         }.orEmpty()
                     )
                 }
@@ -247,14 +251,32 @@ class ApplistViewmodel : ViewModel() {
         }
     }
 
+    private fun readExperimentalFlags(): Pair<Boolean, Boolean> = runCatching {
+        val expFile = SuFile("/data/adb/.config/DarkniusX/tools/experimental.json")
+        if (!expFile.exists()) return Pair(false, false)
+        val expRaw = SuFileInputStream.open(expFile).bufferedReader().use { it.readText() }
+        val json = JSONObject(expRaw)
+        Pair(json.optBoolean("game_spoofer", false), json.optBoolean("thermal_killer", false))
+    }.getOrDefault(Pair(false, false))
+
+    private fun getActiveThermalPackages(): Set<String> {
+        val result = linkedSetOf<String>()
+        runCatching {
+            val thermalFile = SuFile("/data/adb/.config/DarkniusX/tools/thermal.json")
+            if (!thermalFile.exists()) return result
+            val raw = SuFileInputStream.open(thermalFile).bufferedReader().use { it.readText() }
+            val arr = JSONObject(raw).optJSONArray("packages") ?: return result
+            for (i in 0 until arr.length()) {
+                val pkg = arr.optString(i, "").trim()
+                if (pkg.isNotEmpty()) result.add(pkg)
+            }
+        }
+        return result
+    }
+
     private fun getActiveSpoofBadges(): Map<String, String> {
         val result = linkedMapOf<String, String>()
         runCatching {
-            val expFile = SuFile("/data/adb/.config/DarkniusX/tools/experimental.json")
-            if (!expFile.exists()) return result
-            val expRaw = SuFileInputStream.open(expFile).bufferedReader().use { it.readText() }
-            if (!JSONObject(expRaw).optBoolean("game_spoofer", false)) return result
-
             val spoofFile = SuFile("/data/adb/.config/DarkniusX/tools/spoof.json")
             if (!spoofFile.exists()) return result
             val spoofRaw = SuFileInputStream.open(spoofFile).bufferedReader().use { it.readText() }
@@ -320,7 +342,11 @@ class ApplistViewmodel : ViewModel() {
         return result
     }
 
-    private fun buildOverrideBadges(cfg: AppConfig, spoofBadge: String? = null): List<String> {
+    private fun buildOverrideBadges(
+        cfg: AppConfig,
+        spoofBadge: String? = null,
+        thermalEnabled: Boolean = false
+    ): List<String> {
         val badges = mutableListOf<String>()
 
         if (!spoofBadge.isNullOrBlank()) {
@@ -355,6 +381,7 @@ class ApplistViewmodel : ViewModel() {
         if (cfg.perf_lite_mode.equals("true", ignoreCase = true)) badges.add("Lite")
         if (cfg.app_priority.equals("true", ignoreCase = true)) badges.add("Priority")
         if (cfg.dnd_on_gaming.equals("true", ignoreCase = true)) badges.add("DND")
+        if (thermalEnabled) badges.add("Thermal")
 
         return badges
     }
