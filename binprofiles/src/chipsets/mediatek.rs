@@ -43,6 +43,9 @@ const PPM_DEFAULT_POLICIES: [&str; 6] = [
     "USER_LIMIT",
 ];
 
+/// PPM thermal policies yielded whenever Thermal Killer is active or safety-tripped.
+const PPM_THERMAL_POLICIES: [&str; 3] = ["FORCE_LIMIT", "PWR_THRO", "THERMAL"];
+
 const GPU_POWER_LIMITED_KNOBS: [&str; 5] = [
     "ignore_batt_oc",
     "ignore_batt_percent",
@@ -61,8 +64,43 @@ fn apply_dram_freq(pin_max: bool) {
     }
 }
 
+fn should_skip_ppm_policy(line: &str, yield_thermal: bool) -> bool {
+    yield_thermal && PPM_THERMAL_POLICIES.iter().any(|policy| line.contains(policy))
+}
+
+fn should_touch_mtk_thermal_zone(zone_type: &str, yield_thermal: bool) -> bool {
+    if yield_thermal {
+        return false;
+    }
+    let trimmed = zone_type.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    !archconfig::thermal::is_protected_thermal_zone_type(trimmed)
+}
+
+fn apply_thermal_zones_mode(mode: &str, yield_thermal: bool) {
+    if yield_thermal {
+        return;
+    }
+    for path in glob::glob("/sys/class/thermal/thermal_zone*/mode").into_iter().flatten().flatten() {
+        let Some(zone_dir) = path.parent() else {
+            continue;
+        };
+        let Ok(zone_type) = fs::read_to_string(zone_dir.join("type")) else {
+            continue;
+        };
+        if !should_touch_mtk_thermal_zone(&zone_type, yield_thermal) {
+            continue;
+        }
+        if let Some(p_str) = path.to_str() {
+            write_unlock(mode, p_str);
+        }
+    }
+}
+
 /// `1` = limits enforced (balanced/eco), `0` = limits lifted (performance).
-fn apply_ppm_policy_status(limit: &str) {
+fn apply_ppm_policy_status(limit: &str, yield_thermal: bool) {
     if !Path::new("/proc/ppm/policy_status").exists() {
         return;
     }
@@ -72,6 +110,9 @@ fn apply_ppm_policy_status(limit: &str) {
 
     if limit == "0" {
         for line in content.lines() {
+            if should_skip_ppm_policy(line, yield_thermal) {
+                continue;
+            }
             let Some(idx_str) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {
                 continue;
             };
@@ -83,6 +124,9 @@ fn apply_ppm_policy_status(limit: &str) {
         }
     } else {
         for line in content.lines() {
+            if should_skip_ppm_policy(line, yield_thermal) {
+                continue;
+            }
             let Some(idx_str) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {
                 continue;
             };
@@ -149,7 +193,8 @@ fn apply_mali_power_policy(policy: &str) {
 }
 
 pub fn mediatek_balance() {
-    apply_ppm_policy_status("1");
+    let yield_thermal = archconfig::thermal::should_yield_thermal_nodes();
+    apply_ppm_policy_status("1", yield_thermal);
     write_lock("2", "/sys/kernel/fpsgo/common/force_onoff");
     write_lock("1", "/sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled");
     write_lock("0", "/sys/devices/platform/boot_dramboost/dramboost/dramboost");
@@ -157,18 +202,15 @@ pub fn mediatek_balance() {
     write_lock("1", "/proc/cpufreq/cpufreq_power_mode");
     apply_gpu_opp_limit(Some(0), "-1");
     write_lock("1", "/sys/devices/system/cpu/eas/enable");
-    apply_gpu_power_limited("0");
-    
-    write_lock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
-    write_lock("1", "/sys/kernel/eara_thermal/enable");
-    write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
-    write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
-    write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
-    for path in glob::glob("/sys/class/thermal/thermal_zone*/mode").into_iter().flatten().flatten() {
-        if let Some(p_str) = path.to_str() {
-            write_unlock("enabled", p_str);
-        }
+    if !yield_thermal {
+        apply_gpu_power_limited("0");
+        write_lock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
+        write_lock("1", "/sys/kernel/eara_thermal/enable");
+        write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
+        write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+        write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
+        write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
+        apply_thermal_zones_mode("enabled", yield_thermal);
     }
     write_lock("1", "/sys/module/mtk_core_ctl/parameters/policy_enable");
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpu*/core_ctl/enable") {
@@ -184,7 +226,8 @@ pub fn mediatek_balance() {
 }
 
 pub fn mediatek_performance() {
-    apply_ppm_policy_status("0");
+    let yield_thermal = archconfig::thermal::should_yield_thermal_nodes();
+    apply_ppm_policy_status("0", yield_thermal);
 
     if !cfg().use_fpsgo {
         write_lock("0", "/sys/kernel/fpsgo/common/force_onoff");
@@ -203,22 +246,21 @@ pub fn mediatek_performance() {
     write_lock("3", "/proc/cpufreq/cpufreq_power_mode");
     apply_gpu_opp_limit(get_mtk_gpu_max_freq(), "0");
     write_lock("0", "/sys/devices/system/cpu/eas/enable");
-    apply_gpu_power_limited("1");
-    
-    write_lock("stop 1", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
-    write_lock("0", "/sys/kernel/eara_thermal/enable");
-    write_lock("0", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_lock("300000", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
-    write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
-    write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
+    if !yield_thermal {
+        apply_gpu_power_limited("1");
+        write_lock("stop 1", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
+        write_lock("0", "/sys/kernel/eara_thermal/enable");
+        write_lock("0", "/sys/kernel/fpsgo/fbt/thrm_enable");
+        write_lock("300000", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+        write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
+        write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
+    }
     write_lock("0", "/proc/ppm/cobra_limit_to_budget");
     write_lock("0", "/proc/ppm/cobra_budget_to_limit");
     write_lock("disable", "/proc/gpufreqv2/aging_mode");
     write_lock("0", "/sys/kernel/ged/hal/fastdvfs_mode");
-    for path in glob::glob("/sys/class/thermal/thermal_zone*/mode").into_iter().flatten().flatten() {
-        if let Some(p_str) = path.to_str() {
-            write_unlock("disabled", p_str);
-        }
+    if !yield_thermal {
+        apply_thermal_zones_mode("disabled", yield_thermal);
     }
     write_lock("1", "/proc/perfmgr/syslimiter/syslimiter_force_disable");
     write_lock("0", "/sys/module/mtk_core_ctl/parameters/policy_enable");
@@ -240,7 +282,8 @@ pub fn mediatek_performance() {
 }
 
 pub fn mediatek_powersave() {
-    apply_ppm_policy_status("1");
+    let yield_thermal = archconfig::thermal::should_yield_thermal_nodes();
+    apply_ppm_policy_status("1", yield_thermal);
     write_lock("2", "/sys/kernel/fpsgo/common/force_onoff");
     write_lock("1", "/sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled");
     write_lock("0", "/sys/devices/platform/boot_dramboost/dramboost/dramboost");
@@ -248,18 +291,15 @@ pub fn mediatek_powersave() {
     write_lock("1", "/proc/cpufreq/cpufreq_power_mode");
     apply_gpu_opp_limit(Some(0), "-1");
     write_lock("1", "/sys/devices/system/cpu/eas/enable");
-    apply_gpu_power_limited("0");
-    
-    write_lock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
-    write_lock("1", "/sys/kernel/eara_thermal/enable");
-    write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
-    write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
-    write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
-    for path in glob::glob("/sys/class/thermal/thermal_zone*/mode").into_iter().flatten().flatten() {
-        if let Some(p_str) = path.to_str() {
-            write_unlock("enabled", p_str);
-        }
+    if !yield_thermal {
+        apply_gpu_power_limited("0");
+        write_lock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
+        write_lock("1", "/sys/kernel/eara_thermal/enable");
+        write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
+        write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+        write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
+        write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
+        apply_thermal_zones_mode("enabled", yield_thermal);
     }
     write_lock("1", "/sys/module/mtk_core_ctl/parameters/policy_enable");
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpu*/core_ctl/enable") {
@@ -272,4 +312,30 @@ pub fn mediatek_powersave() {
     apply_dvfsrc("255", "-1", "powersave");
     apply_dram_freq(false);
     apply_mali_power_policy("coarse_demand");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thermal_guards_skip_battery_zones_and_yield_when_marker_active() {
+        assert!(!should_touch_mtk_thermal_zone("battery", false));
+        assert!(!should_touch_mtk_thermal_zone("BATT_THERM\n", false));
+        assert!(!should_touch_mtk_thermal_zone("bms", false));
+        assert!(!should_touch_mtk_thermal_zone("pmic_chg", false));
+        assert!(!should_touch_mtk_thermal_zone("", false));
+        assert!(!should_touch_mtk_thermal_zone("   \n", false));
+        assert!(should_touch_mtk_thermal_zone("mtktscpu", false));
+        assert!(should_touch_mtk_thermal_zone("mtktscpu\n", false));
+        assert!(!should_touch_mtk_thermal_zone("mtktscpu", true));
+
+        assert!(should_skip_ppm_policy("[2] PPM_POLICY_THERMAL: enabled", true));
+        assert!(should_skip_ppm_policy("[3] PPM_POLICY_PWR_THRO: enabled", true));
+        assert!(should_skip_ppm_policy("[1] PPM_POLICY_FORCE_LIMIT: enabled", true));
+        assert!(!should_skip_ppm_policy("[6] PPM_POLICY_USER_LIMIT: enabled", true));
+        assert!(!should_skip_ppm_policy("[2] PPM_POLICY_THERMAL: enabled", false));
+        assert!(!should_skip_ppm_policy("[3] PPM_POLICY_PWR_THRO: enabled", false));
+        assert!(!should_skip_ppm_policy("[1] PPM_POLICY_FORCE_LIMIT: enabled", false));
+    }
 }
