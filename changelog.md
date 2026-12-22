@@ -2,6 +2,11 @@
 
 ### • Changelog
 
+- Added **Experimental Labs** opt-in section under Settings (`dx tool experimental`, `/data/adb/.config/DarkniusX/tools/experimental.json`) keeping experimental features off by default and hidden from Tools and per-app menus until enabled
+- Added pure-Rust Zygisk API v4 **Game Spoofer** (`zygisk_spoof`, `dx tool spoof`) with built-in device presets, custom per-package profiles, Tools UI, App Settings, Game Space, App List badges, Search, and Backup & Restore integration
+- Replaced legacy static `Disable Thermal` with a reversible native **Thermal Killer** engine (`dx tool thermal`, `ThermalKillerScreen`) supporting `Off`, `Auto` (per-app foreground), and `Static` modes, non-battery zone disabling or read-only bind-mount temperature spoofing (20–40 °C), vendor thermal service and `Thermalcore` coordination, reversible Qualcomm/MediaTek/Xiaomi limit unlocks, policy override, optional kernel panic suppression while engaged, and a fail-closed Battery Overheat Cutoff (40–55 °C, default 46 °C, 3 °C cooldown hysteresis)
+- Protected battery/charger thermal zones across Thermal Killer and `binprofiles`, moved kernel panic zeroing out of boot init, guarded MediaTek Performance thermal writes behind active/safety markers, cleared stale markers in `post-fs-data.sh`, and removed legacy `Disable Thermal` toggles from Manager and Game Space Preferenced Tweaks
+- Added `fuckyoustan/Licking-Thermal` reference credit (Thermal Killer) in About, `README.md`, and `NOTICE.md`, plus English and Bahasa Indonesia localization
 - Fixed main pager tab transitions teleporting across 3 to 4 tabs by using continuous pixel-based horizontal scrolling
 - Removed the blocking loading skeleton when opening the Tools tab by prefetching tool summaries in a shared `ToolsViewModel`
 - Eliminated the screen blink when opening Tools and Device Maintenance subscreens (Pixel LOD Scaler, RAM Flush, Cache Cleaner, Storage Fstrim, GMS Doze, and App Freezer & Debloater) so transitions match Tweaks subscreens
