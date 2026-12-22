@@ -1147,4 +1147,111 @@
     <string name="spoof_per_app_custom_label">Custom (%1$s)</string>
     <string name="spoof_per_app_edit_custom">Open Game Spoofer for Custom Profiles</string>
     <string name="spoof_badge_prefix">Spoof: %1$s</string>
+
+    <string name="exp_thermal_killer_title">Thermal Killer</string>
+    <string name="exp_thermal_killer_search_title">Thermal Killer (Experimental)</string>
+    <string name="exp_thermal_killer_desc">Replaces legacy Disable Thermal with a reversible native engine: Auto (per-app) or Static mode, zone disable or temp spoofing, SoC limit unlock, Thermalcore coordination, and a Battery Safety Cutoff.</string>
+    <string name="exp_thermal_killer_badge_thermal">Thermal</string>
+    <string name="exp_thermal_killer_open">Open Thermal Killer</string>
+    <string name="exp_thermal_killer_enabled_snackbar">Thermal Killer unlocked in Tools and App Settings</string>
+    <string name="exp_thermal_killer_disabled_snackbar">Thermal Killer disabled and thermals restored (saved config kept)</string>
+
+    <string name="tools_item_thermal">Thermal Killer</string>
+    <string name="tools_status_thermal_off">Off</string>
+    <string name="tools_status_thermal_safety_cutoff">Safety Cutoff</string>
+    <string name="tools_status_thermal_safety_cutoff_temp">Safety Cutoff • %1$d°C</string>
+    <string name="tools_status_thermal_sensor_blocked">Sensor Blocked</string>
+    <string name="tools_status_thermal_active_temp">Active • %1$d°C</string>
+    <string name="tools_status_thermal_active">Active</string>
+    <string name="tools_status_thermal_auto_apps">Auto • %1$d apps</string>
+    <string name="tools_status_thermal_auto_none">Auto • No apps configured</string>
+    <string name="tools_status_thermal_static_idle">Static • Idle</string>
+
+    <string name="thermal_title">Thermal Killer</string>
+    <string name="thermal_loading">Loading Thermal Killer status and capabilities…</string>
+    <string name="thermal_hero_title">Engine Status</string>
+    <string name="thermal_status_active">Active</string>
+    <string name="thermal_status_idle">Idle</string>
+    <string name="thermal_status_safety_cutoff">Safety Cutoff</string>
+    <string name="thermal_status_sensor_blocked">Sensor Blocked</string>
+    <string name="thermal_status_off">Off</string>
+    <string name="thermal_telemetry_battery">Battery</string>
+    <string name="thermal_telemetry_soc">SoC</string>
+    <string name="thermal_telemetry_temp_c">%1$.1f°C</string>
+    <string name="thermal_telemetry_na">N/A</string>
+    <string name="thermal_telemetry_spoofed">Spoofed (%1$d°C)</string>
+    <string name="thermal_active_package">Active app: %1$s</string>
+    <string name="thermal_thermalcore_paused">Thermalcore paused</string>
+    <string name="thermal_stats_zones_mounts_services">%1$d zones · %2$d mounts · %3$d services</string>
+    <string name="thermal_capabilities_summary">%1$s · %2$d controllable / %3$d protected zones</string>
+    <string name="thermal_sensor_unavailable_banner">Safety Cutoff is ON, but the battery temperature sensor could not be read. Engagement is blocked to keep your device safe.</string>
+    <string name="thermal_safety_tripped_banner">Battery reached %1$.1f°C and thermals were restored automatically. Cooldown hysteresis (%2$d°C) applies before re-engaging.</string>
+    <string name="thermal_safety_tripped_banner_no_temp">Battery overheat cutoff triggered and thermals were restored automatically.</string>
+    <string name="thermal_restore_now">Restore Now</string>
+    <string name="thermal_restored_snackbar">Thermal state restored to stock</string>
+
+    <string name="thermal_section_mode">Operation Mode</string>
+    <string name="thermal_mode_off">Off</string>
+    <string name="thermal_mode_off_desc">Keep stock thermal behavior; nothing is modified</string>
+    <string name="thermal_mode_auto">Auto (Per-App)</string>
+    <string name="thermal_mode_auto_desc">Engage only while a selected app is in the foreground with screen on</string>
+    <string name="thermal_mode_static">Static (Always On)</string>
+    <string name="thermal_mode_static_desc">Keep thermal suppression active continuously across reboots</string>
+    <string name="thermal_static_confirm_title">Enable Static Mode?</string>
+    <string name="thermal_static_confirm_body">Static mode suppresses thermal throttling continuously even outside games, increasing sustained heat and battery wear. Keep Battery Overheat Cutoff enabled unless you understand the risk.</string>
+    <string name="thermal_static_confirm_action">Enable Static</string>
+
+    <string name="thermal_section_controls">Thermal Controls</string>
+    <string name="thermal_zone_action_title">Thermal Zones</string>
+    <string name="thermal_zone_action_off">Off</string>
+    <string name="thermal_zone_action_off_desc">Leave kernel thermal zones untouched</string>
+    <string name="thermal_zone_action_disable">Disable Zones</string>
+    <string name="thermal_zone_action_disable_desc">Set non-battery thermal zones to disabled mode (reversible)</string>
+    <string name="thermal_zone_action_spoof">Spoof Temp</string>
+    <string name="thermal_zone_action_spoof_desc">Read-only bind-mount a cool temperature on non-battery zones</string>
+    <string name="thermal_spoof_temp_label">Spoof Target Temp: %1$d°C</string>
+    <string name="thermal_spoof_temp_desc">Reported temperature for non-battery thermal zones (20–40 °C)</string>
+    <string name="thermal_spoof_unsupported">Bind-mount spoofing is not supported on this kernel</string>
+    <string name="thermal_stop_services_title">Stop Thermal Services</string>
+    <string name="thermal_stop_services_desc">Pause vendor thermal init daemons and override Android thermalservice status (0)</string>
+    <string name="thermal_soc_unlock_title">SoC Limit Unlock</string>
+    <string name="thermal_soc_unlock_desc">Detected platform: %1$s. Unlock reversible vendor CPU/GPU thermal limits</string>
+    <string name="thermal_vendor_mediatek">MediaTek</string>
+    <string name="thermal_vendor_qualcomm">Qualcomm</string>
+    <string name="thermal_vendor_xiaomi">Xiaomi</string>
+    <string name="thermal_vendor_generic">Generic</string>
+    <string name="thermal_policy_title">Thermal Policy</string>
+    <string name="thermal_policy_desc">Override non-battery kernel thermal zone governor while active</string>
+    <string name="thermal_policy_default">Default</string>
+    <string name="thermal_kernel_panic_title">Disable Kernel Panic</string>
+    <string name="thermal_kernel_panic_desc">Zero kernel panic/oops sysctls while engaged (restored on disengage)</string>
+
+    <string name="thermal_section_safety">Battery Safety</string>
+    <string name="thermal_safety_title">Battery Overheat Cutoff</string>
+    <string name="thermal_safety_desc">Automatically restore thermals if real battery temperature reaches threshold (3 °C cooldown hysteresis)</string>
+    <string name="thermal_safety_temp_label">Max Battery Temp: %1$d°C</string>
+    <string name="thermal_safety_temp_desc">Cutoff threshold (40–55 °C, default 46 °C)</string>
+    <string name="thermal_safety_disable_confirm_title">Disable Battery Safety Cutoff?</string>
+    <string name="thermal_safety_disable_confirm_body">Disabling Battery Overheat Cutoff removes automatic protection against extreme battery temperatures, risking permanent battery degradation or hardware damage.</string>
+    <string name="thermal_safety_disable_confirm_action">Disable Safety</string>
+
+    <string name="thermal_section_apps">Auto-Mode Target Apps (%1$d)</string>
+    <string name="thermal_apps_scope_note">Protected system, root manager, and Play Services packages are excluded. Battery/charger thermal zones are never disabled or spoofed.</string>
+    <string name="thermal_apps_mode_hint">Select Auto mode above for per-app engagement; your selected apps stay saved across mode changes.</string>
+    <string name="thermal_search_placeholder">Search apps or packages…</string>
+    <string name="thermal_filter_all">All</string>
+    <string name="thermal_filter_games">Games</string>
+    <string name="thermal_filter_active">Active</string>
+    <string name="thermal_empty_list">No eligible apps match the current search or filter.</string>
+    <string name="thermal_pkg_enabled_snackbar">Added %1$s to Thermal Killer Auto list</string>
+    <string name="thermal_pkg_disabled_snackbar">Removed %1$s from Thermal Killer Auto list</string>
+
+    <string name="thermal_per_app_title">Thermal Killer (EXP)</string>
+    <string name="thermal_per_app_desc">Suppress thermal throttling while this app is in the foreground (Auto mode).</string>
+    <string name="thermal_per_app_desc_inactive_mode">Saved to Auto list — switch Thermal Killer to Auto mode in Tools to apply per-app.</string>
+    <string name="thermal_badge_label">Thermal</string>
+    <string name="thermal_search_keywords">thermal throttling disable thermal temp spoof policy kernel panic</string>
+
+    <string name="str_credit_fuckyoustan">fuckyoustan</string>
+    <string name="str_credit_fuckyoustan_desc">Licking-Thermal reference (Thermal Killer)</string>
 </resources>
