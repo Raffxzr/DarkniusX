@@ -1,6 +1,6 @@
 # Third Party Notices
 
-DarkniusX is licensed under the Apache License, Version 2.0 and is forked from AZenith (https://github.com/Liliya2727/AZenith). It retains upstream notices and incorporates code or references from the projects below.
+DarkniusX is licensed under the Apache License, Version 2.0 and is forked from AZenith (https://github.com/Liliya2727/AZenith). It retains original notices and incorporates code or references from the projects below.
 
 ## DarkniusX (Apache License 2.0)
 
@@ -21,7 +21,7 @@ limitations under the License.
 ---
 
 ## AZenith (Apache License 2.0)
-**Component:** Upstream base project (daemons, Manager APK, module scaffolding)  
+**Component:** Base project (daemons, Manager APK, module scaffolding)  
 **Source:** https://github.com/Liliya2727/AZenith
 
 Copyright (C) 2025-2026 Zexshia (with collaborators rianixia and kanaochar)
@@ -40,7 +40,7 @@ limitations under the License.
 
 ---
 
-## DarkniusX Upstream References & Acknowledgements
+## DarkniusX References & Acknowledgements
 
 The DarkniusX feature set draws design and target references from the following community contributors and projects:
 
