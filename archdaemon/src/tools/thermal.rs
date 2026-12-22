@@ -16,10 +16,15 @@
 //! reversible snapshot/restore logic, and battery safety cutoff enforcement.
 
 use crate::core::NOTIFY_TITLE;
-use crate::tools::{load_json_or_default, save_json_atomic};
+use crate::tools::{load_json_or_default, notify_config_reload, save_json_atomic, tool_config_path};
+use archconfig::experimental::{EXPERIMENTAL_CONFIG_FILE, ExperimentalConfig};
 use archconfig::thermal::{
-    DEFAULT_POLICY, THERMAL_SPOOF_BACKING_PATH, ThermalKillerConfig, ThermalZoneAction,
-    is_protected_thermal_zone_type, is_valid_policy_name, validate_and_normalize_config,
+    DEFAULT_POLICY, MAX_SAFETY_TEMP_C, MAX_SPOOF_TEMP_C, MIN_SAFETY_TEMP_C, MIN_SPOOF_TEMP_C,
+    SAFETY_HYSTERESIS_C, THERMAL_ACTIVE_MARKER_PATH, THERMAL_CONFIG_FILE, THERMAL_LOCK_PATH,
+    THERMAL_SAFETY_TRIPPED_MARKER_PATH, THERMAL_SPOOF_BACKING_PATH, THERMAL_STATE_PATH,
+    ThermalKillerConfig, ThermalMode, ThermalZoneAction, is_protected_thermal_zone_type,
+    is_valid_policy_name, parse_mode, parse_zone_action, validate_and_normalize_config,
+    validate_target_package,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,8 +34,16 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const AUTO_EXIT_GRACE_SECS: u64 = 5;
+const SAFETY_POLL_SECS: u64 = 3;
+const SAFETY_COOLDOWN_POLL_SECS: u64 = 5;
+const SAFETY_SENSOR_MAX_FAILURES: u8 = 3;
+const IDLE_POLL_SECS: u64 = 30;
 
 const THERMAL_ZONES_GLOB: &str = "/sys/class/thermal/thermal_zone*";
 const BATTERY_TEMP_PATH: &str = "/sys/class/power_supply/battery/temp";
@@ -2123,10 +2136,1272 @@ pub fn build_status_with_platform<P: ThermalPlatform>(
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct ForegroundState {
+    focused_pkg: Option<String>,
+    screen_awake: bool,
+    generation: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngagedConfigSignature {
+    pub mode: ThermalMode,
+    pub zone_action: ThermalZoneAction,
+    pub spoof_temp_c: i32,
+    pub stop_services: bool,
+    pub soc_unlock: bool,
+    pub policy: String,
+    pub disable_kernel_panic: bool,
+}
+
+impl EngagedConfigSignature {
+    pub fn from_config(cfg: &ThermalKillerConfig) -> Self {
+        Self {
+            mode: cfg.mode,
+            zone_action: cfg.zone_action,
+            spoof_temp_c: cfg.spoof_temp_c,
+            stop_services: cfg.stop_services,
+            soc_unlock: cfg.soc_unlock,
+            policy: cfg.policy.clone(),
+            disable_kernel_panic: cfg.disable_kernel_panic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThermalWorkerState {
+    pub engaged: bool,
+    pub active_mode: Option<ThermalMode>,
+    pub active_package: Option<String>,
+    pub active_config_sig: Option<EngagedConfigSignature>,
+    pub grace_deadline: Option<Instant>,
+    pub safety_tripped: bool,
+    pub safety_tripped_temp_c: Option<f32>,
+    pub safety_sensor_unavailable: bool,
+    pub consecutive_sensor_failures: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkerAction {
+    None,
+    Engage {
+        reason: String,
+        active_package: Option<String>,
+    },
+    Reconcile {
+        reason: String,
+        active_package: Option<String>,
+    },
+    Disengage(DisengageReason),
+    ClearSafetyTrip,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerStep {
+    pub action: WorkerAction,
+    pub next_wait: Duration,
+}
+
+struct ThermalPaths<'a> {
+    exp_config_path: &'a Path,
+    config_path: &'a Path,
+    state_path: &'a Path,
+    active_marker: &'a Path,
+    safety_marker: &'a Path,
+    lock_path: &'a Path,
+}
+
+static FOREGROUND_STATE: OnceLock<(Mutex<ForegroundState>, Condvar)> = OnceLock::new();
+static WORKER_STATE: OnceLock<Mutex<ThermalWorkerState>> = OnceLock::new();
+
+fn foreground_pair() -> &'static (Mutex<ForegroundState>, Condvar) {
+    FOREGROUND_STATE.get_or_init(|| (Mutex::new(ForegroundState::default()), Condvar::new()))
+}
+
+fn worker_state_mutex() -> &'static Mutex<ThermalWorkerState> {
+    WORKER_STATE.get_or_init(|| Mutex::new(ThermalWorkerState::default()))
+}
+
+fn safety_poll_wait(cfg: &ThermalKillerConfig) -> Duration {
+    Duration::from_secs(if cfg.safety_enabled {
+        SAFETY_POLL_SECS
+    } else {
+        IDLE_POLL_SECS
+    })
+}
+
+fn load_normalized_config(path: &Path) -> ThermalKillerConfig {
+    let mut cfg: ThermalKillerConfig = if path.exists() {
+        load_json_or_default(path)
+    } else {
+        ThermalKillerConfig::default()
+    };
+    validate_and_normalize_config(&mut cfg);
+    cfg
+}
+
+fn load_experimental_config(path: &Path) -> ExperimentalConfig {
+    if path.exists() {
+        load_json_or_default(path)
+    } else {
+        ExperimentalConfig::default()
+    }
+}
+
+fn parse_bool_arg(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "on" | "yes" => Some(true),
+        "false" | "0" | "off" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn should_invoke_disengage<P: ThermalPlatform>(
+    platform: &P,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+    include_safety_marker: bool,
+) -> bool {
+    active_marker.exists()
+        || (include_safety_marker && safety_marker.exists())
+        || !platform.list_spoof_mounts().is_empty()
+        || load_snapshot_if_present(state_path).is_some_and(|s| {
+            has_recorded_mutations(&s)
+                || (include_safety_marker && (s.safety_tripped || s.safety_sensor_unavailable))
+        })
+}
+
+/// Wake the Thermal Killer worker thread immediately after a config reload.
+pub fn wake_worker() {
+    if let Some((lock, cvar)) = FOREGROUND_STATE.get() {
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        guard.generation = guard.generation.wrapping_add(1);
+        cvar.notify_all();
+    }
+}
+
+/// Push foreground package and screen state changes from `daemon.rs` to the worker.
+pub fn update_foreground_state(focused_pkg: Option<&str>, screen_awake: bool) {
+    let normalized = focused_pkg
+        .map(str::trim)
+        .filter(|pkg| !pkg.is_empty());
+    let (lock, cvar) = foreground_pair();
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let pkg_changed = guard.focused_pkg.as_deref() != normalized;
+    let screen_changed = guard.screen_awake != screen_awake;
+    if pkg_changed || screen_changed {
+        guard.focused_pkg = normalized.map(str::to_string);
+        guard.screen_awake = screen_awake;
+        guard.generation = guard.generation.wrapping_add(1);
+        cvar.notify_all();
+    }
+}
+
+fn snapshot_foreground() -> (Option<String>, bool, u64) {
+    let (lock, _) = foreground_pair();
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    (guard.focused_pkg.clone(), guard.screen_awake, guard.generation)
+}
+
+fn wait_worker_event(reload_flag: &AtomicBool, last_gen: &mut u64, timeout: Duration) {
+    if reload_flag.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    if timeout.is_zero() {
+        return;
+    }
+    let (lock, cvar) = foreground_pair();
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let (guard, _) = cvar
+        .wait_timeout_while(guard, timeout, |fg| {
+            fg.generation == *last_gen && !reload_flag.load(Ordering::Acquire)
+        })
+        .unwrap_or_else(|e| e.into_inner());
+    *last_gen = guard.generation;
+    let _ = reload_flag.swap(false, Ordering::AcqRel);
+}
+
+fn sync_worker_state_from_snapshot(
+    state: &mut ThermalWorkerState,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+) {
+    let disk_snap = load_snapshot_if_present(state_path);
+    let disk_engaged = disk_snap.as_ref().is_some_and(|s| s.engaged) || active_marker.exists();
+    let disk_tripped = disk_snap.as_ref().is_some_and(|s| s.safety_tripped) || safety_marker.exists();
+
+    if disk_engaged != state.engaged {
+        if !disk_engaged {
+            state.engaged = false;
+            state.active_mode = None;
+            state.active_package = None;
+            state.active_config_sig = None;
+            state.grace_deadline = None;
+            state.consecutive_sensor_failures = 0;
+        } else {
+            state.engaged = true;
+            if let Some(snap) = disk_snap.as_ref() {
+                state.active_package = snap.active_package.clone();
+                state.active_mode = if snap.reason == "static" {
+                    Some(ThermalMode::Static)
+                } else if snap.reason.starts_with("auto:") {
+                    Some(ThermalMode::Auto)
+                } else {
+                    None
+                };
+            }
+        }
+    }
+
+    if disk_tripped != state.safety_tripped {
+        state.safety_tripped = disk_tripped;
+        state.safety_tripped_temp_c = disk_snap
+            .as_ref()
+            .and_then(|s| s.safety_tripped_temp_c);
+    }
+
+    if let Some(snap) = disk_snap {
+        state.safety_sensor_unavailable = snap.safety_sensor_unavailable;
+    }
+}
+
+fn record_engage_result(
+    state: &mut ThermalWorkerState,
+    cfg: &ThermalKillerConfig,
+    active_package: Option<&str>,
+    engaged_ok: bool,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+) {
+    if engaged_ok {
+        state.engaged = true;
+        state.active_mode = Some(cfg.mode);
+        state.active_package = active_package.map(str::to_string);
+        state.active_config_sig = Some(EngagedConfigSignature::from_config(cfg));
+        state.grace_deadline = None;
+        state.safety_tripped = false;
+        state.safety_tripped_temp_c = None;
+        state.safety_sensor_unavailable = false;
+        state.consecutive_sensor_failures = 0;
+    } else {
+        state.engaged = false;
+        state.active_mode = None;
+        state.active_package = None;
+        state.active_config_sig = None;
+        state.grace_deadline = None;
+        state.consecutive_sensor_failures = 0;
+        sync_worker_state_from_snapshot(state, state_path, active_marker, safety_marker);
+    }
+}
+
+fn record_disengage_result(
+    state: &mut ThermalWorkerState,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+) {
+    state.engaged = false;
+    state.active_mode = None;
+    state.active_package = None;
+    state.active_config_sig = None;
+    state.grace_deadline = None;
+    state.consecutive_sensor_failures = 0;
+    sync_worker_state_from_snapshot(state, state_path, active_marker, safety_marker);
+}
+
+/// Pure state-machine transition evaluator used by both the daemon worker thread
+/// and host unit tests.
+pub fn evaluate_worker_step(
+    state: &mut ThermalWorkerState,
+    experimental_enabled: bool,
+    cfg: &ThermalKillerConfig,
+    focused_pkg: Option<&str>,
+    screen_awake: bool,
+    battery_temp_c: Option<f32>,
+    now: Instant,
+) -> WorkerStep {
+    if !experimental_enabled {
+        state.grace_deadline = None;
+        state.consecutive_sensor_failures = 0;
+        return WorkerStep {
+            action: if state.engaged {
+                WorkerAction::Disengage(DisengageReason::ExperimentalDisabled)
+            } else {
+                WorkerAction::None
+            },
+            next_wait: Duration::from_secs(IDLE_POLL_SECS),
+        };
+    }
+
+    if cfg.mode == ThermalMode::Off {
+        state.grace_deadline = None;
+        state.consecutive_sensor_failures = 0;
+        let action = if state.engaged {
+            WorkerAction::Disengage(DisengageReason::ModeOff)
+        } else if state.safety_tripped || state.safety_sensor_unavailable {
+            WorkerAction::ClearSafetyTrip
+        } else {
+            WorkerAction::None
+        };
+        return WorkerStep {
+            action,
+            next_wait: Duration::from_secs(IDLE_POLL_SECS),
+        };
+    }
+
+    if state.safety_tripped {
+        state.grace_deadline = None;
+        state.consecutive_sensor_failures = 0;
+        if state.engaged {
+            let temp_c = state
+                .safety_tripped_temp_c
+                .unwrap_or(cfg.safety_temp_c as f32);
+            return WorkerStep {
+                action: WorkerAction::Disengage(DisengageReason::SafetyTrip { temp_c }),
+                next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+            };
+        }
+
+        if cfg.mode == ThermalMode::Auto {
+            if !cfg.safety_enabled {
+                return WorkerStep {
+                    action: WorkerAction::ClearSafetyTrip,
+                    next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                };
+            }
+            let cooldown_c = (cfg.safety_temp_c - SAFETY_HYSTERESIS_C) as f32;
+            if let Some(temp_c) = sanitize_battery_temp(battery_temp_c)
+                && temp_c <= cooldown_c
+            {
+                return WorkerStep {
+                    action: WorkerAction::ClearSafetyTrip,
+                    next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                };
+            }
+        }
+
+        return WorkerStep {
+            action: WorkerAction::None,
+            next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+        };
+    }
+
+    if state.engaged {
+        if cfg.safety_enabled {
+            match sanitize_battery_temp(battery_temp_c) {
+                Some(temp_c) => {
+                    state.consecutive_sensor_failures = 0;
+                    if temp_c >= cfg.safety_temp_c as f32 {
+                        state.grace_deadline = None;
+                        return WorkerStep {
+                            action: WorkerAction::Disengage(DisengageReason::SafetyTrip { temp_c }),
+                            next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                        };
+                    }
+                }
+                None => {
+                    state.consecutive_sensor_failures =
+                        state.consecutive_sensor_failures.saturating_add(1);
+                    if state.consecutive_sensor_failures >= SAFETY_SENSOR_MAX_FAILURES {
+                        state.grace_deadline = None;
+                        state.consecutive_sensor_failures = 0;
+                        return WorkerStep {
+                            action: WorkerAction::Disengage(DisengageReason::SensorUnavailable),
+                            next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                        };
+                    }
+                }
+            }
+        } else {
+            state.consecutive_sensor_failures = 0;
+        }
+    }
+
+    match cfg.mode {
+        ThermalMode::Off => unreachable!("handled above"),
+        ThermalMode::Static => {
+            state.grace_deadline = None;
+            let sig = EngagedConfigSignature::from_config(cfg);
+            if !state.engaged {
+                if state.safety_sensor_unavailable
+                    && cfg.safety_enabled
+                    && sanitize_battery_temp(battery_temp_c).is_none()
+                {
+                    return WorkerStep {
+                        action: WorkerAction::None,
+                        next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                    };
+                }
+                WorkerStep {
+                    action: WorkerAction::Engage {
+                        reason: "static".to_string(),
+                        active_package: None,
+                    },
+                    next_wait: safety_poll_wait(cfg),
+                }
+            } else if state.active_config_sig.as_ref() != Some(&sig) {
+                WorkerStep {
+                    action: WorkerAction::Reconcile {
+                        reason: "static".to_string(),
+                        active_package: None,
+                    },
+                    next_wait: safety_poll_wait(cfg),
+                }
+            } else {
+                WorkerStep {
+                    action: WorkerAction::None,
+                    next_wait: safety_poll_wait(cfg),
+                }
+            }
+        }
+        ThermalMode::Auto => {
+            let target_pkg = if screen_awake {
+                focused_pkg
+                    .map(str::trim)
+                    .filter(|pkg| !pkg.is_empty() && cfg.packages.iter().any(|p| p == pkg))
+            } else {
+                None
+            };
+
+            if let Some(pkg) = target_pkg {
+                state.grace_deadline = None;
+                let reason = format!("auto:{pkg}");
+                let sig = EngagedConfigSignature::from_config(cfg);
+                if !state.engaged {
+                    if state.safety_sensor_unavailable
+                        && cfg.safety_enabled
+                        && sanitize_battery_temp(battery_temp_c).is_none()
+                    {
+                        return WorkerStep {
+                            action: WorkerAction::None,
+                            next_wait: Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS),
+                        };
+                    }
+                    WorkerStep {
+                        action: WorkerAction::Engage {
+                            reason,
+                            active_package: Some(pkg.to_string()),
+                        },
+                        next_wait: safety_poll_wait(cfg),
+                    }
+                } else if state.active_config_sig.as_ref() != Some(&sig) {
+                    WorkerStep {
+                        action: WorkerAction::Reconcile {
+                            reason,
+                            active_package: Some(pkg.to_string()),
+                        },
+                        next_wait: safety_poll_wait(cfg),
+                    }
+                } else {
+                    if state.active_package.as_deref() != Some(pkg) {
+                        state.active_package = Some(pkg.to_string());
+                    }
+                    WorkerStep {
+                        action: WorkerAction::None,
+                        next_wait: safety_poll_wait(cfg),
+                    }
+                }
+            } else if state.engaged {
+                if state.active_mode == Some(ThermalMode::Static) {
+                    state.grace_deadline = None;
+                    return WorkerStep {
+                        action: WorkerAction::Disengage(DisengageReason::AutoExit),
+                        next_wait: Duration::from_secs(IDLE_POLL_SECS),
+                    };
+                }
+
+                let deadline = *state
+                    .grace_deadline
+                    .get_or_insert_with(|| now + Duration::from_secs(AUTO_EXIT_GRACE_SECS));
+                if now >= deadline {
+                    state.grace_deadline = None;
+                    WorkerStep {
+                        action: WorkerAction::Disengage(DisengageReason::AutoExit),
+                        next_wait: Duration::from_secs(IDLE_POLL_SECS),
+                    }
+                } else {
+                    let remaining = deadline.saturating_duration_since(now);
+                    let wait = if cfg.safety_enabled {
+                        remaining.min(Duration::from_secs(SAFETY_POLL_SECS))
+                    } else {
+                        remaining
+                    };
+                    WorkerStep {
+                        action: WorkerAction::None,
+                        next_wait: wait,
+                    }
+                }
+            } else {
+                state.grace_deadline = None;
+                state.consecutive_sensor_failures = 0;
+                WorkerStep {
+                    action: WorkerAction::None,
+                    next_wait: Duration::from_secs(IDLE_POLL_SECS),
+                }
+            }
+        }
+    }
+}
+
+fn run_worker_iteration_with<P: ThermalPlatform>(
+    platform: &mut P,
+    paths: &ThermalPaths<'_>,
+    state: &mut ThermalWorkerState,
+    focused_pkg: Option<&str>,
+    screen_awake: bool,
+    thermalcore_enabled: bool,
+) -> Duration {
+    let mut follow_up_done = false;
+    loop {
+        sync_worker_state_from_snapshot(
+            state,
+            paths.state_path,
+            paths.active_marker,
+            paths.safety_marker,
+        );
+        let exp_cfg = load_experimental_config(paths.exp_config_path);
+        let cfg = load_normalized_config(paths.config_path);
+
+        let needs_battery_read = exp_cfg.thermal_killer
+            && cfg.mode != ThermalMode::Off
+            && ((state.engaged && cfg.safety_enabled)
+                || state.safety_tripped
+                || state.safety_sensor_unavailable);
+        let battery_temp_c = if needs_battery_read {
+            platform.read_battery_temp_c()
+        } else {
+            None
+        };
+
+        let step = evaluate_worker_step(
+            state,
+            exp_cfg.thermal_killer,
+            &cfg,
+            focused_pkg,
+            screen_awake,
+            battery_temp_c,
+            Instant::now(),
+        );
+
+        match step.action {
+            WorkerAction::None => return step.next_wait,
+            WorkerAction::Engage {
+                reason,
+                active_package,
+            } => {
+                match engage_with_platform(
+                    platform,
+                    &cfg,
+                    &reason,
+                    active_package.as_deref(),
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                    thermalcore_enabled,
+                ) {
+                    Ok(engaged_ok) => {
+                        record_engage_result(
+                            state,
+                            &cfg,
+                            active_package.as_deref(),
+                            engaged_ok,
+                            paths.state_path,
+                            paths.active_marker,
+                            paths.safety_marker,
+                        );
+                        return if engaged_ok {
+                            step.next_wait
+                        } else {
+                            Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS)
+                        };
+                    }
+                    Err(err) => {
+                        crate::log_warn!("tools::thermal", "worker engage failed err={}", err);
+                        record_disengage_result(
+                            state,
+                            paths.state_path,
+                            paths.active_marker,
+                            paths.safety_marker,
+                        );
+                        return Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS);
+                    }
+                }
+            }
+            WorkerAction::Reconcile {
+                reason,
+                active_package,
+            } => {
+                match reconcile_engaged_config(
+                    platform,
+                    &cfg,
+                    &reason,
+                    active_package.as_deref(),
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                    thermalcore_enabled,
+                ) {
+                    Ok(engaged_ok) => {
+                        record_engage_result(
+                            state,
+                            &cfg,
+                            active_package.as_deref(),
+                            engaged_ok,
+                            paths.state_path,
+                            paths.active_marker,
+                            paths.safety_marker,
+                        );
+                        return if engaged_ok {
+                            step.next_wait
+                        } else {
+                            Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS)
+                        };
+                    }
+                    Err(err) => {
+                        crate::log_warn!("tools::thermal", "worker reconcile failed err={}", err);
+                        record_disengage_result(
+                            state,
+                            paths.state_path,
+                            paths.active_marker,
+                            paths.safety_marker,
+                        );
+                        return Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS);
+                    }
+                }
+            }
+            WorkerAction::Disengage(reason) => {
+                if let Err(err) = disengage_with_platform(
+                    platform,
+                    reason,
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                    thermalcore_enabled,
+                ) {
+                    crate::log_warn!("tools::thermal", "worker disengage failed err={}", err);
+                }
+                record_disengage_result(
+                    state,
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                );
+                return step.next_wait;
+            }
+            WorkerAction::ClearSafetyTrip => {
+                remove_marker(paths.safety_marker);
+                if paths.state_path.exists() {
+                    let cleared = ThermalRuntimeSnapshot {
+                        engaged: false,
+                        reason: if cfg.mode == ThermalMode::Off {
+                            DisengageReason::ModeOff.as_str().to_string()
+                        } else {
+                            "cooldown_cleared".to_string()
+                        },
+                        safety_tripped: false,
+                        safety_tripped_temp_c: None,
+                        safety_sensor_unavailable: false,
+                        ..Default::default()
+                    };
+                    persist_snapshot(paths.state_path, &cleared);
+                }
+                state.safety_tripped = false;
+                state.safety_tripped_temp_c = None;
+                state.safety_sensor_unavailable = false;
+                state.consecutive_sensor_failures = 0;
+                crate::log_info!(
+                    "tools::thermal",
+                    "safety trip cleared mode={:?}",
+                    cfg.mode
+                );
+                if !follow_up_done && exp_cfg.thermal_killer && cfg.mode == ThermalMode::Auto {
+                    follow_up_done = true;
+                    continue;
+                }
+                return step.next_wait;
+            }
+        }
+    }
+}
+
+/// Spawn the background Thermal Killer worker thread (Auto grace timer, Static boot
+/// engage, live config reconcile, and 3 s battery overheat safety loop).
+pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
+    let builder = thread::Builder::new().name("darkniusx-thermal".to_string());
+    let res = builder.spawn(move || {
+        let exp_config_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
+        let config_path = tool_config_path(THERMAL_CONFIG_FILE);
+        let paths = ThermalPaths {
+            exp_config_path: &exp_config_path,
+            config_path: &config_path,
+            state_path: Path::new(THERMAL_STATE_PATH),
+            active_marker: Path::new(THERMAL_ACTIVE_MARKER_PATH),
+            safety_marker: Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH),
+            lock_path: Path::new(THERMAL_LOCK_PATH),
+        };
+        let mut platform = LiveThermalPlatform;
+        let mut last_gen = 0u64;
+
+        crate::log_info!("tools::thermal", "thermal worker thread started");
+        loop {
+            let (focused_pkg, screen_awake, fg_gen) = snapshot_foreground();
+            last_gen = fg_gen;
+            let wait_dur = match ThermalFileLock::acquire(paths.lock_path) {
+                Ok(_file_lock) => {
+                    let mut state = worker_state_mutex()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    run_worker_iteration_with(
+                        &mut platform,
+                        &paths,
+                        &mut state,
+                        focused_pkg.as_deref(),
+                        screen_awake,
+                        archconfig::load().thermalcore,
+                    )
+                }
+                Err(err) => {
+                    crate::log_warn!(
+                        "tools::thermal",
+                        "worker failed to acquire file lock err={}",
+                        err
+                    );
+                    Duration::from_secs(SAFETY_COOLDOWN_POLL_SECS)
+                }
+            };
+
+            wait_worker_event(&reload_flag, &mut last_gen, wait_dur);
+        }
+    });
+
+    if let Err(err) = res {
+        crate::log_warn!(
+            "tools::thermal",
+            "failed to spawn thermal worker thread err={}",
+            err
+        );
+    }
+}
+
+/// Synchronously engage Thermal Killer in Auto mode before `run_profiler(1)` runs
+/// (including Game Space `--prelaunch`) so MediaTek Performance profile never poisons
+/// the restore snapshot.
+pub fn ensure_engaged_for_package_sync(pkg: &str) {
+    let pkg = pkg.trim();
+    if pkg.is_empty() {
+        return;
+    }
+
+    let exp_config_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
+    let config_path = tool_config_path(THERMAL_CONFIG_FILE);
+    let exp_cfg = load_experimental_config(&exp_config_path);
+    if !exp_cfg.thermal_killer {
+        return;
+    }
+    let cfg = load_normalized_config(&config_path);
+    if cfg.mode != ThermalMode::Auto || !cfg.packages.iter().any(|p| p == pkg) {
+        return;
+    }
+
+    let lock_path = Path::new(THERMAL_LOCK_PATH);
+    let _file_lock = match ThermalFileLock::acquire(lock_path) {
+        Ok(guard) => guard,
+        Err(err) => {
+            crate::log_warn!(
+                "tools::thermal",
+                "prelaunch sync failed to acquire file lock pkg={} err={}",
+                pkg,
+                err
+            );
+            return;
+        }
+    };
+
+    let mut state = worker_state_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let state_path = Path::new(THERMAL_STATE_PATH);
+    let active_marker = Path::new(THERMAL_ACTIVE_MARKER_PATH);
+    let safety_marker = Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH);
+
+    // Re-check under the file lock in case Experimental Labs or mode changed concurrently.
+    let exp_cfg = load_experimental_config(&exp_config_path);
+    let cfg = load_normalized_config(&config_path);
+    if !exp_cfg.thermal_killer
+        || cfg.mode != ThermalMode::Auto
+        || !cfg.packages.iter().any(|p| p == pkg)
+    {
+        return;
+    }
+
+    sync_worker_state_from_snapshot(&mut state, state_path, active_marker, safety_marker);
+    if state.engaged || state.safety_tripped {
+        return;
+    }
+
+    let mut platform = LiveThermalPlatform;
+    let reason = format!("auto:{pkg}");
+    match engage_with_platform(
+        &mut platform,
+        &cfg,
+        &reason,
+        Some(pkg),
+        state_path,
+        active_marker,
+        safety_marker,
+        archconfig::load().thermalcore,
+    ) {
+        Ok(engaged_ok) => {
+            record_engage_result(
+                &mut state,
+                &cfg,
+                Some(pkg),
+                engaged_ok,
+                state_path,
+                active_marker,
+                safety_marker,
+            );
+            drop(state);
+            if engaged_ok {
+                wake_worker();
+            }
+        }
+        Err(err) => {
+            crate::log_warn!(
+                "tools::thermal",
+                "prelaunch sync engage failed pkg={} err={}",
+                pkg,
+                err
+            );
+        }
+    }
+}
+
+fn restore_if_needed(reason: DisengageReason, include_safety_marker: bool, restart_tc: bool) {
+    let lock_path = Path::new(THERMAL_LOCK_PATH);
+    let _file_lock = match ThermalFileLock::acquire(lock_path) {
+        Ok(guard) => guard,
+        Err(err) => {
+            crate::log_warn!(
+                "tools::thermal",
+                "restore failed to acquire file lock reason={} err={}",
+                reason.as_str(),
+                err
+            );
+            return;
+        }
+    };
+
+    let state_path = Path::new(THERMAL_STATE_PATH);
+    let active_marker = Path::new(THERMAL_ACTIVE_MARKER_PATH);
+    let safety_marker = Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH);
+    let mut platform = LiveThermalPlatform;
+
+    if should_invoke_disengage(
+        &platform,
+        state_path,
+        active_marker,
+        safety_marker,
+        include_safety_marker,
+    ) {
+        let thermalcore_enabled = restart_tc && archconfig::load().thermalcore;
+        if let Err(err) = disengage_with_platform(
+            &mut platform,
+            reason,
+            state_path,
+            active_marker,
+            safety_marker,
+            thermalcore_enabled,
+        ) {
+            crate::log_warn!("tools::thermal", "restore disengage failed err={}", err);
+        }
+    }
+
+    if let Some(worker_lock) = WORKER_STATE.get() {
+        let mut state = worker_lock.lock().unwrap_or_else(|e| e.into_inner());
+        record_disengage_result(&mut state, state_path, active_marker, safety_marker);
+    }
+}
+
+/// Clean any stale spoof mount, snapshot, or active marker on daemon boot without
+/// restarting `Thermalcore` prematurely (`daemon.rs` starts `Thermalcore` right after).
+pub fn restore_on_boot() {
+    restore_if_needed(DisengageReason::Shutdown, false, false);
+}
+
+/// Immediately restore active thermal suppression when Experimental Labs disables
+/// `thermal_killer` from the CLI.
+pub fn restore_from_cli_if_active() {
+    restore_if_needed(DisengageReason::ExperimentalDisabled, false, true);
+}
+
+/// Restore active thermal suppression cleanly during daemon shutdown.
+pub fn shutdown_restore() {
+    restore_if_needed(DisengageReason::Shutdown, false, true);
+}
+
+pub fn handle_cli(args: &[String]) -> ToolResponse {
+    let exp_config_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
+    let config_path = tool_config_path(THERMAL_CONFIG_FILE);
+    let paths = ThermalPaths {
+        exp_config_path: &exp_config_path,
+        config_path: &config_path,
+        state_path: Path::new(THERMAL_STATE_PATH),
+        active_marker: Path::new(THERMAL_ACTIVE_MARKER_PATH),
+        safety_marker: Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH),
+        lock_path: Path::new(THERMAL_LOCK_PATH),
+    };
+    let mut platform = LiveThermalPlatform;
+    let thermalcore_enabled = archconfig::load().thermalcore;
+    handle_cli_with(args, &paths, &mut platform, thermalcore_enabled)
+}
+
+fn cli_status<P: ThermalPlatform>(
+    platform: &P,
+    paths: &ThermalPaths<'_>,
+    cfg: &ThermalKillerConfig,
+) -> ToolResponse {
+    let exp_cfg = load_experimental_config(paths.exp_config_path);
+    let resp = build_status_with_platform(
+        platform,
+        exp_cfg.thermal_killer,
+        cfg,
+        paths.state_path,
+        paths.active_marker,
+        paths.safety_marker,
+    );
+    ToolResponse::ok_serialize(&resp)
+}
+
+fn handle_cli_with<P: ThermalPlatform>(
+    args: &[String],
+    paths: &ThermalPaths<'_>,
+    platform: &mut P,
+    thermalcore_enabled: bool,
+) -> ToolResponse {
+    let Some(subcmd) = args.first().map(String::as_str) else {
+        return ToolResponse::err(
+            "missing thermal subcommand; expected: status, set-mode, set-zone-action, set-stop-services, set-soc-unlock, set-policy, set-kernel-panic, set-safety, toggle-pkg, set-pkg, restore",
+        );
+    };
+
+    match subcmd {
+        "help" | "--help" | "-h" => ToolResponse::ok(serde_json::json!({
+            "subcommands": [
+                "status",
+                "set-mode <off|auto|static>",
+                "set-zone-action <off|disable|spoof> [spoof_temp_c]",
+                "set-stop-services <true|false>",
+                "set-soc-unlock <true|false>",
+                "set-policy <policy|default>",
+                "set-kernel-panic <true|false>",
+                "set-safety <true|false> [temp_c]",
+                "toggle-pkg <pkg>",
+                "set-pkg <pkg> <true|false>",
+                "restore"
+            ]
+        })),
+        "status" => {
+            if args.len() != 1 {
+                return ToolResponse::err("usage: status");
+            }
+            let cfg = load_normalized_config(paths.config_path);
+            cli_status(platform, paths, &cfg)
+        }
+        "set-mode" => {
+            let [_, raw_mode] = args else {
+                return ToolResponse::err("usage: set-mode <off|auto|static>");
+            };
+            let Some(mode) = parse_mode(raw_mode) else {
+                return ToolResponse::err(format!(
+                    "invalid thermal mode '{raw_mode}'; expected: off, auto, static"
+                ));
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.mode = mode;
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+
+            if mode == ThermalMode::Off {
+                if let Ok(_lock) = ThermalFileLock::acquire(paths.lock_path)
+                    && should_invoke_disengage(
+                        platform,
+                        paths.state_path,
+                        paths.active_marker,
+                        paths.safety_marker,
+                        true,
+                    )
+                    && let Err(err) = disengage_with_platform(
+                        platform,
+                        DisengageReason::ModeOff,
+                        paths.state_path,
+                        paths.active_marker,
+                        paths.safety_marker,
+                        thermalcore_enabled,
+                    )
+                {
+                    return ToolResponse::err(format!("failed to restore thermals: {err}"));
+                }
+            } else if mode == ThermalMode::Static
+                && let Ok(_lock) = ThermalFileLock::acquire(paths.lock_path)
+            {
+                // Explicitly selecting Static mode clears any prior Static overheat trip.
+                remove_marker(paths.safety_marker);
+                if let Some(mut snap) = load_snapshot_if_present(paths.state_path)
+                    && !snap.engaged
+                    && (snap.safety_tripped || snap.safety_sensor_unavailable)
+                {
+                    snap.safety_tripped = false;
+                    snap.safety_tripped_temp_c = None;
+                    snap.safety_sensor_unavailable = false;
+                    persist_snapshot(paths.state_path, &snap);
+                }
+            }
+
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-zone-action" => {
+            if args.len() != 2 && args.len() != 3 {
+                return ToolResponse::err("usage: set-zone-action <off|disable|spoof> [spoof_temp_c]");
+            }
+            let Some(action) = parse_zone_action(&args[1]) else {
+                return ToolResponse::err(format!(
+                    "invalid zone action '{}'; expected: off, disable, spoof",
+                    args[1]
+                ));
+            };
+            let spoof_temp_c = if let Some(raw_temp) = args.get(2) {
+                let Ok(temp) = raw_temp.trim().parse::<i32>() else {
+                    return ToolResponse::err(format!(
+                        "invalid spoof temperature '{raw_temp}'; expected integer {MIN_SPOOF_TEMP_C}..={MAX_SPOOF_TEMP_C}"
+                    ));
+                };
+                if !(MIN_SPOOF_TEMP_C..=MAX_SPOOF_TEMP_C).contains(&temp) {
+                    return ToolResponse::err(format!(
+                        "spoof temperature {temp} out of range ({MIN_SPOOF_TEMP_C}..={MAX_SPOOF_TEMP_C})"
+                    ));
+                }
+                Some(temp)
+            } else {
+                None
+            };
+
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.zone_action = action;
+            if let Some(temp) = spoof_temp_c {
+                cfg.spoof_temp_c = temp;
+            }
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-stop-services" => {
+            let [_, raw_val] = args else {
+                return ToolResponse::err("usage: set-stop-services <true|false>");
+            };
+            let Some(val) = parse_bool_arg(raw_val) else {
+                return ToolResponse::err(format!(
+                    "invalid boolean value '{raw_val}'; expected true or false"
+                ));
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.stop_services = val;
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-soc-unlock" => {
+            let [_, raw_val] = args else {
+                return ToolResponse::err("usage: set-soc-unlock <true|false>");
+            };
+            let Some(val) = parse_bool_arg(raw_val) else {
+                return ToolResponse::err(format!(
+                    "invalid boolean value '{raw_val}'; expected true or false"
+                ));
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.soc_unlock = val;
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-policy" => {
+            let [_, raw_policy] = args else {
+                return ToolResponse::err("usage: set-policy <policy|default>");
+            };
+            let policy = raw_policy.trim();
+            if !is_valid_policy_name(policy) {
+                return ToolResponse::err(format!(
+                    "invalid thermal policy '{raw_policy}'; expected [a-z0-9_-] (max 32 chars) or 'default'"
+                ));
+            }
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.policy = policy.to_string();
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-kernel-panic" => {
+            let [_, raw_val] = args else {
+                return ToolResponse::err("usage: set-kernel-panic <true|false>");
+            };
+            let Some(val) = parse_bool_arg(raw_val) else {
+                return ToolResponse::err(format!(
+                    "invalid boolean value '{raw_val}'; expected true or false"
+                ));
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.disable_kernel_panic = val;
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-safety" => {
+            if args.len() != 2 && args.len() != 3 {
+                return ToolResponse::err("usage: set-safety <true|false> [temp_c]");
+            }
+            let Some(enabled) = parse_bool_arg(&args[1]) else {
+                return ToolResponse::err(format!(
+                    "invalid boolean value '{}'; expected true or false",
+                    args[1]
+                ));
+            };
+            let temp_c = if let Some(raw_temp) = args.get(2) {
+                let Ok(temp) = raw_temp.trim().parse::<i32>() else {
+                    return ToolResponse::err(format!(
+                        "invalid safety temperature '{raw_temp}'; expected integer {MIN_SAFETY_TEMP_C}..={MAX_SAFETY_TEMP_C}"
+                    ));
+                };
+                if !(MIN_SAFETY_TEMP_C..=MAX_SAFETY_TEMP_C).contains(&temp) {
+                    return ToolResponse::err(format!(
+                        "safety temperature {temp} out of range ({MIN_SAFETY_TEMP_C}..={MAX_SAFETY_TEMP_C})"
+                    ));
+                }
+                Some(temp)
+            } else {
+                None
+            };
+
+            let mut cfg = load_normalized_config(paths.config_path);
+            cfg.safety_enabled = enabled;
+            if let Some(temp) = temp_c {
+                cfg.safety_temp_c = temp;
+            }
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "toggle-pkg" => {
+            let [_, raw_pkg] = args else {
+                return ToolResponse::err("usage: toggle-pkg <pkg>");
+            };
+            let pkg = match validate_target_package(raw_pkg) {
+                Ok(p) => p,
+                Err(err) => return ToolResponse::err(err),
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            if let Some(pos) = cfg.packages.iter().position(|p| p == &pkg) {
+                cfg.packages.remove(pos);
+            } else {
+                cfg.packages.push(pkg);
+                cfg.packages.sort();
+                cfg.packages.dedup();
+            }
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "set-pkg" => {
+            let [_, raw_pkg, raw_enabled] = args else {
+                return ToolResponse::err("usage: set-pkg <pkg> <true|false>");
+            };
+            let pkg = match validate_target_package(raw_pkg) {
+                Ok(p) => p,
+                Err(err) => return ToolResponse::err(err),
+            };
+            let Some(enabled) = parse_bool_arg(raw_enabled) else {
+                return ToolResponse::err(format!(
+                    "invalid boolean value '{raw_enabled}'; expected true or false"
+                ));
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            if enabled {
+                if !cfg.packages.iter().any(|p| p == &pkg) {
+                    cfg.packages.push(pkg);
+                    cfg.packages.sort();
+                    cfg.packages.dedup();
+                }
+            } else {
+                cfg.packages.retain(|p| p != &pkg);
+            }
+            if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                return ToolResponse::err(format!("failed to save thermal config: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "restore" => {
+            if args.len() != 1 {
+                return ToolResponse::err("usage: restore");
+            }
+            let _lock = match ThermalFileLock::acquire(paths.lock_path) {
+                Ok(guard) => guard,
+                Err(err) => {
+                    return ToolResponse::err(format!("failed to acquire thermal lock: {err}"));
+                }
+            };
+            let mut cfg = load_normalized_config(paths.config_path);
+            if cfg.mode == ThermalMode::Static {
+                cfg.mode = ThermalMode::Off;
+                if let Err(err) = save_json_atomic(paths.config_path, &cfg) {
+                    return ToolResponse::err(format!("failed to save thermal config: {err}"));
+                }
+            }
+            if should_invoke_disengage(
+                platform,
+                paths.state_path,
+                paths.active_marker,
+                paths.safety_marker,
+                true,
+            ) && let Err(err) = disengage_with_platform(
+                platform,
+                DisengageReason::Manual,
+                paths.state_path,
+                paths.active_marker,
+                paths.safety_marker,
+                thermalcore_enabled,
+            ) {
+                return ToolResponse::err(format!("failed to restore thermals: {err}"));
+            }
+            notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        other => ToolResponse::err(format!("unknown thermal subcommand: {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archconfig::thermal::ThermalMode;
     use std::path::PathBuf;
 
     #[derive(Default)]
@@ -3353,5 +4628,550 @@ mod tests {
         assert!(!state_path.exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn s(args: &[&str]) -> Vec<String> {
+        args.iter().map(|v| (*v).to_string()).collect()
+    }
+
+    #[test]
+    fn thermal_cli_mutates_and_validates_all_subcommands() {
+        let dir = temp_dir_for("cli_subcommands");
+        let exp_config_path = dir.join("experimental.json");
+        let config_path = dir.join("thermal.json");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let lock_path = dir.join(".thermal.lock");
+        let paths = ThermalPaths {
+            exp_config_path: &exp_config_path,
+            config_path: &config_path,
+            state_path: &state_path,
+            active_marker: &active_marker,
+            safety_marker: &safety_marker,
+            lock_path: &lock_path,
+        };
+        save_json_atomic(
+            &exp_config_path,
+            &ExperimentalConfig {
+                game_spoofer: false,
+                thermal_killer: true,
+            },
+        )
+        .unwrap();
+
+        let mut platform = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: Some(33.0),
+            soc_temp_c: Some(41.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+
+        assert!(!handle_cli_with(&s(&[]), &paths, &mut platform, true).ok);
+        assert!(handle_cli_with(&s(&["help"]), &paths, &mut platform, true).ok);
+        assert!(!handle_cli_with(&s(&["bogus"]), &paths, &mut platform, true).ok);
+
+        let status = handle_cli_with(&s(&["status"]), &paths, &mut platform, true);
+        assert!(status.ok);
+        assert_eq!(status.data["experimental_enabled"], true);
+        assert_eq!(status.data["config"]["mode"], "off");
+        assert_eq!(status.data["runtime"]["engaged"], false);
+        assert_eq!(status.data["capabilities"]["controllable_zone_count"], 1);
+
+        let r = handle_cli_with(&s(&["set-mode", "auto"]), &paths, &mut platform, true);
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["mode"], "auto");
+
+        let r = handle_cli_with(
+            &s(&["set-zone-action", "spoof", "30"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["zone_action"], "spoof");
+        assert_eq!(r.data["config"]["spoof_temp_c"], 30);
+
+        let r = handle_cli_with(
+            &s(&["set-zone-action", "disable"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["zone_action"], "disable");
+        assert_eq!(r.data["config"]["spoof_temp_c"], 30);
+
+        let r = handle_cli_with(
+            &s(&["set-stop-services", "false"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["stop_services"], false);
+
+        let r = handle_cli_with(
+            &s(&["set-soc-unlock", "false"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["soc_unlock"], false);
+
+        let r = handle_cli_with(
+            &s(&["set-policy", "step_wise"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["policy"], "step_wise");
+
+        let r = handle_cli_with(
+            &s(&["set-kernel-panic", "true"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["disable_kernel_panic"], true);
+
+        let r = handle_cli_with(
+            &s(&["set-safety", "true", "48"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["safety_enabled"], true);
+        assert_eq!(r.data["config"]["safety_temp_c"], 48);
+
+        let r = handle_cli_with(
+            &s(&["toggle-pkg", "com.example.game"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["packages"], serde_json::json!(["com.example.game"]));
+
+        let r = handle_cli_with(
+            &s(&["toggle-pkg", "com.example.game"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["packages"], serde_json::json!([]));
+
+        let r = handle_cli_with(
+            &s(&["set-pkg", "com.example.game", "true"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["packages"], serde_json::json!(["com.example.game"]));
+
+        let r = handle_cli_with(
+            &s(&["set-pkg", "com.other.game", "true"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(
+            r.data["config"]["packages"],
+            serde_json::json!(["com.example.game", "com.other.game"])
+        );
+
+        let r = handle_cli_with(
+            &s(&["set-pkg", "com.other.game", "false"]),
+            &paths,
+            &mut platform,
+            true,
+        );
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["packages"], serde_json::json!(["com.example.game"]));
+
+        // Engage Static, simulate safety trip, and verify restore switches Static -> Off,
+        // clears safety_tripped, restores hardware, and preserves packages.
+        let r = handle_cli_with(&s(&["set-mode", "static"]), &paths, &mut platform, true);
+        assert!(r.ok);
+        assert_eq!(r.data["config"]["mode"], "static");
+
+        let cfg_static = load_normalized_config(&config_path);
+        assert!(
+            engage_with_platform(
+                &mut platform,
+                &cfg_static,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap()
+        );
+        assert!(active_marker.exists());
+        assert_eq!(
+            platform.nodes["/sys/class/thermal/thermal_zone0/mode"],
+            "disabled"
+        );
+        write_marker(&safety_marker, "48\n").unwrap();
+        let mut tripped_snap = load_snapshot_if_present(&state_path).unwrap();
+        tripped_snap.safety_tripped = true;
+        persist_snapshot(&state_path, &tripped_snap);
+
+        let restored = handle_cli_with(&s(&["restore"]), &paths, &mut platform, true);
+        assert!(restored.ok);
+        assert_eq!(restored.data["config"]["mode"], "off");
+        assert_eq!(restored.data["config"]["packages"], serde_json::json!(["com.example.game"]));
+        assert_eq!(restored.data["runtime"]["engaged"], false);
+        assert_eq!(restored.data["runtime"]["safety_tripped"], false);
+        assert!(!active_marker.exists());
+        assert!(!safety_marker.exists());
+        assert_eq!(
+            platform.nodes["/sys/class/thermal/thermal_zone0/mode"],
+            "enabled"
+        );
+        assert!(platform.thermalcore_running);
+
+        // Explicitly re-selecting Static clears a prior Static safety trip.
+        write_marker(&safety_marker, "48\n").unwrap();
+        let stale_trip = ThermalRuntimeSnapshot {
+            engaged: false,
+            safety_tripped: true,
+            safety_tripped_temp_c: Some(48.0),
+            ..Default::default()
+        };
+        persist_snapshot(&state_path, &stale_trip);
+        let re_static = handle_cli_with(&s(&["set-mode", "static"]), &paths, &mut platform, true);
+        assert!(re_static.ok);
+        assert_eq!(re_static.data["runtime"]["safety_tripped"], false);
+        assert!(!safety_marker.exists());
+
+        // Restore in Auto mode clears safety_tripped while preserving Auto mode and packages.
+        let r = handle_cli_with(&s(&["set-mode", "auto"]), &paths, &mut platform, true);
+        assert!(r.ok);
+        write_marker(&safety_marker, "48\n").unwrap();
+        let restored_auto = handle_cli_with(&s(&["restore"]), &paths, &mut platform, true);
+        assert!(restored_auto.ok);
+        assert_eq!(restored_auto.data["config"]["mode"], "auto");
+        assert_eq!(restored_auto.data["runtime"]["safety_tripped"], false);
+        assert_eq!(
+            restored_auto.data["config"]["packages"],
+            serde_json::json!(["com.example.game"])
+        );
+
+        // Validation rejections
+        for bad in [
+            s(&["set-mode", "turbo"]),
+            s(&["set-mode"]),
+            s(&["set-zone-action", "freeze"]),
+            s(&["set-zone-action", "spoof", "19"]),
+            s(&["set-zone-action", "spoof", "41"]),
+            s(&["set-zone-action", "spoof", "abc"]),
+            s(&["set-stop-services", "maybe"]),
+            s(&["set-soc-unlock", "2"]),
+            s(&["set-kernel-panic", "nope"]),
+            s(&["set-safety", "true", "39"]),
+            s(&["set-safety", "true", "56"]),
+            s(&["set-safety", "true", "hot"]),
+            s(&["set-pkg", "com.google.android.gms", "true"]),
+            s(&["set-pkg", "zr.darkniusx", "true"]),
+            s(&["toggle-pkg", "com.google.android.gms"]),
+            s(&["toggle-pkg", "zr.darkniusx"]),
+            s(&["toggle-pkg", "invalidpkg"]),
+            s(&["set-policy", "../bad"]),
+            s(&["set-policy", "STEP_WISE"]),
+            s(&["set-policy", ""]),
+            s(&["set-policy", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]),
+        ] {
+            assert!(
+                !handle_cli_with(&bad, &paths, &mut platform, true).ok,
+                "expected rejection for args={bad:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_state_machine_grace_window_and_safety_hysteresis() {
+        let mut cfg = ThermalKillerConfig {
+            mode: ThermalMode::Auto,
+            safety_enabled: true,
+            safety_temp_c: 46,
+            packages: vec!["com.example.game".to_string()],
+            ..Default::default()
+        };
+        let mut state = ThermalWorkerState::default();
+        let t0 = Instant::now();
+
+        // Screen off with target focused does not engage.
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.example.game"),
+            false,
+            Some(36.0),
+            t0,
+        );
+        assert_eq!(step.action, WorkerAction::None);
+
+        // Target focused with screen awake engages immediately.
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.example.game"),
+            true,
+            Some(36.0),
+            t0,
+        );
+        assert_eq!(
+            step.action,
+            WorkerAction::Engage {
+                reason: "auto:com.example.game".to_string(),
+                active_package: Some("com.example.game".to_string()),
+            }
+        );
+        state.engaged = true;
+        state.active_mode = Some(ThermalMode::Auto);
+        state.active_package = Some("com.example.game".to_string());
+        state.active_config_sig = Some(EngagedConfigSignature::from_config(&cfg));
+
+        // Leaving target stays engaged during < 5 s grace.
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.android.launcher"),
+            true,
+            Some(36.0),
+            t0,
+        );
+        assert_eq!(step.action, WorkerAction::None);
+        assert!(state.grace_deadline.is_some());
+
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.android.launcher"),
+            true,
+            Some(36.0),
+            t0 + Duration::from_secs(4),
+        );
+        assert_eq!(step.action, WorkerAction::None);
+
+        // Returning to target cancels grace timer.
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.example.game"),
+            true,
+            Some(36.0),
+            t0 + Duration::from_secs(4),
+        );
+        assert_eq!(step.action, WorkerAction::None);
+        assert!(state.grace_deadline.is_none());
+
+        // Leaving again and waiting >= 5 s disengages with AutoExit.
+        let leave_at = t0 + Duration::from_secs(10);
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.android.launcher"),
+                true,
+                Some(36.0),
+                leave_at,
+            )
+            .action,
+            WorkerAction::None
+        );
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.android.launcher"),
+                true,
+                Some(36.0),
+                leave_at + Duration::from_secs(5),
+            )
+            .action,
+            WorkerAction::Disengage(DisengageReason::AutoExit)
+        );
+
+        // Live config change while engaged triggers Reconcile.
+        cfg.spoof_temp_c = 29;
+        let step = evaluate_worker_step(
+            &mut state,
+            true,
+            &cfg,
+            Some("com.example.game"),
+            true,
+            Some(36.0),
+            leave_at + Duration::from_secs(6),
+        );
+        assert_eq!(
+            step.action,
+            WorkerAction::Reconcile {
+                reason: "auto:com.example.game".to_string(),
+                active_package: Some("com.example.game".to_string()),
+            }
+        );
+        state.active_config_sig = Some(EngagedConfigSignature::from_config(&cfg));
+
+        // Mid-session battery temp None x 2 stays engaged; valid read resets; 3rd None disengages.
+        let ts = leave_at + Duration::from_secs(10);
+        assert_eq!(
+            evaluate_worker_step(&mut state, true, &cfg, Some("com.example.game"), true, None, ts)
+                .action,
+            WorkerAction::None
+        );
+        assert_eq!(state.consecutive_sensor_failures, 1);
+        assert_eq!(
+            evaluate_worker_step(&mut state, true, &cfg, Some("com.example.game"), true, None, ts)
+                .action,
+            WorkerAction::None
+        );
+        assert_eq!(state.consecutive_sensor_failures, 2);
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(38.0),
+                ts
+            )
+            .action,
+            WorkerAction::None
+        );
+        assert_eq!(state.consecutive_sensor_failures, 0);
+
+        for expected_failures in [1u8, 2u8] {
+            assert_eq!(
+                evaluate_worker_step(
+                    &mut state,
+                    true,
+                    &cfg,
+                    Some("com.example.game"),
+                    true,
+                    None,
+                    ts
+                )
+                .action,
+                WorkerAction::None
+            );
+            assert_eq!(state.consecutive_sensor_failures, expected_failures);
+        }
+        assert_eq!(
+            evaluate_worker_step(&mut state, true, &cfg, Some("com.example.game"), true, None, ts)
+                .action,
+            WorkerAction::Disengage(DisengageReason::SensorUnavailable)
+        );
+        assert_eq!(state.consecutive_sensor_failures, 0);
+
+        // Mid-session battery temp >= 46 C triggers SafetyTrip.
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(46.0),
+                ts
+            )
+            .action,
+            WorkerAction::Disengage(DisengageReason::SafetyTrip { temp_c: 46.0 })
+        );
+        state.engaged = false;
+        state.safety_tripped = true;
+        state.safety_tripped_temp_c = Some(46.0);
+
+        // Remains blocked at 44 C (> 46 - 3).
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(44.0),
+                ts
+            )
+            .action,
+            WorkerAction::None
+        );
+
+        // Auto mode clears safety_tripped at <= 43 C and re-engages immediately after clearing.
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(43.0),
+                ts
+            )
+            .action,
+            WorkerAction::ClearSafetyTrip
+        );
+        state.safety_tripped = false;
+        state.safety_tripped_temp_c = None;
+        assert_eq!(
+            evaluate_worker_step(
+                &mut state,
+                true,
+                &cfg,
+                Some("com.example.game"),
+                true,
+                Some(43.0),
+                ts
+            )
+            .action,
+            WorkerAction::Engage {
+                reason: "auto:com.example.game".to_string(),
+                active_package: Some("com.example.game".to_string()),
+            }
+        );
+
+        // Static mode stays tripped at <= 43 C until explicit restore / mode reset.
+        cfg.mode = ThermalMode::Static;
+        state.engaged = false;
+        state.safety_tripped = true;
+        state.safety_tripped_temp_c = Some(46.0);
+        assert_eq!(
+            evaluate_worker_step(&mut state, true, &cfg, None, true, Some(43.0), ts).action,
+            WorkerAction::None
+        );
+
+        // Disabling Experimental flag or switching mode Off disengages when active.
+        state.safety_tripped = false;
+        state.engaged = true;
+        assert_eq!(
+            evaluate_worker_step(&mut state, false, &cfg, None, true, Some(35.0), ts).action,
+            WorkerAction::Disengage(DisengageReason::ExperimentalDisabled)
+        );
+        cfg.mode = ThermalMode::Off;
+        assert_eq!(
+            evaluate_worker_step(&mut state, true, &cfg, None, true, Some(35.0), ts).action,
+            WorkerAction::Disengage(DisengageReason::ModeOff)
+        );
     }
 }
