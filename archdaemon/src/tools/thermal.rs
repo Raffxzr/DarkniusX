@@ -210,6 +210,7 @@ impl DisengageReason {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DisengageOutcome {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub restored: bool,
     pub paused_thermalcore: bool,
 }
@@ -280,6 +281,14 @@ pub trait ThermalPlatform {
 pub fn is_zone_protected(zone_type: &str) -> bool {
     let trimmed = zone_type.trim();
     trimmed.is_empty() || is_protected_thermal_zone_type(trimmed)
+}
+
+fn format_node_write_value(value: &str) -> std::borrow::Cow<'_, str> {
+    if value.ends_with('\n') {
+        std::borrow::Cow::Borrowed(value)
+    } else {
+        std::borrow::Cow::Owned(format!("{value}\n"))
+    }
 }
 
 fn sanitize_battery_temp(raw: Option<f32>) -> Option<f32> {
@@ -533,7 +542,8 @@ impl ThermalPlatform for LiveThermalPlatform {
             return Err(format!("node does not exist: {path}"));
         }
         chmod_0644(p);
-        fs::write(p, value).map_err(|err| format!("failed to write {path}: {err}"))
+        let formatted = format_node_write_value(value);
+        fs::write(p, formatted.as_bytes()).map_err(|err| format!("failed to write {path}: {err}"))
     }
 
     fn write_spoof_backing_file(&mut self, temp_mc: i64) -> Result<(), String> {
@@ -990,7 +1000,10 @@ fn parse_gpufreq_power_limited_states(content: &str) -> BTreeMap<String, String>
     states
 }
 
-fn enforce_safety_reenable<P: ThermalPlatform>(platform: &mut P) {
+fn enforce_safety_reenable<P: ThermalPlatform>(
+    platform: &mut P,
+    snapshot: Option<&ThermalRuntimeSnapshot>,
+) {
     for zone in platform.list_thermal_zones() {
         if is_zone_protected(&zone.zone_type) || zone.protected || zone.mode.is_none() {
             continue;
@@ -1040,40 +1053,45 @@ fn enforce_safety_reenable<P: ThermalPlatform>(platform: &mut P) {
         }
     }
 
-    for (table_path, max_index) in [
-        (MTK_GPUFREQ_V2_LIMIT_TABLE, 10u32),
-        (MTK_GPUFREQ_LIMIT_TABLE, 8u32),
+    for (table_path, max_index, snap_orig) in [
+        (
+            MTK_GPUFREQ_V2_LIMIT_TABLE,
+            10u32,
+            snapshot.map(|s| &s.gpufreq_v2_limit_table_orig),
+        ),
+        (
+            MTK_GPUFREQ_LIMIT_TABLE,
+            8u32,
+            snapshot.map(|s| &s.gpufreq_limit_table_orig),
+        ),
     ] {
         if !platform.path_exists(table_path) {
             continue;
         }
-        let parsed = platform
+        let mut indices: BTreeSet<u32> = platform
             .read_node(table_path)
-            .map(|content| parse_limit_table_rows(&content, max_index))
+            .map(|content| parse_limit_table_rows(&content, max_index).into_keys().collect())
             .unwrap_or_default();
-        if !parsed.is_empty() {
-            for idx in parsed.keys() {
-                if let Err(err) = platform.write_node(table_path, &format!("{idx} 1 1")) {
-                    crate::log_warn!(
-                        "tools::thermal",
-                        "safety re-enable limit_table failed path={} idx={} err={}",
-                        table_path,
-                        idx,
-                        err
-                    );
-                }
-            }
-        } else {
-            for idx in 0..=max_index {
-                if let Err(err) = platform.write_node(table_path, &format!("{idx} 1 1")) {
-                    crate::log_warn!(
-                        "tools::thermal",
-                        "safety re-enable limit_table fallback failed path={} idx={} err={}",
-                        table_path,
-                        idx,
-                        err
-                    );
-                }
+        if let Some(orig) = snap_orig {
+            indices.extend(orig.keys().copied());
+        }
+        if indices.is_empty() {
+            crate::log_warn!(
+                "tools::thermal",
+                "safety re-enable skipped unparseable limit_table path={}",
+                table_path
+            );
+            continue;
+        }
+        for idx in indices {
+            if let Err(err) = platform.write_node(table_path, &format!("{idx} 1 1")) {
+                crate::log_warn!(
+                    "tools::thermal",
+                    "safety re-enable limit_table failed path={} idx={} err={}",
+                    table_path,
+                    idx,
+                    err
+                );
             }
         }
     }
@@ -1107,18 +1125,27 @@ fn enforce_safety_reenable<P: ThermalPlatform>(platform: &mut P) {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct RestoreOutcome {
+    had_mutations: bool,
+    had_errors: bool,
+}
+
 fn restore_snapshot_hardware<P: ThermalPlatform>(
     platform: &mut P,
     snapshot: &ThermalRuntimeSnapshot,
     active_marker: &Path,
-) -> bool {
+    safety_trip: bool,
+) -> RestoreOutcome {
     let existing_mounts = platform.list_spoof_mounts();
-    let needs_restore =
+    let had_mutations =
         has_recorded_mutations(snapshot) || !existing_mounts.is_empty() || active_marker.exists();
+    let mut had_errors = false;
 
     // Restore kernel panic sysctls first so crash behavior returns promptly.
     for (path, orig_val) in &snapshot.kernel_panics {
         if let Err(err) = platform.write_node(path, orig_val) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "kernel panic restore failed path={} err={}",
@@ -1141,6 +1168,7 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
         };
         for cpu in cpus {
             if let Err(err) = platform.write_node(XIAOMI_CPU_LIMITS_PATH, &format!("{cpu} 0")) {
+                had_errors = true;
                 crate::log_warn!(
                     "tools::thermal",
                     "xiaomi cpu_limits restore failed cpu={} err={}",
@@ -1154,6 +1182,7 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
     // Restore MediaTek PPM, GPU tables, and snapshotted SoC sysfs/procfs nodes.
     for (idx, orig_val) in &snapshot.ppm_policies {
         if let Err(err) = platform.write_node(MTK_PPM_POLICY_STATUS, &format!("{idx} {orig_val}")) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "ppm restore failed idx={} err={}",
@@ -1165,12 +1194,32 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
 
     if snapshot.gpufreq_v2_limit_table_touched {
         for (idx, orig_pair) in &snapshot.gpufreq_v2_limit_table_orig {
-            let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
+            if let Err(err) =
+                platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, &format!("{idx} {orig_pair}"))
+            {
+                had_errors = true;
+                crate::log_warn!(
+                    "tools::thermal",
+                    "gpufreqv2 limit_table restore failed idx={} err={}",
+                    idx,
+                    err
+                );
+            }
         }
     }
     if snapshot.gpufreq_limit_table_touched {
         for (idx, orig_pair) in &snapshot.gpufreq_limit_table_orig {
-            let _ = platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
+            if let Err(err) =
+                platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, &format!("{idx} {orig_pair}"))
+            {
+                had_errors = true;
+                crate::log_warn!(
+                    "tools::thermal",
+                    "gpufreq limit_table restore failed idx={} err={}",
+                    idx,
+                    err
+                );
+            }
         }
     }
     if snapshot.gpufreq_power_limited_touched {
@@ -1180,12 +1229,23 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
                 .get(knob)
                 .map(String::as_str)
                 .unwrap_or("0");
-            let _ = platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} {orig_val}"));
+            if let Err(err) =
+                platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} {orig_val}"))
+            {
+                had_errors = true;
+                crate::log_warn!(
+                    "tools::thermal",
+                    "gpufreq_power_limited restore failed knob={} err={}",
+                    knob,
+                    err
+                );
+            }
         }
     }
 
     for (path, orig_val) in &snapshot.sysfs_values {
         if let Err(err) = platform.write_node(path, orig_val) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "sysfs restore failed path={} err={}",
@@ -1195,21 +1255,13 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
         }
     }
 
-    if snapshot.thermalservice_overridden
-        && let Err(err) = platform.thermalservice_reset()
-    {
-        crate::log_warn!("tools::thermal", "thermalservice reset failed err={}", err);
-    }
-
-    for svc in &snapshot.stopped_services {
-        if let Err(err) = platform.start_service(svc) {
-            crate::log_warn!("tools::thermal", "start service failed svc={} err={}", svc, err);
-        }
-    }
-
+    // Restore zone policies/modes, detach spoof bind mounts, remove backing file,
+    // and enforce safe re-enable values strictly before restarting thermal services
+    // so vendor daemons never reopen a still-spoofed /temp fd or see disabled zones.
     for (zone_path, orig_policy) in &snapshot.zone_policies {
         let policy_path = format!("{zone_path}/policy");
         if let Err(err) = platform.write_node(&policy_path, orig_policy) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "zone policy restore failed path={} err={}",
@@ -1222,6 +1274,7 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
     for (zone_path, orig_mode) in &snapshot.zone_modes {
         let mode_path = format!("{zone_path}/mode");
         if let Err(err) = platform.write_node(&mode_path, orig_mode) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "zone mode restore failed path={} err={}",
@@ -1240,6 +1293,7 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
     }
     for mount_target in &all_mounts {
         if let Err(err) = platform.unmount(mount_target) {
+            had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
                 "unmount failed target={} err={}",
@@ -1253,6 +1307,7 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
         || platform.path_exists(THERMAL_SPOOF_BACKING_PATH))
         && let Err(err) = platform.remove_spoof_backing_file()
     {
+        had_errors = true;
         crate::log_warn!(
             "tools::thermal",
             "failed to remove spoof backing file err={}",
@@ -1260,7 +1315,28 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
         );
     }
 
-    needs_restore
+    if safety_trip {
+        enforce_safety_reenable(platform, Some(snapshot));
+    }
+
+    if snapshot.thermalservice_overridden
+        && let Err(err) = platform.thermalservice_reset()
+    {
+        had_errors = true;
+        crate::log_warn!("tools::thermal", "thermalservice reset failed err={}", err);
+    }
+
+    for svc in &snapshot.stopped_services {
+        if let Err(err) = platform.start_service(svc) {
+            had_errors = true;
+            crate::log_warn!("tools::thermal", "start service failed svc={} err={}", svc, err);
+        }
+    }
+
+    RestoreOutcome {
+        had_mutations,
+        had_errors,
+    }
 }
 
 fn checkpoint_or_rollback<P, F>(
@@ -1279,9 +1355,17 @@ where
     match persist(state_path, snapshot) {
         Ok(()) => Ok(()),
         Err(err) => {
-            let _ = restore_snapshot_hardware(platform, snapshot, active_marker);
+            let outcome = restore_snapshot_hardware(platform, snapshot, active_marker, false);
             remove_marker(active_marker);
-            remove_marker(state_path);
+            if outcome.had_errors {
+                crate::log_warn!(
+                    "tools::thermal",
+                    "rollback had restore errors; preserving {} for retry/manual recovery",
+                    state_path.display()
+                );
+            } else {
+                remove_marker(state_path);
+            }
             if (snapshot.paused_thermalcore || inherited_paused_thermalcore)
                 && thermalcore_enabled
                 && let Err(restart_err) = platform.restart_thermalcore()
@@ -1863,10 +1947,11 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
         DisengageReason::Manual | DisengageReason::ModeOff | DisengageReason::ExperimentalDisabled
     );
 
-    let needs_restore = restore_snapshot_hardware(platform, &snapshot, active_marker);
+    let restore_outcome =
+        restore_snapshot_hardware(platform, &snapshot, active_marker, is_safety_trip);
+    let needs_restore = restore_outcome.had_mutations;
 
     if let DisengageReason::SafetyTrip { temp_c } = &reason {
-        enforce_safety_reenable(platform);
         let temp_label = format_temp_c(*temp_c);
         if let Err(err) = write_marker(safety_marker, &format!("{temp_label}\n")) {
             crate::log_warn!("tools::thermal", "failed to write safety marker err={}", err);
@@ -1898,8 +1983,18 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
             DisengageReason::SafetyTrip { temp_c } => (true, Some(*temp_c)),
             DisengageReason::Manual
             | DisengageReason::ModeOff
-            | DisengageReason::ExperimentalDisabled
-            | DisengageReason::SensorUnavailable => (false, None),
+            | DisengageReason::ExperimentalDisabled => (false, None),
+            DisengageReason::SensorUnavailable => {
+                let keep_tripped = snapshot.safety_tripped || safety_marker.exists();
+                (
+                    keep_tripped,
+                    if keep_tripped {
+                        snapshot.safety_tripped_temp_c
+                    } else {
+                        None
+                    },
+                )
+            }
             DisengageReason::AutoExit
             | DisengageReason::Shutdown
             | DisengageReason::Reconcile => (
@@ -1977,8 +2072,10 @@ pub fn reconcile_engaged_config<P: ThermalPlatform>(
             Ok(true)
         }
         Ok(false) => {
-            if load_snapshot_if_present(state_path).is_some_and(|s| s.safety_tripped) {
-                enforce_safety_reenable(platform);
+            if let Some(snap) = load_snapshot_if_present(state_path)
+                && snap.safety_tripped
+            {
+                enforce_safety_reenable(platform, Some(&snap));
             }
             if paused && thermalcore_enabled && !platform.is_thermalcore_running() {
                 let _ = platform.restart_thermalcore();
@@ -2093,8 +2190,7 @@ pub fn build_status_with_platform<P: ThermalPlatform>(
 
     let engaged = snapshot.engaged || active_marker.exists();
     let safety_tripped = snapshot.safety_tripped || safety_marker.exists();
-    let is_spoofing = engaged
-        && (snapshot.zone_action == ThermalZoneAction::Spoof || !snapshot.spoofed_mounts.is_empty());
+    let is_spoofing = engaged && !snapshot.spoofed_mounts.is_empty();
 
     let mut active_zones = BTreeSet::new();
     for path in snapshot.zone_modes.keys() {
@@ -2379,6 +2475,8 @@ fn sync_worker_state_from_snapshot(
 
     if let Some(snap) = disk_snap {
         state.safety_sensor_unavailable = snap.safety_sensor_unavailable;
+    } else {
+        state.safety_sensor_unavailable = false;
     }
 }
 
@@ -3228,23 +3326,26 @@ fn handle_cli_with<P: ThermalPlatform>(
             }
 
             if mode == ThermalMode::Off {
-                if let Ok(_lock) = ThermalFileLock::acquire(paths.lock_path)
-                    && should_invoke_disengage(
-                        platform,
-                        paths.state_path,
-                        paths.active_marker,
-                        paths.safety_marker,
-                        true,
-                    )
-                    && let Err(err) = disengage_with_platform(
-                        platform,
-                        DisengageReason::ModeOff,
-                        paths.state_path,
-                        paths.active_marker,
-                        paths.safety_marker,
-                        thermalcore_enabled,
-                    )
-                {
+                let _lock = match ThermalFileLock::acquire(paths.lock_path) {
+                    Ok(guard) => guard,
+                    Err(err) => {
+                        return ToolResponse::err(format!("failed to acquire thermal lock: {err}"));
+                    }
+                };
+                if should_invoke_disengage(
+                    platform,
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                    true,
+                ) && let Err(err) = disengage_with_platform(
+                    platform,
+                    DisengageReason::ModeOff,
+                    paths.state_path,
+                    paths.active_marker,
+                    paths.safety_marker,
+                    thermalcore_enabled,
+                ) {
                     return ToolResponse::err(format!("failed to restore thermals: {err}"));
                 }
             } else if mode == ThermalMode::Static
@@ -3525,6 +3626,8 @@ mod tests {
         thermalcore_restart_count: usize,
         notifications: Vec<(String, String)>,
         fail_writes: Vec<String>,
+        fail_unmounts: Vec<String>,
+        events: Vec<String>,
     }
 
     impl MockThermalPlatform {
@@ -3559,6 +3662,7 @@ mod tests {
 
         fn write_node(&mut self, path: &str, value: &str) -> Result<(), String> {
             self.writes.push((path.to_string(), value.to_string()));
+            self.events.push(format!("write:{path}={value}"));
             if self.fail_writes.iter().any(|p| p == path) {
                 return Err(format!("mock write error on {path}"));
             }
@@ -3583,6 +3687,7 @@ mod tests {
         }
 
         fn remove_spoof_backing_file(&mut self) -> Result<(), String> {
+            self.events.push("remove_spoof_backing".to_string());
             self.spoof_backing_content = None;
             Ok(())
         }
@@ -3599,7 +3704,11 @@ mod tests {
         }
 
         fn unmount(&mut self, target: &str) -> Result<(), String> {
+            self.events.push(format!("unmount:{target}"));
             self.unmounts.push(target.to_string());
+            if self.fail_unmounts.iter().any(|p| p == target) {
+                return Err(format!("mock unmount error on {target}"));
+            }
             self.mounts.retain(|m| m != target);
             Ok(())
         }
@@ -3614,6 +3723,7 @@ mod tests {
         }
 
         fn start_service(&mut self, name: &str) -> Result<(), String> {
+            self.events.push(format!("start_service:{name}"));
             self.started_services.push(name.to_string());
             Ok(())
         }
@@ -3625,6 +3735,7 @@ mod tests {
         }
 
         fn thermalservice_reset(&mut self) -> Result<(), String> {
+            self.events.push("thermalservice_reset".to_string());
             self.thermalservice_calls.push("reset".to_string());
             Ok(())
         }
@@ -4419,8 +4530,7 @@ mod tests {
             ..Default::default()
         };
 
-        // Case A: Unparseable table output must not be clobbered on engage;
-        // safety cutoff must still force explicit safe re-enable rows.
+        // Case A: Unparseable table output must not be clobbered on engage or safety cutoff.
         let mut unparseable = MockThermalPlatform {
             battery_temp_c: Some(34.0),
             ..Default::default()
@@ -4462,22 +4572,55 @@ mod tests {
             true,
         )
         .unwrap();
-        for i in 0..=10 {
-            assert!(
-                unparseable
-                    .writes
-                    .contains(&(MTK_GPUFREQ_V2_LIMIT_TABLE.to_string(), format!("{i} 1 1"))),
-                "expected safety fallback write for gpufreqv2 idx {i}"
-            );
-        }
-        for i in 0..=8 {
-            assert!(
-                unparseable
-                    .writes
-                    .contains(&(MTK_GPUFREQ_LIMIT_TABLE.to_string(), format!("{i} 1 1"))),
-                "expected safety fallback write for gpufreq idx {i}"
-            );
-        }
+        assert!(
+            !unparseable
+                .writes
+                .iter()
+                .any(|(p, _)| p == MTK_GPUFREQ_V2_LIMIT_TABLE || p == MTK_GPUFREQ_LIMIT_TABLE),
+            "safety re-enable must not blindly write indices on unparseable limit tables: {:?}",
+            unparseable.writes
+        );
+
+        // Case A2: Unparseable live read still re-enables snapshotted orig indices only.
+        let mut snap_only_v2 = BTreeMap::new();
+        snap_only_v2.insert(0u32, "1 1".to_string());
+        snap_only_v2.insert(3u32, "0 1".to_string());
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                gpufreq_v2_limit_table_touched: true,
+                gpufreq_v2_limit_table_orig: snap_only_v2,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        unparseable.writes.clear();
+        let _ = disengage_with_platform(
+            &mut unparseable,
+            DisengageReason::SafetyTrip { temp_c: 47.0 },
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        let v2_safety_writes: Vec<String> = unparseable
+            .writes
+            .iter()
+            .filter(|(p, _)| p == MTK_GPUFREQ_V2_LIMIT_TABLE)
+            .map(|(_, v)| v.clone())
+            .collect();
+        assert!(v2_safety_writes.contains(&"0 1 1".to_string()));
+        assert!(v2_safety_writes.contains(&"3 1 1".to_string()));
+        assert!(!v2_safety_writes.contains(&"1 1 1".to_string()));
+        assert!(!v2_safety_writes.contains(&"2 1 1".to_string()));
+        assert!(
+            !unparseable
+                .writes
+                .iter()
+                .any(|(p, _)| p == MTK_GPUFREQ_LIMIT_TABLE)
+        );
 
         // Case B: Formatted MediaTek rows are parsed, snapshotted, updated, and restored.
         let mut formatted = MockThermalPlatform {
@@ -5554,6 +5697,379 @@ mod tests {
             load_normalized_config(&config_path).packages,
             vec!["com.example.game".to_string()]
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disengage_and_safety_trip_restore_and_unmount_before_restarting_services() {
+        let dir = temp_dir_for("restore_order");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: 32,
+            policy: "user_space".to_string(),
+            stop_services: true,
+            soc_unlock: true,
+            ..Default::default()
+        };
+
+        for is_safety in [false, true] {
+            let mut plat = MockThermalPlatform {
+                zones: base_zones(),
+                running_services: vec!["mi_thermald".to_string()],
+                battery_temp_c: Some(34.0),
+                thermalcore_running: true,
+                ..Default::default()
+            };
+            plat.nodes.insert(MTK_EARA_ENABLE.to_string(), "1".to_string());
+            assert!(
+                engage_with_platform(
+                    &mut plat,
+                    &cfg,
+                    "static",
+                    None,
+                    &state_path,
+                    &active_marker,
+                    &safety_marker,
+                    true,
+                )
+                .unwrap()
+            );
+            plat.events.clear();
+
+            let reason = if is_safety {
+                DisengageReason::SafetyTrip { temp_c: 47.0 }
+            } else {
+                DisengageReason::Manual
+            };
+            let outcome = disengage_with_platform(
+                &mut plat,
+                reason,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .unwrap();
+            assert!(outcome.restored);
+
+            let reset_idx = plat
+                .events
+                .iter()
+                .position(|e| e == "thermalservice_reset")
+                .expect("expected thermalservice_reset");
+            let svc_idx = plat
+                .events
+                .iter()
+                .position(|e| e == "start_service:mi_thermald")
+                .expect("expected start_service:mi_thermald");
+            let first_restart = reset_idx.min(svc_idx);
+
+            let policy_idx = plat
+                .events
+                .iter()
+                .position(|e| e == "write:/sys/class/thermal/thermal_zone0/policy=step_wise")
+                .expect("expected zone policy restore");
+            let unmount_idx = plat
+                .events
+                .iter()
+                .position(|e| e == "unmount:/sys/class/thermal/thermal_zone0/temp")
+                .expect("expected spoof unmount");
+            let backing_idx = plat
+                .events
+                .iter()
+                .position(|e| e == "remove_spoof_backing")
+                .expect("expected spoof backing removal");
+            assert!(policy_idx < first_restart, "events={:?}", plat.events);
+            assert!(unmount_idx < first_restart, "events={:?}", plat.events);
+            assert!(backing_idx < first_restart, "events={:?}", plat.events);
+
+            if is_safety {
+                let eara_safety_idx = plat
+                    .events
+                    .iter()
+                    .rposition(|e| e == &format!("write:{MTK_EARA_ENABLE}=1"))
+                    .expect("expected safety re-enable write");
+                assert!(eara_safety_idx < first_restart, "events={:?}", plat.events);
+                let mode_safety_idx = plat
+                    .events
+                    .iter()
+                    .rposition(|e| e == "write:/sys/class/thermal/thermal_zone0/mode=enabled")
+                    .expect("expected safety zone mode write");
+                assert!(mode_safety_idx < first_restart, "events={:?}", plat.events);
+            }
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn format_node_write_value_appends_single_trailing_newline() {
+        assert_eq!(format_node_write_value("0").as_ref(), "0\n");
+        assert_eq!(format_node_write_value("1 1").as_ref(), "1 1\n");
+        assert_eq!(format_node_write_value("0\n").as_ref(), "0\n");
+        assert_eq!(format_node_write_value("").as_ref(), "\n");
+    }
+
+    #[test]
+    fn status_hides_soc_temp_only_when_spoof_mounts_exist() {
+        let dir = temp_dir_for("soc_spoof_status");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: 32,
+            ..Default::default()
+        };
+        let plat = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: Some(34.0),
+            soc_temp_c: Some(55.0),
+            ..Default::default()
+        };
+
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                zone_action: ThermalZoneAction::Spoof,
+                spoof_temp_c: Some(32),
+                spoofed_mounts: Vec::new(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let no_mounts = build_status_with_platform(
+            &plat,
+            true,
+            &cfg,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+        );
+        assert_eq!(no_mounts.runtime.soc_temp_c, Some(55.0));
+
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                zone_action: ThermalZoneAction::Spoof,
+                spoof_temp_c: Some(32),
+                spoofed_mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let with_mount = build_status_with_platform(
+            &plat,
+            true,
+            &cfg,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+        );
+        assert_eq!(with_mount.runtime.soc_temp_c, None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checkpoint_or_rollback_preserves_state_path_on_restore_error() {
+        let dir = temp_dir_for("rollback_partial_error");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+
+        let mut zone_modes = BTreeMap::new();
+        zone_modes.insert(
+            "/sys/class/thermal/thermal_zone0".to_string(),
+            "enabled".to_string(),
+        );
+        let snap = ThermalRuntimeSnapshot {
+            engaged: true,
+            zone_action: ThermalZoneAction::Spoof,
+            zone_modes,
+            spoofed_mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            ..Default::default()
+        };
+
+        // Case 1: write failure during rollback preserves state_path.
+        save_json_atomic(&state_path, &snap).unwrap();
+        write_marker(&active_marker, "1\n").unwrap();
+        let mut write_fail_plat = MockThermalPlatform {
+            zones: base_zones(),
+            mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            fail_writes: vec!["/sys/class/thermal/thermal_zone0/mode".to_string()],
+            ..Default::default()
+        };
+        let mut fail_persist = |_p: &Path, _s: &ThermalRuntimeSnapshot| {
+            Err(io::Error::new(io::ErrorKind::Other, "disk full"))
+        };
+        assert!(
+            checkpoint_or_rollback(
+                &mut write_fail_plat,
+                &snap,
+                &state_path,
+                &active_marker,
+                false,
+                true,
+                &mut fail_persist,
+            )
+            .is_err()
+        );
+        assert!(state_path.exists());
+        assert!(!active_marker.exists());
+
+        // Case 2: unmount failure during rollback preserves state_path.
+        write_marker(&active_marker, "1\n").unwrap();
+        let mut unmount_fail_plat = MockThermalPlatform {
+            zones: base_zones(),
+            mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            fail_unmounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            ..Default::default()
+        };
+        assert!(
+            checkpoint_or_rollback(
+                &mut unmount_fail_plat,
+                &snap,
+                &state_path,
+                &active_marker,
+                false,
+                true,
+                &mut fail_persist,
+            )
+            .is_err()
+        );
+        assert!(state_path.exists());
+        assert!(!active_marker.exists());
+
+        // Case 3: clean rollback removes state_path and active_marker.
+        write_marker(&active_marker, "1\n").unwrap();
+        let mut clean_plat = MockThermalPlatform {
+            zones: base_zones(),
+            mounts: vec!["/sys/class/thermal/thermal_zone0/temp".to_string()],
+            ..Default::default()
+        };
+        assert!(
+            checkpoint_or_rollback(
+                &mut clean_plat,
+                &snap,
+                &state_path,
+                &active_marker,
+                false,
+                true,
+                &mut fail_persist,
+            )
+            .is_err()
+        );
+        assert!(!state_path.exists());
+        assert!(!active_marker.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sensor_unavailable_preserves_safety_marker_and_sync_clears_stale_flag() {
+        let dir = temp_dir_for("sensor_unavail_safety");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let mut plat = MockThermalPlatform {
+            zones: base_zones(),
+            ..Default::default()
+        };
+
+        // Sub-case A: safety_marker exists with snapshot trip temp -> preserved.
+        write_marker(&safety_marker, "46\n").unwrap();
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                safety_tripped: true,
+                safety_tripped_temp_c: Some(46.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SensorUnavailable,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        let snap_a = load_snapshot_if_present(&state_path).unwrap();
+        assert!(snap_a.safety_tripped);
+        assert_eq!(snap_a.safety_tripped_temp_c, Some(46.0));
+        assert!(snap_a.safety_sensor_unavailable);
+
+        // Sub-case B: safety_marker exists even when snapshot flag was false -> preserved with snapshot temp.
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                safety_tripped: false,
+                safety_tripped_temp_c: Some(44.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SensorUnavailable,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        let snap_b = load_snapshot_if_present(&state_path).unwrap();
+        assert!(snap_b.safety_tripped);
+        assert_eq!(snap_b.safety_tripped_temp_c, Some(44.0));
+        assert!(snap_b.safety_sensor_unavailable);
+
+        // Sub-case C: no safety_marker and snapshot false -> cleared.
+        remove_marker(&safety_marker);
+        save_json_atomic(
+            &state_path,
+            &ThermalRuntimeSnapshot {
+                engaged: true,
+                safety_tripped: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SensorUnavailable,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+        )
+        .unwrap();
+        let snap_c = load_snapshot_if_present(&state_path).unwrap();
+        assert!(!snap_c.safety_tripped);
+        assert_eq!(snap_c.safety_tripped_temp_c, None);
+        assert!(snap_c.safety_sensor_unavailable);
+
+        // Sub-case D: sync clears stale safety_sensor_unavailable when state_path is removed.
+        let mut state = ThermalWorkerState {
+            safety_sensor_unavailable: true,
+            ..Default::default()
+        };
+        remove_marker(&state_path);
+        sync_worker_state_from_snapshot(&mut state, &state_path, &active_marker, &safety_marker);
+        assert!(!state.safety_sensor_unavailable);
+        assert!(!state.safety_tripped);
 
         let _ = fs::remove_dir_all(&dir);
     }
