@@ -63,5 +63,8 @@ done
 rm -f "$MODULE_CONFIG/java.lock"
 rm -f "$MODULE_CONFIG/API/.lock"
 rm -f "$MODULE_CONFIG/API/spoof_zygisk_alive"
+rm -f "$MODULE_CONFIG/API/thermal_killer_active"
+rm -f "$MODULE_CONFIG/API/thermal_killer_safety_tripped"
+rm -f "$MODULE_CONFIG/API/thermal_killer_state.json"
 
 exit 0
