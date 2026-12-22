@@ -711,7 +711,7 @@ fun SpoofScreen(
                                     PackageIconImage(
                                         packageName = app.packageName,
                                         contentDescription = app.label,
-                                        modifier = Modifier.size(40.dp)
+                                        size = 40.dp
                                     )
                                 },
                                 headlineContent = {
