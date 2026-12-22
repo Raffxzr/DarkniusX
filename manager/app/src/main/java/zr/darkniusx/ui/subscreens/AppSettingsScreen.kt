@@ -99,6 +99,7 @@ import zr.darkniusx.ui.util.DebugUtils
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.component.ExpressiveSliderItem
 import zr.darkniusx.data.DarkniusToolsRepository
+import zr.darkniusx.ui.screens.ToolBadgePill
 import zr.darkniusx.ui.viewmodel.AppSettingsViewModel
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 import zr.darkniusx.ui.viewmodel.ToolsViewModel
@@ -126,6 +127,10 @@ fun AppSettingsScreen(
             if (exp.gameSpoofer) {
                 withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
                     .onSuccess { toolsViewModel.updateSpoof(it) }
+            }
+            if (exp.thermalKiller) {
+                withContext(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
+                    .onSuccess { toolsViewModel.updateThermal(it) }
             }
         }
     }
@@ -376,6 +381,99 @@ fun AppSettingsScreen(
                                         packageName?.let { viewModel.updateSetting(it, "dnd_on_gaming", value) }
                                     }
                                 )
+                            }
+                            val thermalExpEnabled = toolsViewModel.experimentalStatus?.thermalKiller == true
+                            val pkgForThermal = packageName
+                            if (thermalExpEnabled && pkgForThermal != null &&
+                                !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForThermal, appDetails.second?.uid)
+                            ) {
+                                val thermalState = toolsViewModel.thermalStatus
+                                val isThermalEnabled = thermalState?.config?.packages?.contains(pkgForThermal) == true
+                                val thermalSummary = stringResource(
+                                    if (thermalState?.config?.mode?.let { it != "auto" } == true) {
+                                        R.string.thermal_per_app_desc_inactive_mode
+                                    } else {
+                                        R.string.thermal_per_app_desc
+                                    }
+                                )
+                                var thermalUpdating by remember(pkgForThermal) { mutableStateOf(false) }
+                                val toggleThermal: (Boolean) -> Unit = { checked ->
+                                    if (!thermalUpdating) {
+                                        thermalUpdating = true
+                                        coroutineScope.launch {
+                                            try {
+                                                DarkniusToolsRepository.thermalSetPackage(pkgForThermal, checked)
+                                                    .onSuccess { updated ->
+                                                        toolsViewModel.updateThermal(updated)
+                                                        appListViewModel.refreshAppConfigStatus()
+                                                    }
+                                                    .onFailure { err ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            err.message ?: context.getString(R.string.tools_status_unknown),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                            } finally {
+                                                thermalUpdating = false
+                                            }
+                                        }
+                                    }
+                                }
+                                add {
+                                    ExpressiveListItem(
+                                        onClick = { toggleThermal(!isThermalEnabled) },
+                                        focusKey = "appsettings:thermal_killer",
+                                        leadingContent = {
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = stringResource(R.string.thermal_title)
+                                            )
+                                        },
+                                        headlineContent = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.thermal_title),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                ToolBadgePill(
+                                                    text = stringResource(R.string.exp_badge),
+                                                    color = colorScheme.tertiary
+                                                )
+                                            }
+                                        },
+                                        supportingContent = { Text(thermalSummary) },
+                                        trailingContent = {
+                                            Switch(
+                                                checked = isThermalEnabled,
+                                                enabled = !thermalUpdating,
+                                                onCheckedChange = toggleThermal
+                                            )
+                                        }
+                                    )
+                                }
+                                add {
+                                    ExpressiveListItem(
+                                        onClick = { navController.navigate("tools/thermal") },
+                                        leadingContent = {
+                                            LeadingIcon(icon = Icons.Rounded.Tune)
+                                        },
+                                        headlineContent = {
+                                            Text(stringResource(R.string.exp_thermal_killer_open))
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Launch,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     )
