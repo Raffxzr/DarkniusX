@@ -207,3 +207,191 @@ pub fn should_yield_thermal_nodes() -> bool {
         Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn thermal_config_defaults_and_clamping() {
+        let defaults = ThermalKillerConfig::default();
+        assert_eq!(defaults.version, 1);
+        assert_eq!(defaults.mode, ThermalMode::Off);
+        assert_eq!(defaults.zone_action, ThermalZoneAction::Disable);
+        assert_eq!(defaults.spoof_temp_c, 32);
+        assert!(defaults.stop_services);
+        assert!(defaults.soc_unlock);
+        assert_eq!(defaults.policy, "default");
+        assert!(!defaults.disable_kernel_panic);
+        assert!(defaults.safety_enabled);
+        assert_eq!(defaults.safety_temp_c, 46);
+        assert_eq!(SAFETY_HYSTERESIS_C, 3);
+        assert!(defaults.packages.is_empty());
+
+        let partial: ThermalKillerConfig =
+            serde_json::from_str(r#"{"mode":"static","zone_action":"spoof"}"#).unwrap();
+        assert_eq!(partial.mode, ThermalMode::Static);
+        assert_eq!(partial.zone_action, ThermalZoneAction::Spoof);
+        assert_eq!(partial.spoof_temp_c, 32);
+        assert_eq!(partial.safety_temp_c, 46);
+        assert!(partial.safety_enabled);
+
+        assert_eq!(serde_json::to_string(&ThermalMode::Off).unwrap(), "\"off\"");
+        assert_eq!(serde_json::to_string(&ThermalMode::Auto).unwrap(), "\"auto\"");
+        assert_eq!(
+            serde_json::to_string(&ThermalMode::Static).unwrap(),
+            "\"static\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ThermalZoneAction::Off).unwrap(),
+            "\"off\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ThermalZoneAction::Disable).unwrap(),
+            "\"disable\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ThermalZoneAction::Spoof).unwrap(),
+            "\"spoof\""
+        );
+
+        let mut low = ThermalKillerConfig {
+            version: 0,
+            spoof_temp_c: 5,
+            safety_temp_c: 10,
+            policy: "  step_wise  ".to_string(),
+            packages: vec![
+                "com.zeta.game".to_string(),
+                " com.alpha.game ".to_string(),
+                "com.alpha.game".to_string(),
+                "zr.darkniusx".to_string(),
+                "com.google.android.gms".to_string(),
+                "com.android.systemui".to_string(),
+                "com.topjohnwu.magisk".to_string(),
+                "notapackage".to_string(),
+                "bad..pkg".to_string(),
+                "com.zeta.game:push".to_string(),
+                "".to_string(),
+            ],
+            ..Default::default()
+        };
+        validate_and_normalize_config(&mut low);
+        assert_eq!(low.version, 1);
+        assert_eq!(low.spoof_temp_c, MIN_SPOOF_TEMP_C);
+        assert_eq!(low.safety_temp_c, MIN_SAFETY_TEMP_C);
+        assert_eq!(low.policy, "step_wise");
+        assert_eq!(
+            low.packages,
+            vec!["com.alpha.game".to_string(), "com.zeta.game".to_string()]
+        );
+
+        let mut high = ThermalKillerConfig {
+            spoof_temp_c: 99,
+            safety_temp_c: 80,
+            policy: "../bad".to_string(),
+            ..Default::default()
+        };
+        validate_and_normalize_config(&mut high);
+        assert_eq!(high.spoof_temp_c, MAX_SPOOF_TEMP_C);
+        assert_eq!(high.safety_temp_c, MAX_SAFETY_TEMP_C);
+        assert_eq!(high.policy, "default");
+
+        assert_eq!(parse_mode("off"), Some(ThermalMode::Off));
+        assert_eq!(parse_mode(" AUTO "), Some(ThermalMode::Auto));
+        assert_eq!(parse_mode("Static"), Some(ThermalMode::Static));
+        assert_eq!(parse_mode("turbo"), None);
+
+        assert_eq!(parse_zone_action("off"), Some(ThermalZoneAction::Off));
+        assert_eq!(
+            parse_zone_action(" Disable "),
+            Some(ThermalZoneAction::Disable)
+        );
+        assert_eq!(parse_zone_action("SPOOF"), Some(ThermalZoneAction::Spoof));
+        assert_eq!(parse_zone_action("freeze"), None);
+
+        assert_eq!(
+            validate_target_package(" com.alpha.game "),
+            Ok("com.alpha.game".to_string())
+        );
+        assert!(validate_target_package("zr.darkniusx").is_err());
+        assert!(validate_target_package("invalid").is_err());
+    }
+
+    #[test]
+    fn protected_thermal_zone_type_filters_battery_and_charger_variants() {
+        for protected in [
+            "battery",
+            "BATT_THERM",
+            "bms",
+            "pmic_chg",
+            "charger",
+            "usb_typec",
+            "fuel_gauge",
+            "fg_adc",
+            "wireless_chg",
+            "wls_therm",
+            "dc_in",
+        ] {
+            assert!(
+                is_protected_thermal_zone_type(protected),
+                "expected zone '{protected}' to be protected"
+            );
+        }
+
+        for controllable in [
+            "cpu0-usr",
+            "mtktscpu",
+            "soc_max",
+            "gpuss-0",
+            "skin-therm",
+            "ddr",
+            "",
+        ] {
+            assert!(
+                !is_protected_thermal_zone_type(controllable),
+                "expected zone '{controllable}' to be controllable"
+            );
+        }
+    }
+
+    #[test]
+    fn policy_validation_and_marker_yield_check() {
+        for valid in ["default", "step_wise", "user_space", "power_allocator"] {
+            assert!(
+                is_valid_policy_name(valid),
+                "expected policy '{valid}' to be valid"
+            );
+        }
+        let max_len_policy = "a".repeat(MAX_POLICY_NAME_LEN);
+        assert!(is_valid_policy_name(&max_len_policy));
+
+        let too_long_policy = "a".repeat(MAX_POLICY_NAME_LEN + 1);
+        for invalid in ["", "../bad", "space bad", "STEP_WISE", too_long_policy.as_str()] {
+            assert!(
+                !is_valid_policy_name(invalid),
+                "expected policy '{invalid}' to be invalid"
+            );
+        }
+
+        let dir = std::env::temp_dir().join(format!("dx_thermal_marker_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let active = dir.join("thermal_killer_active");
+        let safety = dir.join("thermal_killer_safety_tripped");
+        assert!(!should_yield_thermal_nodes_at(&active, &safety));
+
+        fs::write(&active, "1").unwrap();
+        assert!(should_yield_thermal_nodes_at(&active, &safety));
+
+        fs::remove_file(&active).unwrap();
+        fs::write(&safety, "46").unwrap();
+        assert!(should_yield_thermal_nodes_at(&active, &safety));
+
+        fs::write(&active, "1").unwrap();
+        assert!(should_yield_thermal_nodes_at(&active, &safety));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
