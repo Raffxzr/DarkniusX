@@ -1074,7 +1074,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                 }
                                                 if (showThermalKiller) {
                                                     val toggleThermal = {
-                                                        if (!thermalUpdating) {
+                                                        if (!thermalUpdating && thermalStatus != null) {
                                                             val next = !isThermalEnabled
                                                             playGameSpaceToggleSfx(context, next)
                                                             thermalUpdating = true
@@ -1126,7 +1126,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                             trailingContent = {
                                                                 GameSpaceSwitch(
                                                                     checked = isThermalEnabled,
-                                                                    enabled = !thermalUpdating,
+                                                                    enabled = !thermalUpdating && thermalStatus != null,
                                                                     onCheckedChange = null
                                                                 )
                                                             }

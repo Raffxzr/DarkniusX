@@ -398,7 +398,7 @@ fun AppSettingsScreen(
                                 )
                                 var thermalUpdating by remember(pkgForThermal) { mutableStateOf(false) }
                                 val toggleThermal: (Boolean) -> Unit = { checked ->
-                                    if (!thermalUpdating) {
+                                    if (!thermalUpdating && thermalState != null) {
                                         thermalUpdating = true
                                         coroutineScope.launch {
                                             try {
@@ -451,7 +451,7 @@ fun AppSettingsScreen(
                                         trailingContent = {
                                             Switch(
                                                 checked = isThermalEnabled,
-                                                enabled = !thermalUpdating,
+                                                enabled = !thermalUpdating && thermalState != null,
                                                 onCheckedChange = toggleThermal
                                             )
                                         }
