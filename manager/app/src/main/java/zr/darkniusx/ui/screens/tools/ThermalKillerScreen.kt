@@ -1043,7 +1043,7 @@ private fun ThermalHeroCard(
         stringResource(R.string.thermal_telemetry_temp_c, it)
     } ?: stringResource(R.string.thermal_telemetry_na)
 
-    val isSocSpoofed = runtime.spoofedMountCount > 0 || (runtime.engaged && config.zoneAction == "spoof")
+    val isSocSpoofed = runtime.spoofedMountCount > 0
     val socValue = when {
         isSocSpoofed -> stringResource(R.string.thermal_telemetry_spoofed, config.spoofTempC)
         runtime.socTempC != null -> stringResource(R.string.thermal_telemetry_temp_c, runtime.socTempC)
