@@ -202,7 +202,62 @@ data class RestoreResponse(
 
 @Serializable
 data class ExperimentalStatus(
-    @SerialName("game_spoofer") val gameSpoofer: Boolean = false
+    @SerialName("game_spoofer") val gameSpoofer: Boolean = false,
+    @SerialName("thermal_killer") val thermalKiller: Boolean = false
+)
+
+@Serializable
+data class ThermalKillerConfig(
+    val version: Int = 1,
+    val mode: String = "off",
+    @SerialName("zone_action") val zoneAction: String = "disable",
+    @SerialName("spoof_temp_c") val spoofTempC: Int = 32,
+    @SerialName("stop_services") val stopServices: Boolean = true,
+    @SerialName("soc_unlock") val socUnlock: Boolean = true,
+    val policy: String = "default",
+    @SerialName("disable_kernel_panic") val disableKernelPanic: Boolean = false,
+    @SerialName("safety_enabled") val safetyEnabled: Boolean = true,
+    @SerialName("safety_temp_c") val safetyTempC: Int = 46,
+    val packages: List<String> = emptyList()
+)
+
+@Serializable
+data class ThermalRuntimeStatus(
+    val engaged: Boolean = false,
+    val reason: String = "",
+    @SerialName("active_package") val activePackage: String? = null,
+    @SerialName("safety_tripped") val safetyTripped: Boolean = false,
+    @SerialName("safety_tripped_temp_c") val safetyTrippedTempC: Float? = null,
+    @SerialName("safety_sensor_unavailable") val safetySensorUnavailable: Boolean = false,
+    @SerialName("battery_temp_c") val batteryTempC: Float? = null,
+    @SerialName("soc_temp_c") val socTempC: Float? = null,
+    @SerialName("paused_thermalcore") val pausedThermalcore: Boolean = false,
+    @SerialName("active_zone_count") val activeZoneCount: Int = 0,
+    @SerialName("spoofed_mount_count") val spoofedMountCount: Int = 0,
+    @SerialName("stopped_service_count") val stoppedServiceCount: Int = 0
+)
+
+@Serializable
+data class ThermalCapabilities(
+    val vendor: String = "generic",
+    @SerialName("has_qualcomm") val hasQualcomm: Boolean = false,
+    @SerialName("has_mediatek") val hasMediatek: Boolean = false,
+    @SerialName("has_xiaomi") val hasXiaomi: Boolean = false,
+    @SerialName("has_battery_sensor") val hasBatterySensor: Boolean = false,
+    @SerialName("controllable_zone_count") val controllableZoneCount: Int = 0,
+    @SerialName("protected_zone_count") val protectedZoneCount: Int = 0,
+    @SerialName("available_policies") val availablePolicies: List<String> = emptyList(),
+    @SerialName("has_thermal_services") val hasThermalServices: Boolean = false,
+    @SerialName("has_kernel_panic_nodes") val hasKernelPanicNodes: Boolean = false,
+    @SerialName("spoof_supported") val spoofSupported: Boolean = false
+)
+
+@Serializable
+data class ThermalStatus(
+    @SerialName("experimental_enabled") val experimentalEnabled: Boolean = false,
+    val config: ThermalKillerConfig = ThermalKillerConfig(),
+    val runtime: ThermalRuntimeStatus = ThermalRuntimeStatus(),
+    val capabilities: ThermalCapabilities = ThermalCapabilities()
 )
 
 @Serializable
@@ -330,6 +385,7 @@ object DarkniusToolsRepository {
 
     private val dottedPackageRegex = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
     private val lodPackageRegex = Regex("^[A-Za-z0-9_.]+$")
+    private val thermalPolicyRegex = Regex("^[a-z0-9_-]{1,32}$")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -602,6 +658,86 @@ object DarkniusToolsRepository {
         }
         return executeTool(listOf("spoof", "force-stop", cleanPkg))
     }
+
+    private fun validateThermalPackage(pkg: String): Result<String> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        if (isSpoofProtectedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Package $cleanPkg is protected."))
+        }
+        return Result.success(cleanPkg)
+    }
+
+    suspend fun thermalStatus(): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "status"))
+
+    suspend fun thermalSetMode(mode: String): Result<ThermalStatus> {
+        val cleanMode = mode.trim().lowercase(Locale.US)
+        if (cleanMode != "off" && cleanMode != "auto" && cleanMode != "static") {
+            return Result.failure(ToolCommandException("Thermal mode must be off, auto, or static."))
+        }
+        return executeTool(listOf("thermal", "set-mode", cleanMode))
+    }
+
+    suspend fun thermalSetZoneAction(action: String, spoofTempC: Int? = null): Result<ThermalStatus> {
+        val cleanAction = action.trim().lowercase(Locale.US)
+        if (cleanAction != "off" && cleanAction != "disable" && cleanAction != "spoof") {
+            return Result.failure(ToolCommandException("Zone action must be off, disable, or spoof."))
+        }
+        val args = mutableListOf("thermal", "set-zone-action", cleanAction)
+        if (spoofTempC != null) {
+            if (spoofTempC !in 20..40) {
+                return Result.failure(ToolCommandException("Spoof temperature must be between 20 and 40 °C."))
+            }
+            args.add(spoofTempC.toString())
+        }
+        return executeTool(args)
+    }
+
+    suspend fun thermalSetStopServices(enabled: Boolean): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "set-stop-services", if (enabled) "true" else "false"))
+
+    suspend fun thermalSetSocUnlock(enabled: Boolean): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "set-soc-unlock", if (enabled) "true" else "false"))
+
+    suspend fun thermalSetPolicy(policy: String): Result<ThermalStatus> {
+        val cleanPolicy = policy.trim()
+        if (!thermalPolicyRegex.matches(cleanPolicy)) {
+            return Result.failure(
+                ToolCommandException("Invalid thermal policy '$policy': expected [a-z0-9_-] (1..32 chars).")
+            )
+        }
+        return executeTool(listOf("thermal", "set-policy", cleanPolicy))
+    }
+
+    suspend fun thermalSetKernelPanic(enabled: Boolean): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "set-kernel-panic", if (enabled) "true" else "false"))
+
+    suspend fun thermalSetSafety(enabled: Boolean, tempC: Int? = null): Result<ThermalStatus> {
+        val args = mutableListOf("thermal", "set-safety", if (enabled) "true" else "false")
+        if (tempC != null) {
+            if (tempC !in 40..55) {
+                return Result.failure(ToolCommandException("Safety temperature must be between 40 and 55 °C."))
+            }
+            args.add(tempC.toString())
+        }
+        return executeTool(args)
+    }
+
+    suspend fun thermalTogglePackage(pkg: String): Result<ThermalStatus> {
+        val cleanPkg = validateThermalPackage(pkg).getOrElse { return Result.failure(it) }
+        return executeTool(listOf("thermal", "toggle-pkg", cleanPkg))
+    }
+
+    suspend fun thermalSetPackage(pkg: String, enabled: Boolean): Result<ThermalStatus> {
+        val cleanPkg = validateThermalPackage(pkg).getOrElse { return Result.failure(it) }
+        return executeTool(listOf("thermal", "set-pkg", cleanPkg, if (enabled) "true" else "false"))
+    }
+
+    suspend fun thermalRestore(): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "restore"))
 
     suspend fun loadInstalledApps(context: Context): List<InstalledAppMeta> =
         withContext(Dispatchers.IO) {
