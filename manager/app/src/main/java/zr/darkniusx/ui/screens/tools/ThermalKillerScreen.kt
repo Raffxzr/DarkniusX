@@ -337,9 +337,9 @@ fun ThermalKillerScreen(
                 activeMutations = (activeMutations - 1).coerceAtLeast(0)
                 onFinished?.invoke()
             }
-            if (snackbarMessage != null) {
+            snackbarMessage?.let { msg ->
                 snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(snackbarMessage)
+                snackbarHostState.showSnackbar(msg)
             }
         }
     }
