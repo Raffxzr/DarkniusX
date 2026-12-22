@@ -125,6 +125,7 @@ import zr.darkniusx.ui.screens.tools.AppManagerScreen
 import zr.darkniusx.ui.screens.tools.FlushScreen
 import zr.darkniusx.ui.screens.tools.LodScreen
 import zr.darkniusx.ui.screens.tools.MaintenanceScreen
+import zr.darkniusx.ui.screens.tools.SpoofScreen
 import zr.darkniusx.ui.subscreens.*
 import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.util.*
@@ -1038,6 +1039,11 @@ fun MainScreen(fromTileType: String? = null) {
                     composable("tools/apps") {
                         zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             AppManagerScreen(navController)
+                        }
+                    }
+                    composable("tools/spoof") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SpoofScreen(navController)
                         }
                     }
                 }

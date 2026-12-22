@@ -200,6 +200,75 @@ data class RestoreResponse(
     @SerialName("removed_orphan_entry") val removedOrphanEntry: Boolean = false
 )
 
+@Serializable
+data class ExperimentalStatus(
+    @SerialName("game_spoofer") val gameSpoofer: Boolean = false
+)
+
+@Serializable
+data class ZygiskStatus(
+    val detected: Boolean = false,
+    val provider: String = "none",
+    @SerialName("module_installed") val moduleInstalled: Boolean = false,
+    @SerialName("module_loaded") val moduleLoaded: Boolean = false,
+    @SerialName("reboot_required") val rebootRequired: Boolean = false
+)
+
+@Serializable
+data class SpoofDeviceProfile(
+    val name: String = "",
+    val manufacturer: String = "",
+    val brand: String = "",
+    val model: String = "",
+    val device: String = "",
+    val product: String = "",
+    val hardware: String = "",
+    val board: String = "",
+    val fingerprint: String = "",
+    val id: String = "",
+    @SerialName("soc_model") val socModel: String = "",
+    @SerialName("soc_manufacturer") val socManufacturer: String = ""
+)
+
+@Serializable
+data class SpoofPreset(
+    val id: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    @SerialName("short_name") val shortName: String = "",
+    val manufacturer: String = "",
+    val brand: String = "",
+    val model: String = "",
+    val device: String = "",
+    val product: String = "",
+    val hardware: String = "",
+    val board: String = "",
+    val fingerprint: String = "",
+    @SerialName("id_prop") val idProp: String = "",
+    @SerialName("soc_model") val socModel: String = "",
+    @SerialName("soc_manufacturer") val socManufacturer: String = ""
+)
+
+@Serializable
+data class SpoofPackageAssignment(
+    val preset: String = "",
+    val custom: SpoofDeviceProfile? = null
+)
+
+@Serializable
+data class SpoofStatus(
+    @SerialName("experimental_enabled") val experimentalEnabled: Boolean = false,
+    val zygisk: ZygiskStatus = ZygiskStatus(),
+    @SerialName("active_count") val activeCount: Int = 0,
+    val packages: Map<String, SpoofPackageAssignment> = emptyMap(),
+    val presets: List<SpoofPreset> = emptyList()
+)
+
+@Serializable
+data class SpoofForceStopResponse(
+    @SerialName("package") val packageName: String = "",
+    val stopped: Boolean = false
+)
+
 data class InstalledAppMeta(
     val packageName: String,
     val label: String,
@@ -221,6 +290,37 @@ object DarkniusToolsRepository {
         "com.android.systemui",
         "com.android.providers.settings"
     )
+
+    val SPOOF_PROTECTED_PACKAGES: Set<String> = setOf(
+        "zr.darkniusx",
+        "android",
+        "system",
+        "com.android.systemui",
+        "com.android.vending",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.android.providers.settings",
+        "com.topjohnwu.magisk",
+        "me.weishu.kernelsu",
+        "com.rifsxd.ksunext",
+        "me.bmax.apatch"
+    )
+
+    fun isSpoofProtected(app: InstalledAppMeta): Boolean {
+        if (SPOOF_PROTECTED_PACKAGES.contains(app.packageName.lowercase(Locale.US))) return true
+        return (app.uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
+    }
+
+    fun isSpoofProtectedPackage(pkg: String): Boolean {
+        return SPOOF_PROTECTED_PACKAGES.contains(pkg.trim().lowercase(Locale.US))
+    }
+
+    fun formatZygiskProviderName(provider: String): String = when (provider.lowercase(Locale.US)) {
+        "zygisknext" -> "ZygiskNext"
+        "rezygisk" -> "ReZygisk"
+        "magisk" -> "Magisk Zygisk"
+        else -> provider
+    }
 
     private val dottedPackageRegex = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
     private val lodPackageRegex = Regex("^[A-Za-z0-9_.]+$")
@@ -444,6 +544,57 @@ object DarkniusToolsRepository {
             return Result.failure(ToolCommandException("Invalid package name: $pkg"))
         }
         return executeTool(listOf("apps", "restore", userId.coerceAtLeast(0).toString(), cleanPkg))
+    }
+
+    suspend fun experimentalStatus(): Result<ExperimentalStatus> =
+        executeTool(listOf("experimental", "status"))
+
+    suspend fun experimentalSet(flag: String, enabled: Boolean): Result<ExperimentalStatus> =
+        executeTool(listOf("experimental", "set", flag.trim(), if (enabled) "true" else "false"))
+
+    suspend fun spoofStatus(): Result<SpoofStatus> =
+        executeTool(listOf("spoof", "status"))
+
+    suspend fun spoofSetPackage(pkg: String, presetId: String): Result<SpoofStatus> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        if (isSpoofProtectedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Package $cleanPkg is protected."))
+        }
+        return executeTool(listOf("spoof", "set-pkg", cleanPkg, presetId.trim()))
+    }
+
+    suspend fun spoofSetCustom(pkg: String, profile: SpoofDeviceProfile): Result<SpoofStatus> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        if (isSpoofProtectedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Package $cleanPkg is protected."))
+        }
+        val encoded = json.encodeToString(SpoofDeviceProfile.serializer(), profile)
+        return executeTool(listOf("spoof", "set-custom", cleanPkg, encoded))
+    }
+
+    suspend fun spoofClearPackage(pkg: String): Result<SpoofStatus> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("spoof", "clear-pkg", cleanPkg))
+    }
+
+    suspend fun spoofForceStop(pkg: String): Result<SpoofForceStopResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        if (isSpoofProtectedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Package $cleanPkg is protected."))
+        }
+        return executeTool(listOf("spoof", "force-stop", cleanPkg))
     }
 
     suspend fun loadInstalledApps(context: Context): List<InstalledAppMeta> =

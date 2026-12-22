@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
@@ -113,6 +114,7 @@ import zr.darkniusx.data.DozeStatus
 import zr.darkniusx.data.FlushStatus
 import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.LodStatus
+import zr.darkniusx.data.SpoofStatus
 import zr.darkniusx.ui.component.ExpressiveList
 import zr.darkniusx.ui.component.ExpressiveListItem
 import zr.darkniusx.ui.component.GamepadActionBadge
@@ -398,7 +400,65 @@ fun ToolsScreen(
                     )
                 )
             }
+
+            if (toolsViewModel.experimentalStatus?.gameSpoofer == true) {
+                item {
+                    ToolSectionTitle(stringResource(R.string.tools_section_experimental))
+                }
+
+                item {
+                    val spoofSummary = formatSpoofSummary(context, toolsViewModel.spoofStatus)
+                    ExpressiveList(
+                        content = listOf(
+                            {
+                                ExpressiveListItem(
+                                    onClick = { navController.navigate("tools/spoof") },
+                                    focusKey = "tools.spoof",
+                                    headlineContent = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(stringResource(R.string.tools_item_spoof))
+                                            ToolBadgePill(
+                                                text = stringResource(R.string.exp_badge),
+                                                color = colorScheme.tertiary
+                                            )
+                                        }
+                                    },
+                                    supportingContent = { Text(spoofSummary) },
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Devices,
+                                            contentDescription = stringResource(R.string.tools_item_spoof)
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    }
+                                )
+                            }
+                        )
+                    )
+                }
+            }
         }
+    }
+}
+
+private fun formatSpoofSummary(context: Context, status: SpoofStatus?): String {
+    if (status == null) return context.getString(R.string.tools_status_unknown)
+    if (!status.zygisk.detected) {
+        return context.getString(R.string.tools_status_spoof_no_zygisk)
+    }
+    if (status.zygisk.rebootRequired) {
+        return context.getString(R.string.tools_status_spoof_reboot)
+    }
+    val provider = DarkniusToolsRepository.formatZygiskProviderName(status.zygisk.provider)
+    return if (status.activeCount > 0) {
+        context.getString(R.string.tools_status_spoof_active, provider, status.activeCount)
+    } else {
+        context.getString(R.string.tools_status_spoof_active_none, provider)
     }
 }
 
