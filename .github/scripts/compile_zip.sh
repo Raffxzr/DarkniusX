@@ -14,6 +14,7 @@ cd "$GITHUB_WORKSPACE" || {
 need_integrity=(
 	"mainfiles/system/bin"
 	"mainfiles/libs"
+	"mainfiles/zygisk"
 	"mainfiles/META-INF"
 	"mainfiles/service.sh"
 	"mainfiles/post-fs-data.sh"
@@ -41,6 +42,7 @@ echo "Using Rust build profile: $RUST_PROFILE"
 
 mkdir -p mainfiles/libs/arm64-v8a
 mkdir -p mainfiles/libs/armeabi-v7a
+mkdir -p mainfiles/zygisk
 mkdir -p mainfiles/system/bin
 
 [ -d "libs" ] && cp -r libs/* mainfiles/libs/ 2>/dev/null
@@ -54,6 +56,9 @@ cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-appmonitoring 
 cp thermalcore/target/armv7-linux-androideabi/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/armeabi-v7a/darkniusx-thermalcore 2>/dev/null || true
 cp binprofiles/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/armeabi-v7a/darkniusx-profilesettings 2>/dev/null || true
 cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/armeabi-v7a/darkniusx-appmonitoring 2>/dev/null || true
+
+cp "zygisk_spoof/target/aarch64-linux-android/$RUST_PROFILE/libdarkniusx_zygisk.so" mainfiles/zygisk/arm64-v8a.so
+cp "zygisk_spoof/target/armv7-linux-androideabi/$RUST_PROFILE/libdarkniusx_zygisk.so" mainfiles/zygisk/armeabi-v7a.so
 
 cp darkniusxApplist.json mainfiles/
 cp LICENSE mainfiles/ 2>/dev/null
