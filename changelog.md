@@ -1,22 +1,26 @@
 ## DarkniusX 1.2 (Void)
+
 ### • Changelog
+
 - Fixed main pager tab transitions teleporting across 3 to 4 tabs by using continuous pixel-based horizontal scrolling
 - Removed the blocking loading skeleton when opening the Tools tab by prefetching tool summaries in a shared `ToolsViewModel`
 - Eliminated the screen blink when opening Tools and Device Maintenance subscreens (Pixel LOD Scaler, RAM Flush, Cache Cleaner, Storage Fstrim, GMS Doze, and App Freezer & Debloater) so transitions match Tweaks subscreens
 - Updated the `@ZrPrjkt` Telegram release bot post to use a banner photo card with structured Download, Changelogs, Credits, Channel, Support, GitHub, and Source Code links while keeping `.zip` uploads on `@DarkniusX`
 
-
 ## DarkniusX 1.1.0 (Void)
+
 ### • Changelog
+
 - Aligned the Home banner status pill (`Running`) inline with the PID badge and Game Space button
 - Added per-app Pixel LOD level submenu (`Default`, `Off`, `+1` to `+4`) in Manager App Settings and Game Space App Settings, with daemon-side temporary override apply, restart, and restore on exit
 - Added smooth item reordering animations across Tools app lists (Pixel LOD Scaler, RAM Flush whitelist, Cache Cleaner exclusions, and App Freezer & Debloater)
 - Replaced Raffxzr's About icon with the bundled GitHub avatar and added maintainer Telegram link
 - Updated Tools reference credits (`WeAreRavenS` for Flush RAM, `taamarin` for Cache Cleaner, `Skyghost090` and `gloeyisk` for GMS Doze) with direct Telegram/GitHub links and synced `README.md` and `NOTICE.md`
 
-
 ## DarkniusX 1.0.0 (Void)
+
 ### • Changelog
+
 - Initial DarkniusX release forked from Liliya2727/AZenith under Apache License 2.0
 - Rebranded module ID (`DarkniusX`), Manager APK (`zr.darkniusx`), daemons (`darkniusx-service`, `darkniusx-appmonitoring`, `darkniusx-profilesettings`, `darkniusx-thermalcore`), config root (`/data/adb/.config/DarkniusX/`), banner, and logo assets
 - Added native Rust Tools framework in `darkniusx-service` (`dx tool <subcmd>`) with atomic JSON config I/O and `inotify` live reload
@@ -27,20 +31,22 @@
 - Added native GMS Doze sysconfig XML patcher, immediate `deviceidle`/`appops` control, upgrade replay in `customize.sh`, and screen-off Deep Sleep monitor
 - Added multi-user App Freezer (`pm suspend`) and root-aware Systemless Debloater (OverlayFS char `0:0` whiteout on KernelSU/APatch, `.replace` on Magisk, Play-updated system app detection, and upgrade replay)
 - Added native Kotlin Material 3 Expressive **Tools** tab and sub-screens inside `zr.darkniusx` Manager APK
-- Added upstream AZenith coexistence warning in `customize.sh`
-
+- Added AZenith coexistence warning in `customize.sh`
 
 ## AZenith 5.3
+
 ### • Changelog
+
 - Fixed an issue where daemon use 100% of cpu usage
 - Fixed an issue where Profile failed to rotate in many A16 Roms
 - Rewrite Preferenced settings to rust
-- Added new Bypass charging path 
+- Added new Bypass charging path
 - Small Optimization in backend flow
 
-
 ## AZenith 5.2
+
 ### • Changelog
+
 - Minor UI Improvement: Implemented a scrollable page and simplified design
 - Fixed a blank icons on notifications
 - Fixed an issue where profiler failed to apply in some devices
@@ -57,9 +63,10 @@
 - Tweaks Optimization: Removed some related pbm tweaks and cpu/perf tweak with some adjustments
 - Optimized Daemon Flow...
 
-
 ## AZenith 5.1
+
 ### • Changelog
+
 - Fixed an issue where app Force Closed issue in Miui and HyperOS Roms
 - Fixed an issue where MediaTek Settings / Snapdragon Settings Labeled as unavailable in some Roms
 - Fixed an issue where profile got stuck between powersave and balanced profiles
@@ -76,18 +83,20 @@
 - Revise all existing translations (ar, de, es, fr, hi, in, it, ja, ko,
   pl, pt, ru, tl, tr, vi, zh-rCN) by @YIDYIF
 
-
 ## AZenith 5.0.4
+
 ### • Changelog
+
 - Fixed an Anti-Bootloop issue on KSU Metamodule mode
-- Refactored AZenith Service to a **Fully Event-Driven** 
+- Refactored AZenith Service to a **Fully Event-Driven**
 - Removed the refresh rates mapping data (everything related to refresh rates are maintained by manager now)
 - Try Fix an issue where Java Daemon always crashed in Miui Roms
 - Lower the minimum supported Android to **Android 10 (SDK 29)**
 
-
 ## AZenith 5.0
+
 ### • Changelog
+
 - **Major UI Overhaul**: Implemented a significant redesign of the user interface for a cleaner and more modern experience.
 - Added a new Setup Screen/Onboarding wizard for first-time installations.
 - Added a shortcut button in the top-right corner to quickly access Reboot options.
@@ -105,6 +114,7 @@
 - Added translations for Arabic, German, Spanish, French, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Tagalog, Turkish, Vietnamese, and Chinese.
 
 **Backend & Performance:**
+
 - **Compatibility Update**: Raised the minimum supported Android version to **Android 11 (SDK 30)**.
 - Fully migrated the **Tweak script** and **Utility script** to **Rust** for maximum execution speed and safety.
 - Integrated a new **Java Companion (System Monitor)** directly into the AZenith App.
@@ -117,13 +127,15 @@
 - Fixed an issue where some devices unexpectedly locked to the lowest frequency continuously.
 - Fixed a bug where **MediaTek** devices failed to lock to maximum frequencies in Performance Mode.
 
-
 ## AZenith 4.5
+
 ### • Changelog - CI 1213-57ff2ab
-- Fix initiate logic on Limit Freq slider 
+
+- Fix initiate logic on Limit Freq slider
 - Added flag to restore normal frequencies when limit freq is Disabled
 
 ### • Changelog - CI 1210-b24daOd
+
 - Migrate manager from WebUI to Manager APP
 - Improved Bypass Charging logic, and added Compatibility Checks, Go to **Tweak Settings > Bypass Charging > Compatibility Check.**
 - Added Per-Apps Tweak Settings
@@ -135,12 +147,14 @@
 - Adjusted Polling Interval to 1s
 - Revert Daemon state use properties, and use .lock file instead
 
-
 ## AZenith 4.3
+
 ### • Changelog - CI 1070-b60aaa9
+
 - Fix data in Device Recognition Files
 
 ### • Changelog - CI 1061-1cd43a4
+
 - Implement native parsing for dumpsys and dropped grep and awk filter
 - Improve App Process detection by switching from /proc/{}/cmdline to dumpsys activity activities for more accurate PID detections
 - Reduced Daemon loops from 5s all condition to 2s and 700ms in-game
@@ -150,8 +164,8 @@
 - Update WebUI with a cleaner, and modern layout
 - Added support for Monet(Material You) Dynamic Color via Webuix/KSU API
 - Reworked Applist settings
-- Added Save and Load Config/Presets, Supported in: 
-   • KernelSU 2.1.1 
+- Added Save and Load Config/Presets, Supported in:
+   • KernelSU 2.1.1
    • KernelSU Next CI/Upcoming Updates
    • KowSU
 - Added Custom Banner (same compatibility as load config)
@@ -160,9 +174,10 @@
 - Saved applist now doesn't replace the old one after updating azenith
 - Refactor uninstaller script
 
-
 ## AZenith 4.2
+
 ### • Changelog
+
 - Added ID, KR, JA, JV, and ZN translation in the WebUI
 - Added gpu mali 'power_policy' for MediaTek
 - Fix an issue where I/O Scheduler setting didn't show up in some device
@@ -175,9 +190,10 @@
 - Improving log message for better readability.
 - Fix Game Preload toggle won't checked
 
-
 ## AZenith 4.0
+
 ### • Changelog
+
 - Underscale settings now using option based on percentage
 - Added light theme on webui(follow system)
 - Readded Manual/Idle Mode with new logic
@@ -185,15 +201,16 @@
 - Drop "dumpsys" detection to reduce overhead
 - Fix CPUfreq limiter to correctly apply the selected frequency
 - Reduce loop interval from 15sec to 5sec (45sec if Preload is active)
-- Improve logging message for more detailed Information 
+- Improve logging message for more detailed Information
 - Fixed random reboot on WebUI
 - Reduced load time when opening WebUI
 - Some redesign in the WebUI with new banner, avatar, layout etc...
 - Minor optimization in daemon flow...
 
-
 ## AZenith 3.8
+
 ### • Changelog
+
 - Added I/O Scheduler settings
 - Fix an issue where webui causing a random reboot
 - Update sf settings based on carlotta render tweak
@@ -201,9 +218,10 @@
 - Fix an issue where game preload keep reapplying performance profile while running
 - Some optimization in background flow...
 
-
 ## AZenith 3.6
+
 ### • Changelog
+
 - Re Added Lite mode
 - Add Resolution Changer / Underscale
 - Color Scheme a.k.a Color boost now applied on boot
@@ -215,9 +233,10 @@
 - Frequency now applied periodically to keep its value
 - Other improvements in backend services
 
-
 ## AZenith 3.4
-### • Changelog 
+
+### • Changelog
+
 - Major changes in backend flow
 - Replace file-based saving value with persistence.prop.
 - Add an option to enable or disable Toast notification(enabled by default).
@@ -231,9 +250,10 @@
 - Improving logging messages for better readability
 - Restructuring codes...
 
-
 ## AZenith 3.3
+
 ### • Changelog
+
 - Fix CPU Governor Permission and Cpu Frequency anomalies
 - Fix Webui Governor Settings (missing permissions)
 - Remove Scheduler settings
@@ -246,16 +266,18 @@
 - Improving soc recognition logic
 - Improve ksu exec logic
 
-
 ## AZenith 3.1
+
 ### • Changelog
+
 - Add searchbar for gamelist edit in WebUi
 - Update mediatek disable thermal
 - Refactoring codes...
 
-
 ## AZenith 3.0
+
 ### • Changelog
+
 - Compile with ndk-build to support MultiArch
 - Rebrand to universal performance module
 - Fix missing function call in script
@@ -265,9 +287,10 @@
 - Add verify sha256
 - Fix missing custom governor file in installation
 
-
 ## AZenith 2.8
+
 ### • Changelog
+
 - Update : Initial Support for Snapdragon
 - Change : FSTrim is not set on boot now
 - Update : Added an Option to Change Performance Governor
@@ -276,17 +299,19 @@
 - Update : Disable Vsync now supports 60hz/90hz/120hz
 - Change : Refactoring script and other improvement on flow and Logic
 
-
 ## AZenith 2.6
+
 ### • Changelog
+
 - Change : Change the logic of the slider in webUi and optimize it for low end devices
 - Change : Compress webui and convert it gif to Webp
 - Change : Restructure the webui script to make it lighter
 - Change : increase the interval for Real time monitoring
 
-
 ## AZenith 2.5
+
 ### • Changelog
+
 - Update : Added color scheme settings based on Zirelia 1.0
 - Change : Removed Lite Mode
 - Change : Migrate to C Daemon based on Encore 4.5 (Thanks to Rem01Project for OpenSource EncoreDaemon)
@@ -314,9 +339,10 @@
 - Change : Decrease vfs_cache_pressure from 100 => 40
 - Change : Decrease perf_cpu_time_max_percent from 3 => 1
 
-
 ## AZenith 2.4
+
 ### • Changelog
+
 - Changes : Redesign the WebUI a little bit to enhance stability and user experiences
 - Updates : Add 2 new profiles, ECO Mode(Powersave) and Balanced Performance(Lite Mode)
 - Updates : Remove toggle to force performance profile manually because it's buggy and unstable
@@ -334,19 +360,21 @@
 - Changes : Limit Max Frequency now only work on ECO Mode and Lock High Frequency works only in High Performance Mode
 - Updates : Add new path to bypass charging : /mt-battery/disable_charger
 
-
 ## AZenith 2.0
+
 ### • Changelog
+
 - Increase Loop delay to 35 Seconds when Using GamePreload to reduce usage
 - Fix bootloop issue on some devices
 - Fix Bypass Charge Checking when Installing Module
 - Adjust Surfaceflinger Value
-- Removed System.prop 
+- Removed System.prop
 - Bypass charge now only supports Specific Devices!
 
-
 ## AZenith 1.9
+
 ### • Changelog
+
 - Introducing Game Preload, Preload game libs to memory to reduce load time and minimize lag
 - Ram Freed, Kill background apps when entering performance profiles to reduce ram usage
 - WebUi: added loading screen on WebUI, let everything to load before accessing WebUI
@@ -356,20 +384,23 @@
 - Drop PID detection and using dumpsys activity recents instead
 - Refining Module Logging, now it has 2 logging files, /data/AZenith/AZenith.log && /data/AZenith/AZenithMon.log thanks to @kanaochar
 
-
 ## AZenith 1.8 R2
+
 ### • Changelog
+
 - Fix Profiler, some settings wouldn't work without this one
 
-
 ## AZenith 1.8 R1
+
 ### • Changelog
+
 - Optimizing Script
 - Added a script to clear background apps on Performance Profiles
 
-
 ## AZenith 1.7
+
 ### • Changelog
+
 - Optimize Performance Script and Tweak
 - Added Feature to Underclock CPU Frequency
 - Rebrand to Universal MediaTek Modules
@@ -378,9 +409,10 @@
 - Added KillLogger
 - Fix a bug where ML High Prior always killed the Monitoring Service
 
-
 ## AZenith 1.2
+
 ### • Changelog
+
 - Fix a bug where service won't start again after being disabled
 - Fix Volt Opt wont save the Value before Disabling it
 - Adjust monitoring loop to 10 Seconds
@@ -389,9 +421,10 @@
 - Droped Kill Logger
 - Some rework on Monitoring Service (Background Service)
 
-
 ## AZenith 1.0
+
 ### • Changelog
+
 - Initial Release on Github
 - Sync with Encore 2.3 WebUi
 - Added FSTrim (Adjustable in Webui)
