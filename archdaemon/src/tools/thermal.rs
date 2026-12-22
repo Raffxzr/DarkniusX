@@ -1094,9 +1094,203 @@ fn enforce_safety_reenable<P: ThermalPlatform>(platform: &mut P) {
     }
 }
 
+fn restore_snapshot_hardware<P: ThermalPlatform>(
+    platform: &mut P,
+    snapshot: &ThermalRuntimeSnapshot,
+    active_marker: &Path,
+) -> bool {
+    let existing_mounts = platform.list_spoof_mounts();
+    let needs_restore =
+        has_recorded_mutations(snapshot) || !existing_mounts.is_empty() || active_marker.exists();
+
+    // Restore kernel panic sysctls first so crash behavior returns promptly.
+    for (path, orig_val) in &snapshot.kernel_panics {
+        if let Err(err) = platform.write_node(path, orig_val) {
+            crate::log_warn!(
+                "tools::thermal",
+                "kernel panic restore failed path={} err={}",
+                path,
+                err
+            );
+        }
+    }
+
+    // Restore Xiaomi CPU limits.
+    if snapshot.xiaomi_cpu_limits_unlocked {
+        let cpus: Vec<String> = if !snapshot.xiaomi_cpus.is_empty() {
+            snapshot.xiaomi_cpus.clone()
+        } else {
+            platform
+                .cpu_max_freqs()
+                .into_iter()
+                .map(|(cpu, _)| cpu)
+                .collect()
+        };
+        for cpu in cpus {
+            if let Err(err) = platform.write_node(XIAOMI_CPU_LIMITS_PATH, &format!("{cpu} 0")) {
+                crate::log_warn!(
+                    "tools::thermal",
+                    "xiaomi cpu_limits restore failed cpu={} err={}",
+                    cpu,
+                    err
+                );
+            }
+        }
+    }
+
+    // Restore MediaTek PPM, GPU tables, and snapshotted SoC sysfs/procfs nodes.
+    for (idx, orig_val) in &snapshot.ppm_policies {
+        if let Err(err) = platform.write_node(MTK_PPM_POLICY_STATUS, &format!("{idx} {orig_val}")) {
+            crate::log_warn!(
+                "tools::thermal",
+                "ppm restore failed idx={} err={}",
+                idx,
+                err
+            );
+        }
+    }
+
+    if snapshot.gpufreq_v2_limit_table_touched {
+        for (idx, orig_pair) in &snapshot.gpufreq_v2_limit_table_orig {
+            let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
+        }
+    }
+    if snapshot.gpufreq_limit_table_touched {
+        for (idx, orig_pair) in &snapshot.gpufreq_limit_table_orig {
+            let _ = platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
+        }
+    }
+    if snapshot.gpufreq_power_limited_touched {
+        for knob in GPU_POWER_LIMITED_KNOBS {
+            let orig_val = snapshot
+                .gpufreq_power_limited_orig
+                .get(knob)
+                .map(String::as_str)
+                .unwrap_or("0");
+            let _ = platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} {orig_val}"));
+        }
+    }
+
+    for (path, orig_val) in &snapshot.sysfs_values {
+        if let Err(err) = platform.write_node(path, orig_val) {
+            crate::log_warn!(
+                "tools::thermal",
+                "sysfs restore failed path={} err={}",
+                path,
+                err
+            );
+        }
+    }
+
+    if snapshot.thermalservice_overridden
+        && let Err(err) = platform.thermalservice_reset()
+    {
+        crate::log_warn!("tools::thermal", "thermalservice reset failed err={}", err);
+    }
+
+    for svc in &snapshot.stopped_services {
+        if let Err(err) = platform.start_service(svc) {
+            crate::log_warn!("tools::thermal", "start service failed svc={} err={}", svc, err);
+        }
+    }
+
+    for (zone_path, orig_policy) in &snapshot.zone_policies {
+        let policy_path = format!("{zone_path}/policy");
+        if let Err(err) = platform.write_node(&policy_path, orig_policy) {
+            crate::log_warn!(
+                "tools::thermal",
+                "zone policy restore failed path={} err={}",
+                policy_path,
+                err
+            );
+        }
+    }
+
+    for (zone_path, orig_mode) in &snapshot.zone_modes {
+        let mode_path = format!("{zone_path}/mode");
+        if let Err(err) = platform.write_node(&mode_path, orig_mode) {
+            crate::log_warn!(
+                "tools::thermal",
+                "zone mode restore failed path={} err={}",
+                mode_path,
+                err
+            );
+        }
+    }
+
+    let mut all_mounts = BTreeSet::new();
+    for m in &snapshot.spoofed_mounts {
+        all_mounts.insert(m.clone());
+    }
+    for m in existing_mounts {
+        all_mounts.insert(m);
+    }
+    for mount_target in &all_mounts {
+        if let Err(err) = platform.unmount(mount_target) {
+            crate::log_warn!(
+                "tools::thermal",
+                "unmount failed target={} err={}",
+                mount_target,
+                err
+            );
+        }
+    }
+    if (snapshot.zone_action == ThermalZoneAction::Spoof
+        || !all_mounts.is_empty()
+        || platform.path_exists(THERMAL_SPOOF_BACKING_PATH))
+        && let Err(err) = platform.remove_spoof_backing_file()
+    {
+        crate::log_warn!(
+            "tools::thermal",
+            "failed to remove spoof backing file err={}",
+            err
+        );
+    }
+
+    needs_restore
+}
+
+fn checkpoint_or_rollback<P, F>(
+    platform: &mut P,
+    snapshot: &ThermalRuntimeSnapshot,
+    state_path: &Path,
+    active_marker: &Path,
+    inherited_paused_thermalcore: bool,
+    thermalcore_enabled: bool,
+    persist: &mut F,
+) -> Result<(), String>
+where
+    P: ThermalPlatform,
+    F: FnMut(&Path, &ThermalRuntimeSnapshot) -> io::Result<()>,
+{
+    match persist(state_path, snapshot) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let _ = restore_snapshot_hardware(platform, snapshot, active_marker);
+            remove_marker(active_marker);
+            remove_marker(state_path);
+            if (snapshot.paused_thermalcore || inherited_paused_thermalcore)
+                && thermalcore_enabled
+                && let Err(restart_err) = platform.restart_thermalcore()
+            {
+                crate::log_warn!(
+                    "tools::thermal",
+                    "thermalcore restart during rollback failed err={}",
+                    restart_err
+                );
+            }
+            Err(format!(
+                "failed to persist thermal snapshot {}: {err}",
+                state_path.display()
+            ))
+        }
+    }
+}
+
 /// Snapshot current hardware state and engage Thermal Killer according to `cfg`.
-/// Returns `Ok(true)` when engaged, or `Ok(false)` when refused by the fail-closed
-/// battery safety gate.
+/// Persists the snapshot incrementally across phases and rolls back mutated state
+/// if persistence fails mid-engage. Returns `Ok(true)` when engaged, or `Ok(false)`
+/// when refused by the fail-closed battery safety gate.
 #[allow(clippy::too_many_arguments)]
 pub fn engage_with_platform<P: ThermalPlatform>(
     platform: &mut P,
@@ -1108,6 +1302,35 @@ pub fn engage_with_platform<P: ThermalPlatform>(
     safety_marker: &Path,
     thermalcore_enabled: bool,
 ) -> Result<bool, String> {
+    engage_with_persister(
+        platform,
+        cfg,
+        reason,
+        active_package,
+        state_path,
+        active_marker,
+        safety_marker,
+        thermalcore_enabled,
+        |path, snap| save_json_atomic(path, snap),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn engage_with_persister<P, F>(
+    platform: &mut P,
+    cfg: &ThermalKillerConfig,
+    reason: &str,
+    active_package: Option<&str>,
+    state_path: &Path,
+    active_marker: &Path,
+    safety_marker: &Path,
+    thermalcore_enabled: bool,
+    mut persist: F,
+) -> Result<bool, String>
+where
+    P: ThermalPlatform,
+    F: FnMut(&Path, &ThermalRuntimeSnapshot) -> io::Result<()>,
+{
     let mut normalized = cfg.clone();
     validate_and_normalize_config(&mut normalized);
 
@@ -1205,6 +1428,25 @@ pub fn engage_with_platform<P: ThermalPlatform>(
         ..Default::default()
     };
 
+    // Checkpoint #0 before any hardware or marker mutation so read-only/full state
+    // storage aborts cleanly without leaving orphaned changes.
+    if let Err(err) = persist(state_path, &snapshot) {
+        if inherited_paused_thermalcore
+            && thermalcore_enabled
+            && let Err(restart_err) = platform.restart_thermalcore()
+        {
+            crate::log_warn!(
+                "tools::thermal",
+                "thermalcore restart after initial persist failure err={}",
+                restart_err
+            );
+        }
+        return Err(format!(
+            "failed to persist thermal snapshot {}: {err}",
+            state_path.display()
+        ));
+    }
+
     if !snapshot.paused_thermalcore && platform.is_thermalcore_running() {
         match platform.stop_thermalcore() {
             Ok(()) => snapshot.paused_thermalcore = true,
@@ -1220,6 +1462,15 @@ pub fn engage_with_platform<P: ThermalPlatform>(
     if let Err(err) = write_marker(active_marker, "1\n") {
         crate::log_warn!("tools::thermal", "failed to create active marker err={}", err);
     }
+    checkpoint_or_rollback(
+        platform,
+        &snapshot,
+        state_path,
+        active_marker,
+        inherited_paused_thermalcore,
+        thermalcore_enabled,
+        &mut persist,
+    )?;
     remove_marker(safety_marker);
 
     let zones = platform.list_thermal_zones();
@@ -1293,6 +1544,17 @@ pub fn engage_with_platform<P: ThermalPlatform>(
             }
         }
     }
+    if !snapshot.zone_modes.is_empty() || !snapshot.spoofed_mounts.is_empty() {
+        checkpoint_or_rollback(
+            platform,
+            &snapshot,
+            state_path,
+            active_marker,
+            inherited_paused_thermalcore,
+            thermalcore_enabled,
+            &mut persist,
+        )?;
+    }
 
     if normalized.policy != DEFAULT_POLICY {
         for zone in &zones {
@@ -1322,6 +1584,17 @@ pub fn engage_with_platform<P: ThermalPlatform>(
             }
         }
     }
+    if !snapshot.zone_policies.is_empty() {
+        checkpoint_or_rollback(
+            platform,
+            &snapshot,
+            state_path,
+            active_marker,
+            inherited_paused_thermalcore,
+            thermalcore_enabled,
+            &mut persist,
+        )?;
+    }
 
     if normalized.stop_services {
         for svc in platform.list_running_thermal_services() {
@@ -1345,6 +1618,17 @@ pub fn engage_with_platform<P: ThermalPlatform>(
                 );
             }
         }
+    }
+    if !snapshot.stopped_services.is_empty() || snapshot.thermalservice_overridden {
+        checkpoint_or_rollback(
+            platform,
+            &snapshot,
+            state_path,
+            active_marker,
+            inherited_paused_thermalcore,
+            thermalcore_enabled,
+            &mut persist,
+        )?;
     }
 
     if normalized.soc_unlock {
@@ -1500,15 +1784,41 @@ pub fn engage_with_platform<P: ThermalPlatform>(
             }
         }
     }
+    if !snapshot.sysfs_values.is_empty()
+        || !snapshot.ppm_policies.is_empty()
+        || snapshot.gpufreq_v2_limit_table_touched
+        || snapshot.gpufreq_limit_table_touched
+        || snapshot.gpufreq_power_limited_touched
+        || snapshot.xiaomi_cpu_limits_unlocked
+    {
+        checkpoint_or_rollback(
+            platform,
+            &snapshot,
+            state_path,
+            active_marker,
+            inherited_paused_thermalcore,
+            thermalcore_enabled,
+            &mut persist,
+        )?;
+    }
 
     if normalized.disable_kernel_panic {
         for path in KERNEL_PANIC_PATHS {
             snapshot_and_write(platform, &mut snapshot.kernel_panics, path, "0");
         }
     }
+    if !snapshot.kernel_panics.is_empty() {
+        checkpoint_or_rollback(
+            platform,
+            &snapshot,
+            state_path,
+            active_marker,
+            inherited_paused_thermalcore,
+            thermalcore_enabled,
+            &mut persist,
+        )?;
+    }
 
-    save_json_atomic(state_path, &snapshot)
-        .map_err(|err| format!("failed to persist thermal snapshot {}: {err}", state_path.display()))?;
     crate::log_info!(
         "tools::thermal",
         "engaged reason={} zones={} mounts={} services={} paused_thermalcore={}",
@@ -1533,156 +1843,11 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
 ) -> Result<DisengageOutcome, String> {
     let had_state_file = state_path.exists();
     let snapshot = load_snapshot_if_present(state_path).unwrap_or_default();
-    let existing_mounts = platform.list_spoof_mounts();
-    let needs_restore =
-        has_recorded_mutations(&snapshot) || !existing_mounts.is_empty() || active_marker.exists();
     let is_safety_trip = matches!(reason, DisengageReason::SafetyTrip { .. });
     let is_sensor_unavail = matches!(reason, DisengageReason::SensorUnavailable);
     let clears_safety = matches!(reason, DisengageReason::Manual | DisengageReason::ModeOff);
 
-    // Restore kernel panic sysctls first so crash behavior returns promptly.
-    for (path, orig_val) in &snapshot.kernel_panics {
-        if let Err(err) = platform.write_node(path, orig_val) {
-            crate::log_warn!(
-                "tools::thermal",
-                "kernel panic restore failed path={} err={}",
-                path,
-                err
-            );
-        }
-    }
-
-    // Restore Xiaomi CPU limits.
-    if snapshot.xiaomi_cpu_limits_unlocked {
-        let cpus: Vec<String> = if !snapshot.xiaomi_cpus.is_empty() {
-            snapshot.xiaomi_cpus.clone()
-        } else {
-            platform
-                .cpu_max_freqs()
-                .into_iter()
-                .map(|(cpu, _)| cpu)
-                .collect()
-        };
-        for cpu in cpus {
-            if let Err(err) = platform.write_node(XIAOMI_CPU_LIMITS_PATH, &format!("{cpu} 0")) {
-                crate::log_warn!(
-                    "tools::thermal",
-                    "xiaomi cpu_limits restore failed cpu={} err={}",
-                    cpu,
-                    err
-                );
-            }
-        }
-    }
-
-    // Restore MediaTek PPM, GPU tables, and snapshotted SoC sysfs/procfs nodes.
-    for (idx, orig_val) in &snapshot.ppm_policies {
-        if let Err(err) = platform.write_node(MTK_PPM_POLICY_STATUS, &format!("{idx} {orig_val}")) {
-            crate::log_warn!(
-                "tools::thermal",
-                "ppm restore failed idx={} err={}",
-                idx,
-                err
-            );
-        }
-    }
-
-    if snapshot.gpufreq_v2_limit_table_touched {
-        for (idx, orig_pair) in &snapshot.gpufreq_v2_limit_table_orig {
-            let _ = platform.write_node(MTK_GPUFREQ_V2_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
-        }
-    }
-    if snapshot.gpufreq_limit_table_touched {
-        for (idx, orig_pair) in &snapshot.gpufreq_limit_table_orig {
-            let _ = platform.write_node(MTK_GPUFREQ_LIMIT_TABLE, &format!("{idx} {orig_pair}"));
-        }
-    }
-    if snapshot.gpufreq_power_limited_touched {
-        for knob in GPU_POWER_LIMITED_KNOBS {
-            let orig_val = snapshot
-                .gpufreq_power_limited_orig
-                .get(knob)
-                .map(String::as_str)
-                .unwrap_or("0");
-            let _ = platform.write_node(MTK_GPUFREQ_POWER_LIMITED, &format!("{knob} {orig_val}"));
-        }
-    }
-
-    for (path, orig_val) in &snapshot.sysfs_values {
-        if let Err(err) = platform.write_node(path, orig_val) {
-            crate::log_warn!(
-                "tools::thermal",
-                "sysfs restore failed path={} err={}",
-                path,
-                err
-            );
-        }
-    }
-
-    if snapshot.thermalservice_overridden
-        && let Err(err) = platform.thermalservice_reset()
-    {
-        crate::log_warn!("tools::thermal", "thermalservice reset failed err={}", err);
-    }
-
-    for svc in &snapshot.stopped_services {
-        if let Err(err) = platform.start_service(svc) {
-            crate::log_warn!("tools::thermal", "start service failed svc={} err={}", svc, err);
-        }
-    }
-
-    for (zone_path, orig_policy) in &snapshot.zone_policies {
-        let policy_path = format!("{zone_path}/policy");
-        if let Err(err) = platform.write_node(&policy_path, orig_policy) {
-            crate::log_warn!(
-                "tools::thermal",
-                "zone policy restore failed path={} err={}",
-                policy_path,
-                err
-            );
-        }
-    }
-
-    for (zone_path, orig_mode) in &snapshot.zone_modes {
-        let mode_path = format!("{zone_path}/mode");
-        if let Err(err) = platform.write_node(&mode_path, orig_mode) {
-            crate::log_warn!(
-                "tools::thermal",
-                "zone mode restore failed path={} err={}",
-                mode_path,
-                err
-            );
-        }
-    }
-
-    let mut all_mounts = BTreeSet::new();
-    for m in &snapshot.spoofed_mounts {
-        all_mounts.insert(m.clone());
-    }
-    for m in existing_mounts {
-        all_mounts.insert(m);
-    }
-    for mount_target in &all_mounts {
-        if let Err(err) = platform.unmount(mount_target) {
-            crate::log_warn!(
-                "tools::thermal",
-                "unmount failed target={} err={}",
-                mount_target,
-                err
-            );
-        }
-    }
-    if (snapshot.zone_action == ThermalZoneAction::Spoof
-        || !all_mounts.is_empty()
-        || platform.path_exists(THERMAL_SPOOF_BACKING_PATH))
-        && let Err(err) = platform.remove_spoof_backing_file()
-    {
-        crate::log_warn!(
-            "tools::thermal",
-            "failed to remove spoof backing file err={}",
-            err
-        );
-    }
+    let needs_restore = restore_snapshot_hardware(platform, &snapshot, active_marker);
 
     if let DisengageReason::SafetyTrip { temp_c } = &reason {
         enforce_safety_reenable(platform);
@@ -1799,13 +1964,26 @@ pub fn reconcile_engaged_config<P: ThermalPlatform>(
             if load_snapshot_if_present(state_path).is_some_and(|s| s.safety_tripped) {
                 enforce_safety_reenable(platform);
             }
-            if paused && thermalcore_enabled {
+            if paused && thermalcore_enabled && !platform.is_thermalcore_running() {
                 let _ = platform.restart_thermalcore();
             }
             Ok(false)
         }
         Err(err) => {
-            if paused && thermalcore_enabled {
+            if active_marker.exists()
+                || !platform.list_spoof_mounts().is_empty()
+                || load_snapshot_if_present(state_path).is_some_and(|s| has_recorded_mutations(&s))
+            {
+                let _ = disengage_with_platform(
+                    platform,
+                    DisengageReason::Reconcile,
+                    state_path,
+                    active_marker,
+                    safety_marker,
+                    false,
+                );
+            }
+            if paused && thermalcore_enabled && !platform.is_thermalcore_running() {
                 let _ = platform.restart_thermalcore();
             }
             Err(err)
@@ -3025,6 +3203,154 @@ mod tests {
         assert!(snap_failing.gpufreq_v2_limit_table_orig.is_empty());
         assert!(snap_failing.gpufreq_limit_table_orig.is_empty());
         assert!(snap_failing.gpufreq_power_limited_orig.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn engage_persists_incrementally_and_rolls_back_on_persist_failure() {
+        let dir = temp_dir_for("persist_rollback");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        // Sub-case A: Initial checkpoint fails before any mutation when state_path is unwritable.
+        let blocker_file = dir.join("not_a_dir");
+        fs::write(&blocker_file, "x").unwrap();
+        let bad_state_path = blocker_file.join("thermal_killer_state.json");
+        let mut clean = MockThermalPlatform {
+            zones: base_zones(),
+            running_services: vec!["mi_thermald".to_string()],
+            battery_temp_c: Some(34.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+        let cfg_disable = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            policy: "user_space".to_string(),
+            stop_services: true,
+            soc_unlock: false,
+            ..Default::default()
+        };
+        assert!(
+            engage_with_platform(
+                &mut clean,
+                &cfg_disable,
+                "static",
+                None,
+                &bad_state_path,
+                &active_marker,
+                &safety_marker,
+                true,
+            )
+            .is_err()
+        );
+        assert!(clean.writes.is_empty());
+        assert!(clean.stopped_services.is_empty());
+        assert!(clean.thermalcore_running);
+        assert!(!active_marker.exists());
+
+        // Sub-case B: Mid-engage failure after Phase 1-3 checkpoints rolls back all mutations.
+        let state_path = dir.join("thermal_killer_state.json");
+        let mut mid_fail = MockThermalPlatform {
+            zones: base_zones(),
+            running_services: vec!["mi_thermald".to_string()],
+            battery_temp_c: Some(34.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+        let mut checkpoints: Vec<ThermalRuntimeSnapshot> = Vec::new();
+        let mut calls = 0usize;
+        let res = engage_with_persister(
+            &mut mid_fail,
+            &cfg_disable,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+            |path, snap| {
+                calls += 1;
+                if calls == 4 {
+                    return Err(io::Error::new(io::ErrorKind::Other, "simulated ENOSPC"));
+                }
+                checkpoints.push(snap.clone());
+                save_json_atomic(path, snap)
+            },
+        );
+        assert!(res.unwrap_err().contains("simulated ENOSPC"));
+        assert_eq!(checkpoints.len(), 3);
+        assert!(checkpoints[0].engaged && !checkpoints[0].paused_thermalcore);
+        assert!(checkpoints[1].paused_thermalcore && checkpoints[1].zone_modes.is_empty());
+        assert_eq!(
+            checkpoints[2]
+                .zone_modes
+                .get("/sys/class/thermal/thermal_zone0")
+                .map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            mid_fail
+                .nodes
+                .get("/sys/class/thermal/thermal_zone0/mode")
+                .map(String::as_str),
+            Some("enabled")
+        );
+        assert_eq!(
+            mid_fail
+                .nodes
+                .get("/sys/class/thermal/thermal_zone0/policy")
+                .map(String::as_str),
+            Some("step_wise")
+        );
+        assert!(mid_fail.thermalcore_running);
+        assert_eq!(mid_fail.thermalcore_restart_count, 1);
+        assert!(!active_marker.exists());
+        assert!(!state_path.exists());
+
+        // Sub-case C: Mid-engage failure after spoof mount + service stop unmounts & restarts.
+        let mut spoof_fail = MockThermalPlatform {
+            zones: base_zones(),
+            running_services: vec!["mi_thermald".to_string()],
+            battery_temp_c: Some(34.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+        let cfg_spoof = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: 32,
+            stop_services: true,
+            soc_unlock: false,
+            ..Default::default()
+        };
+        let mut spoof_calls = 0usize;
+        let spoof_res = engage_with_persister(
+            &mut spoof_fail,
+            &cfg_spoof,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+            |path, snap| {
+                spoof_calls += 1;
+                if spoof_calls == 4 {
+                    return Err(io::Error::new(io::ErrorKind::Other, "simulated ENOSPC"));
+                }
+                save_json_atomic(path, snap)
+            },
+        );
+        assert!(spoof_res.is_err());
+        assert!(spoof_fail.mounts.is_empty());
+        assert_eq!(spoof_fail.spoof_backing_content, None);
+        assert_eq!(spoof_fail.started_services, vec!["mi_thermald".to_string()]);
+        assert!(spoof_fail.thermalservice_calls.contains(&"reset".to_string()));
+        assert!(spoof_fail.thermalcore_running);
+        assert!(!active_marker.exists());
+        assert!(!state_path.exists());
 
         let _ = fs::remove_dir_all(&dir);
     }
