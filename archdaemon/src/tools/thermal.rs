@@ -2213,6 +2213,11 @@ struct ThermalPaths<'a> {
 
 static FOREGROUND_STATE: OnceLock<(Mutex<ForegroundState>, Condvar)> = OnceLock::new();
 static WORKER_STATE: OnceLock<Mutex<ThermalWorkerState>> = OnceLock::new();
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
+fn is_shutting_down() -> bool {
+    SHUTTING_DOWN.load(Ordering::Acquire)
+}
 
 fn foreground_pair() -> &'static (Mutex<ForegroundState>, Condvar) {
     FOREGROUND_STATE.get_or_init(|| (Mutex::new(ForegroundState::default()), Condvar::new()))
@@ -2304,8 +2309,13 @@ fn snapshot_foreground() -> (Option<String>, bool, u64) {
     (guard.focused_pkg.clone(), guard.screen_awake, guard.generation)
 }
 
-fn wait_worker_event(reload_flag: &AtomicBool, last_gen: &mut u64, timeout: Duration) {
-    if reload_flag.swap(false, Ordering::AcqRel) {
+fn wait_worker_event(
+    reload_flag: &AtomicBool,
+    shutting_down: &AtomicBool,
+    last_gen: &mut u64,
+    timeout: Duration,
+) {
+    if shutting_down.load(Ordering::Acquire) || reload_flag.swap(false, Ordering::AcqRel) {
         return;
     }
     if timeout.is_zero() {
@@ -2315,7 +2325,9 @@ fn wait_worker_event(reload_flag: &AtomicBool, last_gen: &mut u64, timeout: Dura
     let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (guard, _) = cvar
         .wait_timeout_while(guard, timeout, |fg| {
-            fg.generation == *last_gen && !reload_flag.load(Ordering::Acquire)
+            fg.generation == *last_gen
+                && !reload_flag.load(Ordering::Acquire)
+                && !shutting_down.load(Ordering::Acquire)
         })
         .unwrap_or_else(|e| e.into_inner());
     *last_gen = guard.generation;
@@ -2653,9 +2665,13 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
     focused_pkg: Option<&str>,
     screen_awake: bool,
     thermalcore_enabled: bool,
+    shutting_down: &AtomicBool,
 ) -> Duration {
     let mut follow_up_done = false;
     loop {
+        if shutting_down.load(Ordering::Acquire) {
+            return Duration::from_secs(IDLE_POLL_SECS);
+        }
         sync_worker_state_from_snapshot(
             state,
             paths.state_path,
@@ -2692,6 +2708,9 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
                 reason,
                 active_package,
             } => {
+                if shutting_down.load(Ordering::Acquire) {
+                    return Duration::from_secs(IDLE_POLL_SECS);
+                }
                 match engage_with_platform(
                     platform,
                     &cfg,
@@ -2734,6 +2753,9 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
                 reason,
                 active_package,
             } => {
+                if shutting_down.load(Ordering::Acquire) {
+                    return Duration::from_secs(IDLE_POLL_SECS);
+                }
                 match reconcile_engaged_config(
                     platform,
                     &cfg,
@@ -2847,10 +2869,21 @@ pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
 
         crate::log_info!("tools::thermal", "thermal worker thread started");
         loop {
+            if is_shutting_down() {
+                crate::log_info!("tools::thermal", "thermal worker thread exiting for shutdown");
+                break;
+            }
             let (focused_pkg, screen_awake, fg_gen) = snapshot_foreground();
             last_gen = fg_gen;
             let wait_dur = match ThermalFileLock::acquire(paths.lock_path) {
                 Ok(_file_lock) => {
+                    if is_shutting_down() {
+                        crate::log_info!(
+                            "tools::thermal",
+                            "thermal worker thread exiting for shutdown"
+                        );
+                        break;
+                    }
                     let mut state = worker_state_mutex()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
@@ -2861,6 +2894,7 @@ pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
                         focused_pkg.as_deref(),
                         screen_awake,
                         archconfig::load().thermalcore,
+                        &SHUTTING_DOWN,
                     )
                 }
                 Err(err) => {
@@ -2873,7 +2907,11 @@ pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
                 }
             };
 
-            wait_worker_event(&reload_flag, &mut last_gen, wait_dur);
+            if is_shutting_down() {
+                crate::log_info!("tools::thermal", "thermal worker thread exiting for shutdown");
+                break;
+            }
+            wait_worker_event(&reload_flag, &SHUTTING_DOWN, &mut last_gen, wait_dur);
         }
     });
 
@@ -2886,10 +2924,75 @@ pub fn spawn_thermal_worker_thread(reload_flag: Arc<AtomicBool>) {
     }
 }
 
+fn ensure_engaged_for_package_sync_with<P: ThermalPlatform>(
+    platform: &mut P,
+    paths: &ThermalPaths<'_>,
+    state: &mut ThermalWorkerState,
+    pkg: &str,
+    shutting_down: &AtomicBool,
+    thermalcore_enabled: bool,
+) -> bool {
+    if shutting_down.load(Ordering::Acquire) {
+        return false;
+    }
+
+    // Re-check under the file lock in case Experimental Labs or mode changed concurrently.
+    let exp_cfg = load_experimental_config(paths.exp_config_path);
+    let cfg = load_normalized_config(paths.config_path);
+    if !exp_cfg.thermal_killer
+        || cfg.mode != ThermalMode::Auto
+        || !cfg.packages.iter().any(|p| p == pkg)
+    {
+        return false;
+    }
+
+    sync_worker_state_from_snapshot(state, paths.state_path, paths.active_marker, paths.safety_marker);
+    if state.engaged || state.safety_tripped || shutting_down.load(Ordering::Acquire) {
+        return false;
+    }
+
+    let reason = format!("auto:{pkg}");
+    match engage_with_platform(
+        platform,
+        &cfg,
+        &reason,
+        Some(pkg),
+        paths.state_path,
+        paths.active_marker,
+        paths.safety_marker,
+        thermalcore_enabled,
+    ) {
+        Ok(engaged_ok) => {
+            record_engage_result(
+                state,
+                &cfg,
+                Some(pkg),
+                engaged_ok,
+                paths.state_path,
+                paths.active_marker,
+                paths.safety_marker,
+            );
+            engaged_ok
+        }
+        Err(err) => {
+            crate::log_warn!(
+                "tools::thermal",
+                "prelaunch sync engage failed pkg={} err={}",
+                pkg,
+                err
+            );
+            false
+        }
+    }
+}
+
 /// Synchronously engage Thermal Killer in Auto mode before `run_profiler(1)` runs
 /// (including Game Space `--prelaunch`) so MediaTek Performance profile never poisons
 /// the restore snapshot.
 pub fn ensure_engaged_for_package_sync(pkg: &str) {
+    if is_shutting_down() {
+        return;
+    }
     let pkg = pkg.trim();
     if pkg.is_empty() {
         return;
@@ -2920,63 +3023,33 @@ pub fn ensure_engaged_for_package_sync(pkg: &str) {
         }
     };
 
+    if is_shutting_down() {
+        return;
+    }
+
     let mut state = worker_state_mutex()
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let state_path = Path::new(THERMAL_STATE_PATH);
-    let active_marker = Path::new(THERMAL_ACTIVE_MARKER_PATH);
-    let safety_marker = Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH);
-
-    // Re-check under the file lock in case Experimental Labs or mode changed concurrently.
-    let exp_cfg = load_experimental_config(&exp_config_path);
-    let cfg = load_normalized_config(&config_path);
-    if !exp_cfg.thermal_killer
-        || cfg.mode != ThermalMode::Auto
-        || !cfg.packages.iter().any(|p| p == pkg)
-    {
-        return;
-    }
-
-    sync_worker_state_from_snapshot(&mut state, state_path, active_marker, safety_marker);
-    if state.engaged || state.safety_tripped {
-        return;
-    }
-
+    let paths = ThermalPaths {
+        exp_config_path: &exp_config_path,
+        config_path: &config_path,
+        state_path: Path::new(THERMAL_STATE_PATH),
+        active_marker: Path::new(THERMAL_ACTIVE_MARKER_PATH),
+        safety_marker: Path::new(THERMAL_SAFETY_TRIPPED_MARKER_PATH),
+        lock_path,
+    };
     let mut platform = LiveThermalPlatform;
-    let reason = format!("auto:{pkg}");
-    match engage_with_platform(
+    let engaged_ok = ensure_engaged_for_package_sync_with(
         &mut platform,
-        &cfg,
-        &reason,
-        Some(pkg),
-        state_path,
-        active_marker,
-        safety_marker,
+        &paths,
+        &mut state,
+        pkg,
+        &SHUTTING_DOWN,
         archconfig::load().thermalcore,
-    ) {
-        Ok(engaged_ok) => {
-            record_engage_result(
-                &mut state,
-                &cfg,
-                Some(pkg),
-                engaged_ok,
-                state_path,
-                active_marker,
-                safety_marker,
-            );
-            drop(state);
-            if engaged_ok {
-                wake_worker();
-            }
-        }
-        Err(err) => {
-            crate::log_warn!(
-                "tools::thermal",
-                "prelaunch sync engage failed pkg={} err={}",
-                pkg,
-                err
-            );
-        }
+    );
+    drop(state);
+    if engaged_ok && !is_shutting_down() {
+        wake_worker();
     }
 }
 
@@ -3040,6 +3113,8 @@ pub fn restore_from_cli_if_active() {
 
 /// Restore active thermal suppression cleanly during daemon shutdown.
 pub fn shutdown_restore() {
+    SHUTTING_DOWN.store(true, Ordering::Release);
+    wake_worker();
     restore_if_needed(DisengageReason::Shutdown, false, true);
 }
 
@@ -5173,5 +5248,132 @@ mod tests {
             evaluate_worker_step(&mut state, true, &cfg, None, true, Some(35.0), ts).action,
             WorkerAction::Disengage(DisengageReason::ModeOff)
         );
+    }
+
+    #[test]
+    fn shutdown_flag_prevents_worker_and_prelaunch_reengage() {
+        let dir = temp_dir_for("shutdown_guard");
+        let exp_config_path = dir.join("experimental.json");
+        let config_path = dir.join("thermal.json");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let lock_path = dir.join(".thermal.lock");
+        let paths = ThermalPaths {
+            exp_config_path: &exp_config_path,
+            config_path: &config_path,
+            state_path: &state_path,
+            active_marker: &active_marker,
+            safety_marker: &safety_marker,
+            lock_path: &lock_path,
+        };
+        save_json_atomic(
+            &exp_config_path,
+            &ExperimentalConfig {
+                game_spoofer: false,
+                thermal_killer: true,
+            },
+        )
+        .unwrap();
+
+        let shutting_down = AtomicBool::new(true);
+
+        // Static mode: worker will not re-engage once shutting down.
+        let static_cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Disable,
+            ..Default::default()
+        };
+        save_json_atomic(&config_path, &static_cfg).unwrap();
+        let mut platform = MockThermalPlatform {
+            zones: base_zones(),
+            battery_temp_c: Some(33.0),
+            thermalcore_running: true,
+            ..Default::default()
+        };
+        let mut state = ThermalWorkerState::default();
+        let _ = run_worker_iteration_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            None,
+            true,
+            true,
+            &shutting_down,
+        );
+        assert!(!state.engaged);
+        assert!(!active_marker.exists());
+        assert!(platform.writes.is_empty());
+        assert!(platform.thermalcore_running);
+
+        // Auto mode: worker will not engage or reconcile, and prelaunch sync refuses.
+        let auto_cfg = ThermalKillerConfig {
+            mode: ThermalMode::Auto,
+            zone_action: ThermalZoneAction::Spoof,
+            spoof_temp_c: 30,
+            packages: vec!["com.example.game".to_string()],
+            ..Default::default()
+        };
+        save_json_atomic(&config_path, &auto_cfg).unwrap();
+        let _ = run_worker_iteration_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            Some("com.example.game"),
+            true,
+            true,
+            &shutting_down,
+        );
+        assert!(!state.engaged);
+        assert!(platform.writes.is_empty());
+
+        let mut reconcile_state = ThermalWorkerState {
+            engaged: true,
+            active_mode: Some(ThermalMode::Auto),
+            active_package: Some("com.example.game".to_string()),
+            active_config_sig: Some(EngagedConfigSignature {
+                spoof_temp_c: 32,
+                ..EngagedConfigSignature::from_config(&auto_cfg)
+            }),
+            ..Default::default()
+        };
+        let _ = run_worker_iteration_with(
+            &mut platform,
+            &paths,
+            &mut reconcile_state,
+            Some("com.example.game"),
+            true,
+            true,
+            &shutting_down,
+        );
+        assert!(platform.writes.is_empty());
+        assert!(platform.mounts.is_empty());
+
+        assert!(!ensure_engaged_for_package_sync_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            "com.example.game",
+            &shutting_down,
+            true,
+        ));
+        assert!(!state.engaged);
+        assert!(!active_marker.exists());
+        assert!(platform.writes.is_empty());
+
+        // Sanity check: when not shutting down, prelaunch sync engages normally.
+        shutting_down.store(false, Ordering::Release);
+        assert!(ensure_engaged_for_package_sync_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            "com.example.game",
+            &shutting_down,
+            true,
+        ));
+        assert!(state.engaged);
+        assert!(active_marker.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
