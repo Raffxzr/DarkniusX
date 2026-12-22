@@ -574,9 +574,9 @@
     <string name="str_view_on_github">Lihat di GitHub</string>
     <string name="str_tools_configuration_settings">Konfigurasi Tools (LOD, Flush, Cleaner, Doze)</string>
     <string name="nav_tools">Tools</string>
-    <string name="str_upstream_credits">Upstream &amp; Kredit</string>
+    <string name="str_upstream_credits">Kredit &amp; Referensi</string>
     <string name="str_azenith_upstream">Liliya2727/AZenith</string>
-    <string name="str_azenith_upstream_desc">Fondasi modul dan manajer performa Android upstream (Apache 2.0)</string>
+    <string name="str_azenith_upstream_desc">Fondasi modul dan manajer performa Android (Apache 2.0)</string>
     <string name="str_credit_weare_ravens">WeAreRavenS</string>
     <string name="str_credit_weare_ravens_desc">Referensi RAM Flush</string>
     <string name="str_credit_taamarin_cleaner">taamarin</string>

@@ -877,9 +877,9 @@
     <string name="bgm_added_tracks">Added %1$d track(s)</string>
     <string name="nav_tools">Tools</string>
     <string name="str_azenith_creator">AZenith Creator</string>
-    <string name="str_upstream_credits">Upstream &amp; Credits</string>
+    <string name="str_upstream_credits">Credits &amp; References</string>
     <string name="str_azenith_upstream">Liliya2727/AZenith</string>
-    <string name="str_azenith_upstream_desc">Upstream Android performance manager and module foundation (Apache 2.0)</string>
+    <string name="str_azenith_upstream_desc">Android performance manager and module foundation (Apache 2.0)</string>
     <string name="str_credit_weare_ravens">WeAreRavenS</string>
     <string name="str_credit_weare_ravens_desc">Flush RAM reference</string>
     <string name="str_credit_taamarin_cleaner">taamarin</string>
