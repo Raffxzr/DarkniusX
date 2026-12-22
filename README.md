@@ -24,7 +24,7 @@ All-in-one Android performance and device maintenance module for KernelSU Next, 
 
 ### Native DarkniusX Tools
 
-All six maintenance and utility features run natively in `darkniusx-service` (`archdaemon/src/tools/`) with JSON CLI output and dedicated screens under the Manager app's **Tools** tab.
+All six maintenance and utility features run natively in `darkniusx-service` (`archdaemon/src/tools/`) with JSON CLI output and dedicated screens under the Manager app's **Tools** tab. Additional opt-in tools live under **Experimental Labs** below.
 
 - **Pixel LOD Scaler**: Applies a single active ANGLE texture LOD offset (`Off`, `+1` to `+4` via `ForceTextureLodOffset1..4`) either globally or to selected packages, and restores saved settings on boot.
 - **RAM Flush & Whitelist**: Clears caches and background processes across three modes (`safe`, `aggressive`, `extreme`) using native `/proc` inspection. System UIDs (`< 10000`), `zr.darkniusx`, the active foreground app, the default launcher, the active IME, and user-whitelisted packages stay protected.
@@ -32,6 +32,13 @@ All six maintenance and utility features run natively in `darkniusx-service` (`a
 - **Storage Fstrim**: Trims writable partitions (`/data`, `/cache`, `/system`, `/vendor`) using `FITRIM` ioctl with `fstrim` and `sm fstrim` fallback, saving per-partition results in `API/fstrim_last.json`.
 - **GMS Doze & Deep Sleep**: Patches Google Play Services power-save whitelist entries systemlessly across `/system`, `/product`, `/system_ext`, and `/vendor` sysconfig XMLs, applies immediate `deviceidle` and `appops` changes, replays overlays during module upgrades, and runs a native screen-off deep sleep monitor thread.
 - **Multi-User App Freezer & Systemless Debloater**: Suspends or unsuspends apps per Android user profile (`pm suspend`), and masks system apps using OverlayFS char `0:0` whiteouts on KernelSU Next, KernelSU, and APatch or `.replace` markers on Magisk. Resolves underlying system directories for Play-Store-updated system apps and replays masks on module upgrade.
+
+### Experimental Labs
+
+Opt-in tools gated behind **Settings → Experimental Labs** (off by default; hidden from the **Tools** tab and per-app menus until enabled). Flags are stored in `/data/adb/.config/DarkniusX/tools/experimental.json`.
+
+- **Game Spoofer (`zygisk_spoof`)**: Pure-Rust Zygisk API v4 per-app device profile spoofer (`game_spoofer`). Applies built-in device presets or custom JSON profiles per target package with no external hooking library, while excluding system and protected packages.
+- **Thermal Killer**: Reversible native thermal engine in `darkniusx-service` (`thermal_killer`) replacing AZenith's legacy static `Disable Thermal` toggle. Supports `Off`, `Auto` (per-app foreground with grace timer), and `Static` modes; non-battery thermal zone disabling or read-only bind-mount temperature spoofing (20–40 °C, default 32 °C); vendor thermal service and `Thermalcore` coordination; reversible Qualcomm, MediaTek, and Xiaomi limit unlocks; policy override; optional kernel panic suppression while engaged; and a fail-closed Battery Overheat Cutoff (40–55 °C, default 46 °C, 3 °C cooldown hysteresis). Battery and charger thermal zones (`batt`, `bms`, `chg`, `charger`, `usb`, `fuel`, `fg_`, `wireless`, `wls`, `dc_in`) are never modified.
 
 ### Performance Engine & Gaming Suite
 
@@ -55,6 +62,9 @@ Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 | Storage Fstrim | `su -c "dx tool fstrim run"` | `status`, `run` |
 | GMS Doze & Deep Sleep | `su -c "dx tool doze status"` | `status`, `set-gms <true\|false>`, `set-deep-sleep <true\|false> [delay_secs]`, `replay-overlay` |
 | App Freezer & Debloater | `su -c "dx tool apps users"` | `users`, `list <uid>`, `freeze <uid> <pkg>`, `unfreeze <uid> <pkg>`, `debloat <uid> <pkg>`, `restore <uid> <pkg>`, `replay-overlay` |
+| Experimental Labs | `su -c "dx tool experimental status"` | `status`, `set <game_spoofer\|thermal_killer> <true\|false>` |
+| Game Spoofer | `su -c "dx tool spoof status"` | `status`, `presets`, `set-pkg <pkg> <preset_id>`, `set-custom <pkg> <json>`, `clear-pkg <pkg>`, `force-stop <pkg>` |
+| Thermal Killer | `su -c "dx tool thermal status"` | `status`, `set-mode <off\|auto\|static>`, `set-zone-action <off\|disable\|spoof> [spoof_temp_c]`, `set-stop-services <true\|false>`, `set-soc-unlock <true\|false>`, `set-policy <policy\|default>`, `set-kernel-panic <true\|false>`, `set-safety <true\|false> [temp_c]`, `toggle-pkg <pkg>`, `set-pkg <pkg> <true\|false>`, `restore` |
 
 ## Installation
 
@@ -89,5 +99,5 @@ Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](
 
 Additional references and community credits:
 
-- DarkniusX tools references: [WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM), [taamarin](https://github.com/taamarin/cleaner) (Cache Cleaner), [Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze)
+- DarkniusX tools references: [WeAreRavenS](https://t.me/WeAreRavenS) (Flush RAM), [taamarin](https://github.com/taamarin/cleaner) (Cache Cleaner), [Skyghost090](https://github.com/Skyghost090/Extreme-Gms-Doze) and [gloeyisk](https://github.com/gloeyisk/universal-gms-doze) (GMS Doze), [fuckyoustan](https://github.com/fuckyoustan/Licking-Thermal) (Thermal Killer)
 - Translations & tweaks (via AZenith): @YIDYIF, @Rem01Gaming, @MiAzami, @KanagawaYamadaVTeacher, @ShiraXblood, @Laynsb, @Koneko_dev, @HoyoSlave, @KutuMoba, @Feravolt, @iamlooper

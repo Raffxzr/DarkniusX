@@ -48,6 +48,7 @@ The DarkniusX feature set draws design and target references from the following 
 - **taamarin** (https://github.com/taamarin/cleaner): Cache Cleaner reference
 - **Skyghost090** (https://github.com/Skyghost090/Extreme-Gms-Doze): GMS Doze reference
 - **gloeyisk** (https://github.com/gloeyisk/universal-gms-doze): GMS Doze reference
+- **fuckyoustan** (https://github.com/fuckyoustan/Licking-Thermal): Thermal Killer reference
 
 ---
 
