@@ -17,6 +17,7 @@
 
 pub mod experimental;
 pub mod spoof;
+pub mod thermal;
 
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
