@@ -107,10 +107,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zr.darkniusx.R
 import zr.darkniusx.ui.component.*
+import zr.darkniusx.ui.navigation.rememberScopedStoreOwner
+import zr.darkniusx.ui.screens.ToolErrorCard
+import zr.darkniusx.ui.screens.formatAppsSummary
+import zr.darkniusx.ui.screens.formatCleanerSummary
+import zr.darkniusx.ui.screens.formatDozeSummary
+import zr.darkniusx.ui.screens.formatFlushSummary
+import zr.darkniusx.ui.screens.formatFstrimSummary
+import zr.darkniusx.ui.screens.formatLodSummary
+import zr.darkniusx.ui.screens.formatSpoofSummary
+import zr.darkniusx.ui.screens.formatThermalSummary
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.*
 import zr.darkniusx.ui.viewmodel.FreqPreviewRow
 import zr.darkniusx.ui.viewmodel.SearchTab
+import zr.darkniusx.ui.viewmodel.ToolsViewModel
 import zr.darkniusx.ui.viewmodel.TweakViewModel
 import zr.darkniusx.ui.component.ZenithSlider
 
@@ -121,34 +132,46 @@ import zr.darkniusx.ui.component.ZenithSlider
  * own. Sections are in here too -- a heading is a legitimate landing spot.
  */
 private val TWEAK_ROW_ITEMS: Map<String, Int> = mapOf(
-    "tweaks.app_priority" to 7,
-    "tweaks.bypass_charge" to 10,
-    "tweaks.colors" to 12,
-    "tweaks.disable_tweak" to 3,
-    "tweaks.dnd" to 7,
-    "tweaks.fps_telemetry" to 1,
-    "tweaks.fpsgo" to 5,
-    "tweaks.fstrim" to 7,
-    "tweaks.game_preload" to 7,
-    "tweaks.governors" to 7,
-    "tweaks.memory_killer" to 7,
-    "tweaks.perf_lite" to 5,
-    "tweaks.prefs" to 12,
-    "tweaks.refresh_rate" to 8,
-    "tweaks.renderer" to 8,
-    "tweaks.section_additional" to 6,
-    "tweaks.section_addons" to 11,
-    "tweaks.section_general" to 2,
-    "tweaks.section_performance" to 4,
-    "tweaks.section_power_thermal" to 9,
     "tweaks.sidepanels" to 1,
-    "tweaks.thermalcore" to 10,
+    "tweaks.fps_telemetry" to 1,
+    "tweaks.section_general" to 2,
+    "tweaks.disable_tweak" to 3,
+    "tweaks.section_performance" to 4,
+    "tweaks.perf_lite" to 5,
+    "tweaks.fpsgo" to 5,
+    "tools.section_graphics_memory" to 6,
+    "tools.lod" to 7,
+    "tools.flush" to 7,
+    "tweaks.section_additional" to 8,
+    "tweaks.game_preload" to 9,
+    "tweaks.memory_killer" to 9,
+    "tweaks.app_priority" to 9,
+    "tweaks.dnd" to 9,
+    "tweaks.fstrim" to 9,
+    "tweaks.governors" to 9,
+    "tweaks.refresh_rate" to 10,
+    "tweaks.renderer" to 10,
+    "tweaks.section_power_thermal" to 11,
+    "tweaks.bypass_charge" to 12,
+    "tweaks.thermalcore" to 12,
+    "tools.thermal" to 12,
+    "tools.section_maintenance" to 13,
+    "tools.cleaner" to 14,
+    "tools.fstrim" to 14,
+    "tools.doze" to 14,
+    "tools.section_apps" to 15,
+    "tools.apps" to 16,
+    "tools.spoof" to 16,
+    "tweaks.section_addons" to 17,
+    "tweaks.colors" to 18,
+    "tweaks.prefs" to 18,
 )
 
 @Composable
 fun TweakScreen(
     navController: NavController,
-    viewModel: TweakViewModel = viewModel()
+    viewModel: TweakViewModel = viewModel(),
+    toolsViewModel: ToolsViewModel = viewModel(viewModelStoreOwner = rememberScopedStoreOwner(navController, "main"))
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val context = LocalContext.current
@@ -166,7 +189,7 @@ fun TweakScreen(
     // Item indices, not titles, because the list is built inline and the rows
     // are only addressable by position.
     val jumpPulse = listState.searchJumpTarget(
-        owns = { it.startsWith("tweaks.") },
+        owns = { it.startsWith("tweaks.") || it.startsWith("tools.") },
         indexOf = { id -> TWEAK_ROW_ITEMS[id] }
     )
     var showBackupRestoreSheet by remember { mutableStateOf(false) }
@@ -310,6 +333,7 @@ fun TweakScreen(
     // module's CLI, another app, a shell). Poll the small read so the tiles follow those
     // changes while the screen is composed, instead of waiting for the app to be reopened.
     LaunchedEffect(Unit) {
+        toolsViewModel.ensureHubLoaded(context)
         viewModel.loadAllConfiguration(context)
         while (true) {
             delay(2_000)
@@ -317,12 +341,21 @@ fun TweakScreen(
         }
     }
 
+    LaunchedEffect(isCurrentPage) {
+        if (isCurrentPage) {
+            toolsViewModel.refreshHub(context)
+        }
+    }
+
     // Coming back from another app should be instant, without waiting for the next poll.
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, isCurrentPage) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 sidepanelOn = settingsPrefs.getBoolean("gamespace_sidepanel_enabled", false)
                 scope.launch(Dispatchers.IO) { viewModel.refreshDisplayState(context) }
+                if (isCurrentPage && toolsViewModel.hasLoadedHub) {
+                    toolsViewModel.refreshHub(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -610,6 +643,75 @@ fun TweakScreen(
                 }
             }
 
+            item { JumpRow(activeId = jumpPulse, entryId = "tools.section_graphics_memory", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.tools_section_graphics_memory)) } }
+            item {
+                val lodValue = formatLodSummary(context, toolsViewModel.lodStatus)
+                val flushValue = formatFlushSummary(context, toolsViewModel.flushStatus)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (toolsViewModel.hasLoadedHub) {
+                        toolsViewModel.hubError?.let { errMsg ->
+                            ToolErrorCard(
+                                title = stringResource(
+                                    if (toolsViewModel.hubPartialError) R.string.tools_partial_error_title
+                                    else R.string.tools_error_title
+                                ),
+                                message = errMsg,
+                                onRetry = { toolsViewModel.refreshHub(context) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        JumpRow(
+                            activeId = jumpPulse,
+                            entryId = "tools.lod",
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            ExpressiveTile(
+                                modifier = Modifier.fillMaxSize(),
+                                icon = Icons.Rounded.Layers,
+                                label = stringResource(R.string.tools_tile_lod),
+                                value = lodValue,
+                                highlight = toolsViewModel.lodStatus?.effectiveActive == true,
+                                showArrow = true,
+                                isLoading = false,
+                                focusKey = "tools.lod",
+                                focusIndex = 7,
+                                horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                onClick = { navController.navigate("tools/lod") }
+                            )
+                        }
+                        JumpRow(
+                            activeId = jumpPulse,
+                            entryId = "tools.flush",
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            ExpressiveTile(
+                                modifier = Modifier.fillMaxSize(),
+                                icon = Icons.Rounded.Memory,
+                                label = stringResource(R.string.tools_tile_flush),
+                                value = flushValue,
+                                highlight = toolsViewModel.flushStatus?.lastFlush != null,
+                                showArrow = true,
+                                isLoading = false,
+                                focusKey = "tools.flush",
+                                focusIndex = 7,
+                                horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                onClick = { navController.navigate("tools/flush") }
+                            )
+                        }
+                    }
+                }
+            }
+
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_additional", highlightShape = azShape(14.dp)) { TweaksSectionTitle(stringResource(R.string.section_additionalsettings)) } }
             item {
                 val motionScheme = MaterialTheme.motionScheme
@@ -637,7 +739,7 @@ fun TweakScreen(
                                             checked = viewModel.preloadState == true,
                                             onCheckedChange = { viewModel.updatePreloadMode(it) },
                                             focusKey = "tweaks.game_preload",
-                                            focusIndex = 7
+                                            focusIndex = 9
                                         )
                                     }
                                 }
@@ -651,7 +753,7 @@ fun TweakScreen(
                                                 checked = viewModel.memKillerState == true,
                                                 onCheckedChange = { viewModel.updateMemoryKiller(it) },
                                                 focusKey = "tweaks.memory_killer",
-                                                focusIndex = 7
+                                                focusIndex = 9
                                             )
                                         }
                                     }
@@ -666,7 +768,7 @@ fun TweakScreen(
                                                 checked = viewModel.appPriorState == true,
                                                 onCheckedChange = { viewModel.updateAppPriority(it) },
                                                 focusKey = "tweaks.app_priority",
-                                                focusIndex = 7
+                                                focusIndex = 9
                                             )
                                         }
                                     }
@@ -680,7 +782,7 @@ fun TweakScreen(
                                             checked = viewModel.dndState == true,
                                             onCheckedChange = { viewModel.updateDndMode(it) },
                                             focusKey = "tweaks.dnd",
-                                            focusIndex = 7
+                                            focusIndex = 9
                                         )
                                     }
                                 }
@@ -694,7 +796,7 @@ fun TweakScreen(
                                                 checked = viewModel.fstrimState == true,
                                                 onCheckedChange = { viewModel.updateFstrim(it) },
                                                 focusKey = "tweaks.fstrim",
-                                                focusIndex = 7
+                                                focusIndex = 9
                                             )
                                         }
                                     }
@@ -708,7 +810,7 @@ fun TweakScreen(
                                             supportingContent = { Text(stringResource(R.string.gov_settingsdesc)) },
                                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                             focusKey = "tweaks.governors",
-                                            focusIndex = 7
+                                            focusIndex = 9
                                         )
                                     }
                                 }
@@ -778,7 +880,7 @@ fun TweakScreen(
                                         enabled = isMultiRefreshRate,
                                         isLoading = viewModel.isRefreshRateLoading,
                                         focusKey = "tweaks.refresh_rate",
-                                        focusIndex = 8,
+                                        focusIndex = 10,
                                         horizontalNav = HorizontalNav.BLOCK_LEFT
                                     ) {
                                         if (isMultiRefreshRate) showRefreshRateDialog = true
@@ -825,7 +927,7 @@ fun TweakScreen(
                                         highlight = true,
                                         isLoading = viewModel.isRendererLoading,
                                         focusKey = "tweaks.renderer",
-                                        focusIndex = 8,
+                                        focusIndex = 10,
                                         horizontalNav = HorizontalNav.BLOCK_RIGHT
                                     ) {
                                         showRendererDialog = true
@@ -851,6 +953,7 @@ fun TweakScreen(
                 ) { loaded ->
                     if (loaded) {
                         val thermalActive = viewModel.thermalState == true
+                        val thermalKillerSummary = formatThermalSummary(context, toolsViewModel.thermalStatus)
                         ExpressiveList(
                             content = listOf(
                                 {
@@ -862,7 +965,7 @@ fun TweakScreen(
                                             supportingContent = { Text(stringResource(R.string.bcharging_desc)) },
                                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                             focusKey = "tweaks.bypass_charge",
-                                            focusIndex = 10
+                                            focusIndex = 12
                                         )
                                     }
                                 },
@@ -905,16 +1008,145 @@ fun TweakScreen(
                                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                                             },
                                             focusKey = "tweaks.thermalcore",
-                                            focusIndex = 10
+                                            focusIndex = 12
+                                        )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "tools.thermal") {
+                                        ExpressiveListItem(
+                                            leadingContent = {
+                                                LeadingIcon(
+                                                    icon = Icons.Rounded.LocalFireDepartment,
+                                                    contentDescription = stringResource(R.string.tools_item_thermal)
+                                                )
+                                            },
+                                            onClick = { navController.navigate("tools/thermal") },
+                                            headlineContent = { Text(stringResource(R.string.tools_item_thermal)) },
+                                            supportingContent = { Text(thermalKillerSummary) },
+                                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                            focusKey = "tools.thermal",
+                                            focusIndex = 12
                                         )
                                     }
                                 }
                             )
                         )
                     } else {
-                        SectionLoadingIndicator(rowCount = 2)
+                        SectionLoadingIndicator(rowCount = 3)
                     }
                 }
+            }
+
+            item { JumpRow(activeId = jumpPulse, entryId = "tools.section_maintenance", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.tools_section_maintenance)) } }
+            item {
+                val cleanerSummary = formatCleanerSummary(context, toolsViewModel.cleanerStatus)
+                val fstrimSummary = formatFstrimSummary(context, toolsViewModel.fstrimStatus)
+                val dozeSummary = formatDozeSummary(context, toolsViewModel.dozeStatus)
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            JumpRow(activeId = jumpPulse, entryId = "tools.cleaner") {
+                                ExpressiveListItem(
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.CleaningServices,
+                                            contentDescription = stringResource(R.string.tools_item_cleaner)
+                                        )
+                                    },
+                                    onClick = { navController.navigate("tools/maintenance?section=cleaner") },
+                                    headlineContent = { Text(stringResource(R.string.tools_item_cleaner)) },
+                                    supportingContent = { Text(cleanerSummary) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "tools.cleaner",
+                                    focusIndex = 14
+                                )
+                            }
+                        },
+                        {
+                            JumpRow(activeId = jumpPulse, entryId = "tools.fstrim") {
+                                ExpressiveListItem(
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Storage,
+                                            contentDescription = stringResource(R.string.tools_item_fstrim)
+                                        )
+                                    },
+                                    onClick = { navController.navigate("tools/maintenance?section=fstrim") },
+                                    headlineContent = { Text(stringResource(R.string.tools_item_fstrim)) },
+                                    supportingContent = { Text(fstrimSummary) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "tools.fstrim",
+                                    focusIndex = 14
+                                )
+                            }
+                        },
+                        {
+                            JumpRow(activeId = jumpPulse, entryId = "tools.doze") {
+                                ExpressiveListItem(
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.BatterySaver,
+                                            contentDescription = stringResource(R.string.tools_item_doze)
+                                        )
+                                    },
+                                    onClick = { navController.navigate("tools/maintenance?section=doze") },
+                                    headlineContent = { Text(stringResource(R.string.tools_item_doze)) },
+                                    supportingContent = { Text(dozeSummary) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "tools.doze",
+                                    focusIndex = 14
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+
+            item { JumpRow(activeId = jumpPulse, entryId = "tools.section_apps", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.tweaks_section_app_device_tools)) } }
+            item {
+                val appsSummary = formatAppsSummary(context, toolsViewModel.appsResponse)
+                val spoofSummary = formatSpoofSummary(context, toolsViewModel.spoofStatus)
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            JumpRow(activeId = jumpPulse, entryId = "tools.apps") {
+                                ExpressiveListItem(
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Apps,
+                                            contentDescription = stringResource(R.string.tools_item_apps)
+                                        )
+                                    },
+                                    onClick = { navController.navigate("tools/apps") },
+                                    headlineContent = { Text(stringResource(R.string.tools_item_apps)) },
+                                    supportingContent = { Text(appsSummary) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "tools.apps",
+                                    focusIndex = 16
+                                )
+                            }
+                        },
+                        {
+                            JumpRow(activeId = jumpPulse, entryId = "tools.spoof") {
+                                ExpressiveListItem(
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Devices,
+                                            contentDescription = stringResource(R.string.tools_item_spoof)
+                                        )
+                                    },
+                                    onClick = { navController.navigate("tools/spoof") },
+                                    headlineContent = { Text(stringResource(R.string.tools_item_spoof)) },
+                                    supportingContent = { Text(spoofSummary) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "tools.spoof",
+                                    focusIndex = 16
+                                )
+                            }
+                        }
+                    )
+                )
             }
 
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_addons", highlightShape = azShape(14.dp)) { TweaksSectionTitle(stringResource(R.string.section_addons)) } }
@@ -930,7 +1162,7 @@ fun TweakScreen(
                                     supportingContent = { Text(stringResource(R.string.schemecolordesc)) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                     focusKey = "tweaks.colors",
-                                    focusIndex = 12
+                                    focusIndex = 18
                                 )
                             }
                         },
@@ -943,7 +1175,7 @@ fun TweakScreen(
                                     supportingContent = { Text(stringResource(R.string.prefsdesc)) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                     focusKey = "tweaks.prefs",
-                                    focusIndex = 12
+                                    focusIndex = 18
                                 )
                             }
                         }
@@ -1072,6 +1304,9 @@ fun TweakScreen(
                                     optRestoreTools
                                 )
                                 viewModel.loadAllConfiguration(context)
+                                if (optRestoreTools) {
+                                    toolsViewModel.refreshHub(context)
+                                }
                             }
                         }
                     }
