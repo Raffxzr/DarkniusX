@@ -40,9 +40,10 @@ data class DarkniusXConfig(
     @SerialName("show_toast") val showToast: Boolean = false,
     @SerialName("force_sidepanel") val forceSidepanel: Boolean = false,
 
-    // CPU
+    // CPU & GPU Frequency Limit
     @SerialName("cpu_limit") val cpuLimit: Boolean = false,
     @SerialName("freq_offset") val freqOffset: String = "Disabled",
+    @SerialName("gpu_freq_offset") val gpuFreqOffset: String = "Disabled",
 
     // CPU Governors
     @SerialName("default_cpu_gov") val defaultCpuGov: String = "",
@@ -240,6 +241,7 @@ object ConfigUtils {
             "force_sidepanel", "persist.sys.darkniusx.force_sidepanel" -> "force_sidepanel"
             "cpu_limit", "persist.sys.darkniusxconf.cpulimit" -> "cpu_limit"
             "freq_offset", "persist.sys.darkniusxconf.freqoffset" -> "freq_offset"
+            "gpu_freq_offset", "persist.sys.darkniusxconf.gpufreqoffset" -> "gpu_freq_offset"
             "default_cpu_gov", "persist.sys.darkniusx.default_cpu_gov" -> "default_cpu_gov"
             "custom_default_cpu_gov", "persist.sys.darkniusx.custom_default_cpu_gov" -> "custom_default_cpu_gov"
             "custom_powersave_cpu_gov", "persist.sys.darkniusx.custom_powersave_cpu_gov" -> "custom_powersave_cpu_gov"
@@ -289,6 +291,7 @@ object ConfigUtils {
             "force_sidepanel" -> cfg.forceSidepanel.toString()
             "cpu_limit" -> cfg.cpuLimit.toString()
             "freq_offset" -> cfg.freqOffset
+            "gpu_freq_offset" -> cfg.gpuFreqOffset
             "default_cpu_gov" -> cfg.defaultCpuGov
             "custom_default_cpu_gov" -> cfg.customDefaultCpuGov
             "custom_powersave_cpu_gov" -> cfg.customPowersaveCpuGov
@@ -339,6 +342,7 @@ object ConfigUtils {
             "force_sidepanel" -> cfg.copy(forceSidepanel = parseFlexibleBool(valStr))
             "cpu_limit" -> cfg.copy(cpuLimit = parseFlexibleBool(valStr))
             "freq_offset" -> cfg.copy(freqOffset = valStr)
+            "gpu_freq_offset" -> cfg.copy(gpuFreqOffset = valStr)
             "default_cpu_gov" -> cfg.copy(defaultCpuGov = valStr)
             "custom_default_cpu_gov" -> cfg.copy(customDefaultCpuGov = valStr)
             "custom_powersave_cpu_gov" -> cfg.copy(customPowersaveCpuGov = valStr)
