@@ -780,14 +780,16 @@ fun M3ExpressiveRadialGauge(
 @Composable
 fun CrosshairReticleCanvas(
     crosshair: SidePanelCrosshairState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canvasSize: Dp = 120.dp
 ) {
     val color = crosshair.parsedColor
     val alpha = (crosshair.opacity / 100f).coerceIn(0f, 1f)
+    val activePreset = crosshair.preset
 
     Canvas(
         modifier = modifier
-            .size(120.dp)
+            .size(canvasSize)
             .graphicsLayer {
                 this.alpha = alpha
             }
@@ -803,79 +805,207 @@ fun CrosshairReticleCanvas(
 
         fun drawReticlePass(strokeColor: Color, extraStroke: Float) {
             val currentThick = thick + extraStroke
-            if (crosshair.showCircle) {
-                drawCircle(
-                    color = strokeColor,
-                    radius = rad,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = currentThick)
-                )
-            }
-            if (crosshair.showCross) {
-                rotate(degrees = rot, pivot = Offset(cx, cy)) {
-                    // Top line
-                    drawLine(
-                        color = strokeColor,
-                        start = Offset(cx, cy - gap - sz / 2f),
-                        end = Offset(cx, cy - gap),
-                        strokeWidth = currentThick,
-                        cap = StrokeCap.Round
-                    )
-                    // Bottom line
-                    drawLine(
-                        color = strokeColor,
-                        start = Offset(cx, cy + gap),
-                        end = Offset(cx, cy + gap + sz / 2f),
-                        strokeWidth = currentThick,
-                        cap = StrokeCap.Round
-                    )
-                    // Left line
-                    drawLine(
-                        color = strokeColor,
-                        start = Offset(cx - gap - sz / 2f, cy),
-                        end = Offset(cx - gap, cy),
-                        strokeWidth = currentThick,
-                        cap = StrokeCap.Round
-                    )
-                    // Right line
-                    drawLine(
-                        color = strokeColor,
-                        start = Offset(cx + gap, cy),
-                        end = Offset(cx + gap + sz / 2f, cy),
-                        strokeWidth = currentThick,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-            if (crosshair.showAngle) {
-                val path = Path().apply {
-                    moveTo(cx - sz / 2f, cy + sz / 2.6f + gap / 2f)
-                    lineTo(cx, cy + gap / 2f)
-                    lineTo(cx + sz / 2f, cy + sz / 2.6f + gap / 2f)
-                }
-                drawPath(
-                    path = path,
-                    color = strokeColor,
-                    style = Stroke(
+            val halfArm = sz * 0.56f
+            val dotR = max(1.8f * scale, thick * 0.85f) + extraStroke / 2f
+
+            when (activePreset) {
+                RogCrosshairPreset.ROG_TACTICAL -> {
+                    // Signature ROG cyber tactical wings: 4 crisp corner brackets + split cardinal ticks + precision dot.
+                    val bracketDist = gap + sz * 0.38f
+                    val wingLen = sz * 0.28f
+                    val sharpStroke = Stroke(
                         width = currentThick,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
+                        cap = StrokeCap.Butt,
+                        join = StrokeJoin.Miter
                     )
-                )
-            }
-            if (crosshair.showDot) {
-                val dotR = max(2f * scale, thick * 0.95f) + extraStroke / 2f
-                drawCircle(
-                    color = strokeColor,
-                    radius = dotR,
-                    center = Offset(cx, cy)
-                )
+                    // Top-left & bottom-right / top-right & bottom-left angled ROG brackets
+                    val corners = listOf(
+                        Pair(-1f, -1f),
+                        Pair(1f, -1f),
+                        Pair(1f, 1f),
+                        Pair(-1f, 1f)
+                    )
+                    corners.forEach { (sx, sy) ->
+                        val bx = cx + sx * bracketDist
+                        val by = cy + sy * bracketDist
+                        val path = Path().apply {
+                            moveTo(bx - sx * wingLen, by)
+                            lineTo(bx, by)
+                            lineTo(bx, by - sy * wingLen)
+                        }
+                        drawPath(path = path, color = strokeColor, style = sharpStroke)
+                    }
+                    // Inner horizontal & vertical stabilizer ticks
+                    val tickInner = max(gap, 4f * scale)
+                    val tickOuter = tickInner + sz * 0.28f
+                    drawLine(strokeColor, Offset(cx - tickOuter, cy), Offset(cx - tickInner, cy), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx + tickInner, cy), Offset(cx + tickOuter, cy), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx, cy - tickOuter), Offset(cx, cy - tickInner), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx, cy + tickInner), Offset(cx, cy + tickOuter), currentThick, StrokeCap.Butt)
+                    drawCircle(color = strokeColor, radius = dotR, center = Offset(cx, cy))
+                }
+
+                RogCrosshairPreset.PRECISION_CROSS -> {
+                    // Esports crisp split cross with flat caps and micro center dot.
+                    drawLine(strokeColor, Offset(cx, cy - gap - halfArm), Offset(cx, cy - gap), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx, cy + gap), Offset(cx, cy + gap + halfArm), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx - gap - halfArm, cy), Offset(cx - gap, cy), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx + gap, cy), Offset(cx + gap + halfArm, cy), currentThick, StrokeCap.Butt)
+                    drawCircle(color = strokeColor, radius = max(1.5f * scale, dotR * 0.8f), center = Offset(cx, cy))
+                }
+
+                RogCrosshairPreset.HOLO_RING -> {
+                    // Holographic reflex sight: 4 segmented tactical arcs + 4 inner cardinal micro-ticks + center dot.
+                    val ringRadius = max(gap + sz * 0.48f, 12f * scale)
+                    val arcSize = Size(ringRadius * 2f, ringRadius * 2f)
+                    val arcTopLeft = Offset(cx - ringRadius, cy - ringRadius)
+                    val arcStroke = Stroke(width = currentThick, cap = StrokeCap.Butt)
+                    val startAngles = listOf(-32f, 58f, 148f, 238f)
+                    startAngles.forEach { start ->
+                        drawArc(
+                            color = strokeColor,
+                            startAngle = start,
+                            sweepAngle = 64f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = arcStroke
+                        )
+                    }
+                    val tickOuter = ringRadius + sz * 0.18f
+                    val tickInner = ringRadius - sz * 0.14f
+                    drawLine(strokeColor, Offset(cx, cy - tickOuter), Offset(cx, cy - tickInner), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx, cy + tickInner), Offset(cx, cy + tickOuter), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx - tickOuter, cy), Offset(cx - tickInner, cy), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx + tickInner, cy), Offset(cx + tickOuter, cy), currentThick, StrokeCap.Butt)
+                    drawCircle(color = strokeColor, radius = dotR, center = Offset(cx, cy))
+                }
+
+                RogCrosshairPreset.SNIPER_BRACKET -> {
+                    // Rangefinder sniper reticle: wide horizontal arms with mil-ticks, bottom drop stadia, open top sightline.
+                    val armStart = max(gap, 4f * scale)
+                    val armEnd = armStart + sz * 0.85f
+                    drawLine(strokeColor, Offset(cx - armEnd, cy), Offset(cx - armStart, cy), currentThick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx + armStart, cy), Offset(cx + armEnd, cy), currentThick, StrokeCap.Butt)
+                    // Graduated horizontal mil-ticks
+                    val midDist = armStart + sz * 0.42f
+                    val milHalfH = max(3f * scale, sz * 0.12f)
+                    val thinTick = max(1f * scale, currentThick * 0.78f)
+                    drawLine(strokeColor, Offset(cx - midDist, cy - milHalfH), Offset(cx - midDist, cy + milHalfH), thinTick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx + midDist, cy - milHalfH), Offset(cx + midDist, cy + milHalfH), thinTick, StrokeCap.Butt)
+                    // Vertical drop stadia (bottom only so headshot sightline stays clear)
+                    val dropEnd = armStart + sz * 0.78f
+                    drawLine(strokeColor, Offset(cx, cy + armStart), Offset(cx, cy + dropEnd), currentThick, StrokeCap.Butt)
+                    val dropStep1 = armStart + sz * 0.28f
+                    val dropStep2 = armStart + sz * 0.56f
+                    drawLine(strokeColor, Offset(cx - milHalfH * 1.1f, cy + dropStep1), Offset(cx + milHalfH * 1.1f, cy + dropStep1), thinTick, StrokeCap.Butt)
+                    drawLine(strokeColor, Offset(cx - milHalfH * 0.75f, cy + dropStep2), Offset(cx + milHalfH * 0.75f, cy + dropStep2), thinTick, StrokeCap.Butt)
+                    drawCircle(color = strokeColor, radius = dotR, center = Offset(cx, cy))
+                }
+
+                RogCrosshairPreset.TRI_DIAMOND -> {
+                    // Angled tactical diamond / 3-wing chevron framing center point.
+                    val dInner = max(gap + sz * 0.22f, 6f * scale)
+                    val dOuter = dInner + sz * 0.46f
+                    val sharpStroke = Stroke(
+                        width = currentThick,
+                        cap = StrokeCap.Butt,
+                        join = StrokeJoin.Miter
+                    )
+                    // Top inverted-V apex + bottom-left & bottom-right chevron wings
+                    val topPath = Path().apply {
+                        moveTo(cx - sz * 0.34f, cy - dInner)
+                        lineTo(cx, cy - dOuter)
+                        lineTo(cx + sz * 0.34f, cy - dInner)
+                    }
+                    val leftWing = Path().apply {
+                        moveTo(cx - dOuter, cy + sz * 0.08f)
+                        lineTo(cx - dInner, cy + sz * 0.34f)
+                        lineTo(cx - dInner * 0.55f, cy + dOuter * 0.76f)
+                    }
+                    val rightWing = Path().apply {
+                        moveTo(cx + dOuter, cy + sz * 0.08f)
+                        lineTo(cx + dInner, cy + sz * 0.34f)
+                        lineTo(cx + dInner * 0.55f, cy + dOuter * 0.76f)
+                    }
+                    drawPath(topPath, strokeColor, style = sharpStroke)
+                    drawPath(leftWing, strokeColor, style = sharpStroke)
+                    drawPath(rightWing, strokeColor, style = sharpStroke)
+                    drawCircle(color = strokeColor, radius = dotR, center = Offset(cx, cy))
+                }
+
+                RogCrosshairPreset.CUSTOM -> {
+                    if (crosshair.showCircle) {
+                        drawCircle(
+                            color = strokeColor,
+                            radius = rad,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = currentThick)
+                        )
+                    }
+                    if (crosshair.showCross) {
+                        rotate(degrees = rot, pivot = Offset(cx, cy)) {
+                            drawLine(
+                                color = strokeColor,
+                                start = Offset(cx, cy - gap - sz / 2f),
+                                end = Offset(cx, cy - gap),
+                                strokeWidth = currentThick,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = strokeColor,
+                                start = Offset(cx, cy + gap),
+                                end = Offset(cx, cy + gap + sz / 2f),
+                                strokeWidth = currentThick,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = strokeColor,
+                                start = Offset(cx - gap - sz / 2f, cy),
+                                end = Offset(cx - gap, cy),
+                                strokeWidth = currentThick,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = strokeColor,
+                                start = Offset(cx + gap, cy),
+                                end = Offset(cx + gap + sz / 2f, cy),
+                                strokeWidth = currentThick,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                    if (crosshair.showAngle) {
+                        val path = Path().apply {
+                            moveTo(cx - sz / 2f, cy + sz / 2.6f + gap / 2f)
+                            lineTo(cx, cy + gap / 2f)
+                            lineTo(cx + sz / 2f, cy + sz / 2.6f + gap / 2f)
+                        }
+                        drawPath(
+                            path = path,
+                            color = strokeColor,
+                            style = Stroke(
+                                width = currentThick,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                    if (crosshair.showDot) {
+                        val customDotR = max(2f * scale, thick * 0.95f) + extraStroke / 2f
+                        drawCircle(
+                            color = strokeColor,
+                            radius = customDotR,
+                            center = Offset(cx, cy)
+                        )
+                    }
+                }
             }
         }
 
-        // Drop shadow outline pass matching `filter: drop-shadow(0px 0px 2px rgba(0,0,0,0.9))`
+        // High-contrast dark outline pass for legibility over bright skies and effects
         if (crosshair.outline) {
-            drawReticlePass(Color.Black.copy(alpha = 0.75f), 2.5f * scale)
+            drawReticlePass(Color.Black.copy(alpha = 0.80f), 2.4f * scale)
         }
         drawReticlePass(color, 0f)
     }
