@@ -23,7 +23,7 @@
 //!
 //! Enforces strict `calling_uid` authorization (root uid 0 or `zr.darkniusx` uid)
 //! on every transaction and pushes updates to registered `oneway IDarkniusXSysCallback`
-//! clients (both Manager app and `archdaemon`) over a non-blocking dispatcher thread.
+//! clients (both Manager app and `zrdaemon`) over a non-blocking dispatcher thread.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;

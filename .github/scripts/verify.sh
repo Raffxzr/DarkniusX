@@ -13,10 +13,10 @@ cd "$GITHUB_WORKSPACE" || {
 }
 
 readonly GRADLE_FILE="manager/app/build.gradle.kts"
-readonly VERSION_RS_FILE="archdaemon/src/version.rs"
+readonly VERSION_RS_FILE="zrdaemon/src/version.rs"
 readonly CARGO_TOMLS=(
-	"archconfig/Cargo.toml"
-	"archdaemon/Cargo.toml"
+	"zrconfig/Cargo.toml"
+	"zrdaemon/Cargo.toml"
 	"sysdaemon/Cargo.toml"
 	"zygisk_spoof/Cargo.toml"
 )
@@ -48,7 +48,7 @@ for cargo_toml in "${CARGO_TOMLS[@]}"; do
 	sed -i "s/^version = .*/version = \"$CARGO_VERSION\"/" "$cargo_toml"
 done
 
-# Embed the full version in archdaemon for the module.prop check.
+# Embed the full version in zrdaemon for the module.prop check.
 sed -i "s|pub const FULL_VERSION: &str = \".*\";|pub const FULL_VERSION: \&str = \"$FULL_VERSION\";|" "$VERSION_RS_FILE"
 
 echo "✅ Injection complete! Verifying changes:"

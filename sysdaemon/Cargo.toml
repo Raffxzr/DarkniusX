@@ -5,7 +5,7 @@ edition = "2024"
 description = "DarkniusX System Monitors"
 
 [dependencies]
-archconfig = { path = "../archconfig" }
+zrconfig = { path = "../zrconfig" }
 libc = "0.2"
 aztracefs = "0.1"
 signal-hook = "0.3"

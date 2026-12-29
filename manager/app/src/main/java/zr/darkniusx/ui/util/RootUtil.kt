@@ -453,7 +453,7 @@ object RootUtils {
     fun getServiceStatusRes(): Pair<Int, String> {
         // Filter `pidof darkniusx-service` by `/proc/$p/cmdline` in one shell call so
         // child workers (`--thermal-run`, `--profiles-run`) or short-lived CLI invocations
-        // never produce a false-positive "Alive" status or double PID when archdaemon dies.
+        // never produce a false-positive "Alive" status or double PID when zrdaemon dies.
         val result = Shell.cmd(
             "for p in \$(pidof darkniusx-service 2>/dev/null); do " +
                 "cmd=\$(tr '\\0' ' ' < \"/proc/\$p/cmdline\" 2>/dev/null); " +

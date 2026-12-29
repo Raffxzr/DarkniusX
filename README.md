@@ -24,7 +24,7 @@ All-in-one Android performance and device maintenance module for KernelSU Next, 
 
 ### Native DarkniusX Tools
 
-All six maintenance and utility features run natively in `darkniusx-service` (`archdaemon/src/tools/`) with JSON CLI output and dedicated screens under the Manager app's **Tools** tab. Additional opt-in tools live under **Experimental Labs** below.
+All six maintenance and utility features run natively in `darkniusx-service` (`zrdaemon/src/tools/`) with JSON CLI output and dedicated screens under the Manager app's **Tools** tab. Additional opt-in tools live under **Experimental Labs** below.
 
 - **Pixel LOD Scaler**: Applies a single active ANGLE texture LOD offset (`Off`, `+1` to `+4` via `ForceTextureLodOffset1..4`) either globally or to selected packages, and restores saved settings on boot.
 - **RAM Flush & Whitelist**: Clears caches and background processes across three modes (`safe`, `aggressive`, `extreme`) using native `/proc` inspection. System UIDs (`< 10000`), `zr.darkniusx`, the active foreground app, the default launcher, the active IME, and user-whitelisted packages stay protected.
@@ -83,8 +83,8 @@ GitHub Actions (`.github/workflows/build.yml`) runs ShellCheck, host Rust unit t
 To run the Rust host test suite locally:
 
 ```bash
-cd archconfig && cargo test
-cd ../archdaemon && cargo test
+cd zrconfig && cargo test
+cd ../zrdaemon && cargo test
 ```
 
 ## Credits & License

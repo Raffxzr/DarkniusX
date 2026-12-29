@@ -31,7 +31,7 @@ use crate::zygisk_abi::{
     ApiTable, AppSpecializeArgs, JniEnv, ModuleAbi, ServerSpecializeArgs, ZYGISK_API_VERSION,
     ZygiskOption, jni_read_string,
 };
-use archconfig::spoof::{DeviceProfile, is_protected_package};
+use zrconfig::spoof::{DeviceProfile, is_protected_package};
 use std::cell::UnsafeCell;
 use std::ffi::{c_int, c_void};
 use std::ptr;

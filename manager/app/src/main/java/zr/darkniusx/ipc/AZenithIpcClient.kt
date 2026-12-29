@@ -64,7 +64,7 @@ data class DaemonFpsSample(
 object AZenithIpcClient {
     private const val TAG = "AZenithIpcClient"
 
-    // --- Service 1: archdaemon (darkniusx.daemon) ---
+    // --- Service 1: zrdaemon (darkniusx.daemon) ---
     private const val DAEMON_SERVICE = "darkniusx.daemon"
     private const val DAEMON_DESCRIPTOR = "zr.darkniusx.ipc.IDarkniusXDaemon"
     private const val DAEMON_CB_DESCRIPTOR = "zr.darkniusx.ipc.IDarkniusXCallback"
@@ -129,7 +129,7 @@ object AZenithIpcClient {
     private val _sysDaemonConnected = MutableStateFlow(false)
     val sysDaemonConnected: StateFlow<Boolean> = _sysDaemonConnected.asStateFlow()
 
-    // Owned by archdaemon (darkniusx.daemon)
+    // Owned by zrdaemon (darkniusx.daemon)
     private val _profileMode = MutableStateFlow(2)
     val profileMode: StateFlow<Int> = _profileMode.asStateFlow()
 
@@ -326,7 +326,7 @@ object AZenithIpcClient {
         }
     }
 
-    // --- Control RPCs (archdaemon / darkniusx.daemon) ---
+    // --- Control RPCs (zrdaemon / darkniusx.daemon) ---
     fun setProfile(mode: Int): Boolean =
         transactDaemonBool(TX_SET_PROFILE) { it.writeInt(mode) }
 
@@ -346,7 +346,7 @@ object AZenithIpcClient {
         transactDaemonBool(TX_RELOAD_APPLIST) {}
 
     /**
-     * Set temporary session-only standby charge override on `archdaemon`
+     * Set temporary session-only standby charge override on `zrdaemon`
      * without modifying global `config.json` or per-app `applist.json`.
      */
     fun setSessionBypass(enabled: Boolean): Boolean {

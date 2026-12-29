@@ -37,7 +37,7 @@
 // All publish "<fps> <epoch_ms>" to <cfg>/API/current_fps, so the manager does not care which
 // one is active. The same loop also publishes cumulative per-frame intervals to
 // <cfg>/API/current_frametime ("<epoch_ms> <gen> <source> <frames> <sum_us> <hist>", one
-// line about once per second) for archdaemon's low1/low01/jank. windowmanager has no
+// line about once per second) for zrdaemon's low1/low01/jank. windowmanager has no
 // intervals and publishes source "none"; gate closed writes NO_ACTIVE_GAME to both files.
 //
 // <cfg>/debug/explicit_fps_mthd pins the source:
@@ -92,7 +92,7 @@ use crate::log::{debug, info, warn};
 /// gate is closed.
 pub(crate) const FPS_FILE: &str = "/data/adb/.config/DarkniusX/API/current_fps";
 /// "<epoch_ms> <gen> <source> <frames> <sum_us> <hist>", cumulative per-frame intervals
-/// for archdaemon. Holds `NO_GAME_MARKER` while the gate is closed (same pattern). The
+/// for zrdaemon. Holds `NO_GAME_MARKER` while the gate is closed (same pattern). The
 /// `windowmanager` source publishes source `none` with empty counters (rate only).
 pub(crate) const FT_FILE: &str = "/data/adb/.config/DarkniusX/API/current_frametime";
 /// Directory `FPS_FILE` lives in; the surfaceflinger source may be the first writer.
@@ -153,7 +153,7 @@ const TARGET_REFRESH: Duration = Duration::from_secs(5);
 const MAX_PIDS: usize = 8;
 /// Re-read the pin at most this often while a source is running.
 const FLAG_CHECK_INTERVAL: Duration = Duration::from_secs(5);
-/// Publish interval of the polling sources. Kept below archdaemon's 1 s sample cadence: a 1.0 s
+/// Publish interval of the polling sources. Kept below zrdaemon's 1 s sample cadence: a 1.0 s
 /// publisher (about 1.01 s with loop overhead) beats against the 1.0 s consumer and one tick every
 /// ~95 s sees no new snapshot. The manager treats a stamp older than 3 s as 0.
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(800);
@@ -379,7 +379,7 @@ fn mark_idle() {
     crate::binder_ipc::notify_fps(0, 0);
 }
 
-/// Replace current_frametime with the same no-game marker (archdaemon parses it as
+/// Replace current_frametime with the same no-game marker (zrdaemon parses it as
 /// missing and writes -1 rows). Never leave a stale numeric line that looks live.
 fn mark_frametime_idle() {
     let _ = fs::create_dir_all(FPS_DIR);
@@ -392,9 +392,9 @@ fn mark_frametime_idle() {
 // bucket width 100 us, overflow idx 5000, hist-sum == frames, never decreases
 // within a gen). Owned by the supervisor thread and shared across its run_*
 // calls so it survives source changes; begin_source() bumps gen and zeroes it
-// on every (re)start/switch so archdaemon's gen-diff guard rebases cleanly.
+// on every (re)start/switch so zrdaemon's gen-diff guard rebases cleanly.
 // gen is seeded from wall-clock ms at daemon start, so a daemon restart can
-// never reuse a gen archdaemon already saw.
+// never reuse a gen zrdaemon already saw.
 
 struct FrameTimeInner {
     gen_id: u64,
@@ -501,7 +501,7 @@ impl FrameTime {
     }
 
     /// Start a source: monotonic gen bump, counters zeroed, fresh empty line
-    /// published immediately so archdaemon sees the new gen before the next
+    /// published immediately so zrdaemon sees the new gen before the next
     /// 1 s tick. One lock for snapshot, one atomic write.
     fn begin_source(&self, source: &str, reason: &str) {
         let (gen_id, line, gap_ms) = {
@@ -1176,7 +1176,7 @@ fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
             publish(0);
         }
 
-        // Keep the "none" line fresh for archdaemon's 3 s staleness window.
+        // Keep the "none" line fresh for zrdaemon's 3 s staleness window.
         if last_ft_publish.elapsed() >= PUBLISH_INTERVAL {
             last_ft_publish = Instant::now();
             if active() {
@@ -1298,7 +1298,7 @@ fn run_surfaceflinger(forced: Option<Method>, frametime: &FrameTime) -> bool {
                     }
                 } else if active() {
                     // No histogram yet (early enable or dump without the
-                    // section): still keep the line fresh for archdaemon.
+                    // section): still keep the line fresh for zrdaemon.
                     if !hist_warned {
                         warn!("frametime: sf timestats presentToPresent histogram empty");
                         hist_warned = true;
@@ -2428,7 +2428,7 @@ mod tests {
         g.hist.iter().sum()
     }
 
-    /// Test-only inverse of `ft_serialize_hist` (archdaemon parses the
+    /// Test-only inverse of `ft_serialize_hist` (zrdaemon parses the
     /// same contract; kept here only for round-trip checks).
     fn parse_hist(s: &str) -> std::collections::BTreeMap<u32, u64> {
         let mut map = std::collections::BTreeMap::new();

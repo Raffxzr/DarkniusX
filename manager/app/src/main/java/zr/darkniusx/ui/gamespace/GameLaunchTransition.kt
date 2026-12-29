@@ -247,7 +247,7 @@ object GameLauncher {
         "'" + value.replace("'", "'\\''") + "'"
 
     /**
-     * Triggers `darkniusx-service --prelaunch <pkg>` so archdaemon applies per-app
+     * Triggers `darkniusx-service --prelaunch <pkg>` so zrdaemon applies per-app
      * renderer, resolution downscale, refresh rate, DND, lite mode, preload, and bypass
      * charging BEFORE `am start` spawns the game process (avoiding any app restart).
      */

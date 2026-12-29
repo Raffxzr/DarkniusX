@@ -14,7 +14,7 @@
 
 //! Bounded length-prefixed IPC framing between injected Zygisk module and root companion.
 
-use archconfig::spoof::DeviceProfile;
+use zrconfig::spoof::DeviceProfile;
 use std::ffi::c_int;
 use std::io;
 
@@ -163,7 +163,7 @@ pub fn read_response(fd: c_int) -> io::Result<CompanionResponse> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archconfig::spoof::find_preset;
+    use zrconfig::spoof::find_preset;
 
     fn make_socketpair() -> (c_int, c_int) {
         let mut fds = [-1 as c_int; 2];

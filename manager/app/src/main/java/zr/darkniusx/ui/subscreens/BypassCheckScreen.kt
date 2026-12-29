@@ -299,7 +299,7 @@ private const val MAX_BYPASS_LOG_LINES = 1500
 private const val MAX_SPARKLINE_SAMPLES = 48
 private const val BYPASS_BINARY_PATH = "/data/adb/modules/DarkniusX/system/bin/darkniusx-service"
 
-// Exact same sysfs lookup order as archdaemon/src/bypass.rs (BATTERY_CURRENT_PATHS).
+// Exact same sysfs lookup order as zrdaemon/src/bypass.rs (BATTERY_CURRENT_PATHS).
 private val BATTERY_CURRENT_SYSFS_PATHS = listOf(
     "/sys/class/power_supply/battery/current_now",
     "/sys/class/power_supply/battery/current_avg",
@@ -559,7 +559,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
-    // Poll live battery telemetry continuously using archdaemon/src/bypass.rs sysfs sources and uA/mA scaling.
+    // Poll live battery telemetry continuously using zrdaemon/src/bypass.rs sysfs sources and uA/mA scaling.
     LaunchedEffect(context) {
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         var inMicroAmps = false

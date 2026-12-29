@@ -3529,7 +3529,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         cfg.standbyChg
                     }
 
-                    // Video screen recorder state (archdaemon-owned via Binder IPC or API/screenrec_state).
+                    // Video screen recorder state (zrdaemon-owned via Binder IPC or API/screenrec_state).
                     val screenRecStateText = if (daemonIpcUp) {
                         AZenithIpcClient.screenRecState.value.trim()
                     } else {
@@ -3595,7 +3595,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         }
                     }
 
-                    // FPS Recorder status (archdaemon-owned via Binder IPC or state file).
+                    // FPS Recorder status (zrdaemon-owned via Binder IPC or state file).
                     val recordStateText = if (daemonIpcUp) {
                         AZenithIpcClient.recordState.value.trim()
                     } else {
@@ -3940,7 +3940,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     // -------------------------------------------------------------------------
-    // Touch Recording & Playback (evdev / uinput via archdaemon --touchrec)
+    // Touch Recording & Playback (evdev / uinput via zrdaemon --touchrec)
     // -------------------------------------------------------------------------
 
     private fun touchRecordDir(): File =
@@ -4333,7 +4333,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.playingTouchRecordStartMs = 0L
         if (wasPlaying) {
             serviceScope.launch(Dispatchers.IO) {
-                // Give archdaemon --touchrec time to observe the stop flag and emit
+                // Give zrdaemon --touchrec time to observe the stop flag and emit
                 // clean MT slot + BTN_TOUCH=0 release before falling back to SIGTERM.
                 var waitedMs = 0L
                 while (waitedMs < 350L && proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {

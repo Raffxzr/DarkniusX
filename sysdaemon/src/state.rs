@@ -357,7 +357,7 @@ pub(crate) fn write_atomic(path: &str, data: &str) -> bool {
 const GAMEINFO_PATH: &str = "/data/adb/.config/DarkniusX/API/gameinfo";
 const GAMELIST_PATH: &str = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json";
 /// How long a session package may stay out of the foreground before the
-/// drop_foreground timeout clears it (mirrors archdaemon's former limit).
+/// drop_foreground timeout clears it (mirrors zrdaemon's former limit).
 const SESSION_AWAY_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn gameinfo_time_str() -> String {
@@ -388,7 +388,7 @@ fn write_gameinfo(session: &Option<(String, i32, i32)>) {
 }
 
 /// Publish a pending session change to gameinfo. Called after the state
-/// lock is dropped and before publish(), so archdaemon's checkup —
+/// lock is dropped and before publish(), so zrdaemon's checkup —
 /// triggered by the system_status write — reads a consistent pair.
 fn flush_session_gameinfo() {
     let session = {
@@ -448,7 +448,7 @@ pub(crate) fn check_session_timeout() {
     if elapsed < SESSION_AWAY_TIMEOUT {
         return;
     }
-    if !archconfig::load().drop_foreground {
+    if !zrconfig::load().drop_foreground {
         return;
     }
     let cleared = {
@@ -571,7 +571,7 @@ impl Snapshot {
             // A non-focused app is published only while its *main* process is
             // alive. Games keep helper processes (":UnityKillsMe", ":service")
             // after the activity is gone; publishing one of those pids would
-            // make archdaemon believe the game is still running and latch the
+            // make zrdaemon believe the game is still running and latch the
             // performance profile forever.
             let find_proc = |main_only: bool| {
                 self.procs.iter().find(|(pid, (name, _))| {
@@ -609,7 +609,7 @@ impl Snapshot {
 /// changed, so an idle daemon does not touch the disk.
 pub(crate) fn publish(why: &str) {
     let snap = Snapshot::take();
-    // The app label is resolved by archdaemon; keep the package name here so
+    // The app label is resolved by zrdaemon; keep the package name here so
     // sysdaemon never blocks on a synchronous lookup.
     let name = match &snap.focused {
         Some((p, _, _)) => p.as_str(),
@@ -1192,7 +1192,7 @@ mod tests {
     fn a_task_without_a_live_process_is_not_listed() {
         let mut state = st(Some("com.a"), &["com.a", "com.b"], &[(1, "com.a")]);
         // com.b was seen before but nothing of it is alive any more. Its last
-        // pid must not be published: archdaemon would treat it as a live game.
+        // pid must not be published: zrdaemon would treat it as a live game.
         state.apps.insert("com.b".to_string(), (2, 10002));
         assert_eq!(snapshot_of(state).background(), "com.a 1 10001\n");
     }

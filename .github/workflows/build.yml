@@ -21,8 +21,8 @@ on:
       - ".github/workflows/build.yml"
       - ".github/scripts/**"
       - "manager/**"
-      - "archconfig/**"
-      - "archdaemon/**"
+      - "zrconfig/**"
+      - "zrdaemon/**"
       - "sysdaemon/**"
       - "mainfiles/**"
       - "zygisk_spoof/**"
@@ -99,19 +99,19 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            archconfig/target
-            archdaemon/target
+            zrconfig/target
+            zrdaemon/target
             zygisk_spoof/target
-          key: ${{ runner.os }}-cargo-host-${{ hashFiles('archconfig/Cargo.toml', 'archdaemon/Cargo.lock', 'archdaemon/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-host-${{ hashFiles('zrconfig/Cargo.toml', 'zrdaemon/Cargo.lock', 'zrdaemon/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-cargo-host-
 
-      - name: Run archconfig tests
-        working-directory: ./archconfig
+      - name: Run zrconfig tests
+        working-directory: ./zrconfig
         run: cargo test
 
-      - name: Run archdaemon check and tests
-        working-directory: ./archdaemon
+      - name: Run zrdaemon check and tests
+        working-directory: ./zrdaemon
         run: |
           cargo check --tests
           cargo test
@@ -132,7 +132,7 @@ jobs:
       matrix:
         include:
           - name: DarkniusX Daemon
-            dir: archdaemon
+            dir: zrdaemon
             bin: darkniusx-service
     steps:
       - name: Checkout
@@ -185,8 +185,8 @@ jobs:
           fi
 
       - name: Build screenrec runtime (.so + .dex)
-        if: matrix.dir == 'archdaemon'
-        working-directory: ./archdaemon/screenrec
+        if: matrix.dir == 'zrdaemon'
+        working-directory: ./zrdaemon/screenrec
         run: |
           cargo ndk -t arm64-v8a -t armeabi-v7a build --release
           mkdir -p out target/dex-build
@@ -202,17 +202,17 @@ jobs:
           ls -lh out/
 
       - name: Build gamelist dex
-        if: matrix.dir == 'archdaemon'
+        if: matrix.dir == 'zrdaemon'
         run: |
-          mkdir -p archdaemon/gamelist/out archdaemon/gamelist/target/dex-build
+          mkdir -p zrdaemon/gamelist/out zrdaemon/gamelist/target/dex-build
           ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
           D8_JAR=$(ls -1 "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -n 1)
-          javac --release 11 -cp "$ANDROID_JAR" -d archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
-          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
-          cp archdaemon/gamelist/target/dex-build/classes.dex archdaemon/gamelist/out/darkniusx_gamelist.dex
-          ls -lh archdaemon/gamelist/out/
+          javac --release 11 -cp "$ANDROID_JAR" -d zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
+          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
+          cp zrdaemon/gamelist/target/dex-build/classes.dex zrdaemon/gamelist/out/darkniusx_gamelist.dex
+          ls -lh zrdaemon/gamelist/out/
 
       - name: Compile ${{ matrix.name }}
         working-directory: ./${{ matrix.dir }}
@@ -294,8 +294,8 @@ jobs:
           fi
 
       - name: Build screenrec runtime (.so + .dex)
-        if: matrix.dir == 'archdaemon'
-        working-directory: ./archdaemon/screenrec
+        if: matrix.dir == 'zrdaemon'
+        working-directory: ./zrdaemon/screenrec
         run: |
           cargo ndk -t arm64-v8a -t armeabi-v7a build --release
           mkdir -p out target/dex-build
@@ -311,17 +311,17 @@ jobs:
           ls -lh out/
 
       - name: Build gamelist dex
-        if: matrix.dir == 'archdaemon'
+        if: matrix.dir == 'zrdaemon'
         run: |
-          mkdir -p archdaemon/gamelist/out archdaemon/gamelist/target/dex-build
+          mkdir -p zrdaemon/gamelist/out zrdaemon/gamelist/target/dex-build
           ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
           D8_JAR=$(ls -1 "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -n 1)
-          javac --release 11 -cp "$ANDROID_JAR" -d archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
-          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
-          cp archdaemon/gamelist/target/dex-build/classes.dex archdaemon/gamelist/out/darkniusx_gamelist.dex
-          ls -lh archdaemon/gamelist/out/
+          javac --release 11 -cp "$ANDROID_JAR" -d zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
+          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
+          cp zrdaemon/gamelist/target/dex-build/classes.dex zrdaemon/gamelist/out/darkniusx_gamelist.dex
+          ls -lh zrdaemon/gamelist/out/
 
       - name: Compile DarkniusX Binder Monitor
         working-directory: ./sysdaemon
@@ -392,7 +392,7 @@ jobs:
             ~/.cargo/git/db
             ~/.cargo/bin/cargo-ndk
             zygisk_spoof/target
-          key: ${{ runner.os }}-cargo-zygisk_spoof-${{ hashFiles('archconfig/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-zygisk_spoof-${{ hashFiles('zrconfig/Cargo.toml', 'zygisk_spoof/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-cargo-zygisk_spoof-
 
@@ -403,8 +403,8 @@ jobs:
           fi
 
       - name: Build screenrec runtime (.so + .dex)
-        if: matrix.dir == 'archdaemon'
-        working-directory: ./archdaemon/screenrec
+        if: matrix.dir == 'zrdaemon'
+        working-directory: ./zrdaemon/screenrec
         run: |
           cargo ndk -t arm64-v8a -t armeabi-v7a build --release
           mkdir -p out target/dex-build
@@ -420,17 +420,17 @@ jobs:
           ls -lh out/
 
       - name: Build gamelist dex
-        if: matrix.dir == 'archdaemon'
+        if: matrix.dir == 'zrdaemon'
         run: |
-          mkdir -p archdaemon/gamelist/out archdaemon/gamelist/target/dex-build
+          mkdir -p zrdaemon/gamelist/out zrdaemon/gamelist/target/dex-build
           ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
           D8_JAR=$(ls -1 "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -n 1)
-          javac --release 11 -cp "$ANDROID_JAR" -d archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
-          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output archdaemon/gamelist/target/dex-build \
-            archdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
-          cp archdaemon/gamelist/target/dex-build/classes.dex archdaemon/gamelist/out/darkniusx_gamelist.dex
-          ls -lh archdaemon/gamelist/out/
+          javac --release 11 -cp "$ANDROID_JAR" -d zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/java/zr/darkniusx/gamelist/GameListMain.java
+          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output zrdaemon/gamelist/target/dex-build \
+            zrdaemon/gamelist/target/dex-build/zr/darkniusx/gamelist/*.class
+          cp zrdaemon/gamelist/target/dex-build/classes.dex zrdaemon/gamelist/out/darkniusx_gamelist.dex
+          ls -lh zrdaemon/gamelist/out/
 
       - name: Compile and Verify DarkniusX Zygisk Spoofer
         working-directory: ./zygisk_spoof
@@ -639,8 +639,8 @@ jobs:
       - name: Download DarkniusX Daemon
         uses: actions/download-artifact@v4
         with:
-          name: rust-archdaemon
-          path: archdaemon/target
+          name: rust-zrdaemon
+          path: zrdaemon/target
 
       - name: Download DarkniusX Binder Monitor
         uses: actions/download-artifact@v4
@@ -662,7 +662,7 @@ jobs:
 
       - name: Restore Executable Permissions
         run: |
-          find archdaemon/target sysdaemon/target -type f -exec chmod +x {} +
+          find zrdaemon/target sysdaemon/target -type f -exec chmod +x {} +
 
       - name: Compile Flashable Zip
         id: compileZip

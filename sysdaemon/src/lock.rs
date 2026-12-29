@@ -14,10 +14,10 @@
 //
 // ---------------- instance lock (binder_companion.lock) ----------------
 //
-// Shared with archdaemon, which probes this lock (F_GETLK) to detect that
+// Shared with zrdaemon, which probes this lock (F_GETLK) to detect that
 // the binder companion is alive — and stops itself when it dies.
 //
-// fcntl(F_SETLK) is used on purpose: it is the lock type archdaemon's
+// fcntl(F_SETLK) is used on purpose: it is the lock type zrdaemon's
 // probe sees. flock() would NOT be detected by an F_GETLK probe (and
 // fcntl locks are not detected by flock() either).
 //

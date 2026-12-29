@@ -15,10 +15,10 @@
 //! Root companion handler reading Experimental & Game Spoofer configs with mtime caching.
 
 use crate::protocol::{CompanionResponse, read_request, write_response};
-use archconfig::experimental::{
+use zrconfig::experimental::{
     EXPERIMENTAL_CONFIG_PATH, ExperimentalConfig, try_load_experimental_from,
 };
-use archconfig::spoof::{
+use zrconfig::spoof::{
     SPOOF_ALIVE_MARKER_PATH, SPOOF_CONFIG_PATH, SpoofConfig, is_protected_package,
     resolve_profile_for_package, try_load_spoof_from,
 };
@@ -145,7 +145,7 @@ pub fn handle_companion_with(
 mod tests {
     use super::*;
     use crate::protocol::{read_response, write_request};
-    use archconfig::spoof::PackageSpoofEntry;
+    use zrconfig::spoof::PackageSpoofEntry;
     use std::collections::BTreeMap;
 
     fn query_companion(

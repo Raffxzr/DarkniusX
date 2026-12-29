@@ -284,7 +284,7 @@ class ZXSidePanelStateHolder {
     // the Dashboard FPS recorder button.
     var onToggleRecord: (() -> Unit)? = null
 
-    // Video screen recorder state (archdaemon-owned via API/screenrec_cmd & screenrec_state).
+    // Video screen recorder state (zrdaemon-owned via API/screenrec_cmd & screenrec_state).
     var isScreenRecording by mutableStateOf(false)
     var screenRecordStartMs by mutableLongStateOf(0L)
     var screenRecSavedFeedback by mutableStateOf(false)

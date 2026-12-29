@@ -48,8 +48,8 @@ mkdir -p mainfiles/system/bin
 
 [ -d "libs" ] && cp -r libs/* mainfiles/libs/ 2>/dev/null
 
-cp archdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-service mainfiles/libs/arm64-v8a/darkniusx-service 2>/dev/null || true
-cp archdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-service mainfiles/libs/armeabi-v7a/darkniusx-service 2>/dev/null || true
+cp zrdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-service mainfiles/libs/arm64-v8a/darkniusx-service 2>/dev/null || true
+cp zrdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-service mainfiles/libs/armeabi-v7a/darkniusx-service 2>/dev/null || true
 cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/arm64-v8a/darkniusx-appmonitoring 2>/dev/null || true
 cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/armeabi-v7a/darkniusx-appmonitoring 2>/dev/null || true
 

@@ -8,12 +8,12 @@ This document describes the **Cargo (Rust) service binary** under
 transaction-code resolver, FPS/frametime publisher, runtime files, and
 self-tests.
 
-> Companion project notes: this repo also ships `archdaemon` (the core
+> Companion project notes: this repo also ships `zrdaemon` (the core
 > performance daemon that consumes `API/system_status`,
 > `current_fps`, and `current_frametime`; game-session ownership stays
-> here), `thermalcore_bin` submodule inside archdaemon (formerly the
+> here), `thermalcore_bin` submodule inside zrdaemon (formerly the
 > standalone `thermalcore` crate), `profiles_bin` submodule inside
-> archdaemon (formerly `binprofiles`), `archconfig` (shared JSON config
+> zrdaemon (formerly `binprofiles`), `zrconfig` (shared JSON config
 > crate), and the `manager` app (Manager UI, DarkniusX Space, and
 > Sidepanel). Those are referenced where relevant but are not part of
 > this crate.
@@ -45,12 +45,12 @@ no background apps. The one direct control action it exposes is a
 `TX_SET_REFRESH_RATE` transaction on `darkniusx.sysdaemon` (SurfaceFlinger
 transaction `1035`, matching mode ID from `rr_modes.json` with ±2 Hz
 fallback) for low-latency refresh-rate switches from manager/sidepanel
-clients. `archdaemon` and the manager app consume the published files or
+clients. `zrdaemon` and the manager app consume the published files or
 Binder callbacks to make all other decisions.
 
 It also supervises the FPS client for the focused task. All sources
 publish `<fps> <epoch_ms>` to `<cfg>/API/current_fps`, plus cumulative
-per-frame intervals to `<cfg>/API/current_frametime` for `archdaemon`'s
+per-frame intervals to `<cfg>/API/current_frametime` for `zrdaemon`'s
 FPS Recorder (`low1` / `low01` / `jank`).
 
 | Capability | Detail |
@@ -94,7 +94,7 @@ sysdaemon/
     ├── pkg.rs              # UID -> package via IPackageManager.getNameForUid (cache 512)
     ├── fps.rs              # FPS supervisor, frametime histogram, binder/tracefs/uprobe/sf/wm sources
     ├── inotify.rs          # parent-dir inotify watcher for gameinfo / always-on gate
-    ├── lock.rs             # binder_companion.lock POSIX fcntl record lock (shared with archdaemon)
+    ├── lock.rs             # binder_companion.lock POSIX fcntl record lock (shared with zrdaemon)
     └── log.rs              # sysmon.log (128 KB, keep 2) + logcat mirror + panic hook
 ```
 
@@ -113,7 +113,7 @@ sysdaemon/
 | `recent` | SDK-aware `getTasks` (API 29–30 / 31–33 / 34+) and `getRecentTasks` fallback parcel scanner (max 30 tasks) |
 | `state` | Central `Mutex<St>` (focus, recents, `main_pids`, 2 s `MAIN_DEATH_GRACE`, 15 min `PROC_TTL`, single-pid game session + `gameinfo` writer), atomic writes (no app mirror) |
 | `status` | 500 ms Power/Zen/Battery poll (pre-35 battery reply layout + sysfs fallback), `IDisplayManagerCallback` + 5 s `getDisplayInfo` Hz scan, startup SurfaceFlinger dump via rsbinder → `rr_modes.json` (DisplayInfo-parcel fallback on API ≤ 30) |
-| `pkg` | `IPackageManager.getNameForUid` (cache 512); labels are resolved by `archdaemon` (`label.rs`), not here |
+| `pkg` | `IPackageManager.getNameForUid` (cache 512); labels are resolved by `zrdaemon` (`label.rs`), not here |
 | `fps` | Event-driven gate (`always_on \|\| (game && sidepanel)`), source supervisor, 5001-bucket 100 µs frametime accumulator, per-package `noUprobe` rules, `binder` / `tracefs` / `uprobe` / `surfaceflinger` / `windowmanager` sources |
 | `inotify` | Parent-directory `inotify` watcher (`poll` + 30 s resync, 1 s fallback poll on error, auto re-arm) |
 | `lock` | POSIX `fcntl(F_SETLK/F_GETLK)` lock on `binder_companion.lock` (20 × 100 ms retries) |
@@ -160,7 +160,7 @@ Output: `target/<triple>/release/darkniusx-appmonitoring` — packaged by
 
 ### 3.4 Dependencies
 
-`archconfig` (`../archconfig`), `libc`, `aztracefs` (tracefs backend),
+`zrconfig` (`../zrconfig`), `libc`, `aztracefs` (tracefs backend),
 `serde_json`, `signal-hook`, `rsbinder` (pure-Rust Binder transport; no
 `libbinder_ndk` link), and — on 64-bit only
 (`#[cfg(target_pointer_width = "64")]`) — `aya = "0.13"` for the eBPF
@@ -183,7 +183,7 @@ sources. Pure Rust, no C build phase. No shell forks anywhere in the daemon.
    preference) and the FPS supervisor thread.
 8. `state::capture_previous()` (preserves last focus/Hz across restarts)
    and `ensure_current_modes()` (seeds `API/current_modes` from
-   `archconfig::load().auto_mode` if missing/empty).
+   `zrconfig::load().auto_mode` if missing/empty).
 9. `codes::load()` — resolves transaction codes natively via `src/dex.rs`
    (or loads valid FNV-1a-verified cache); on failure continues with
    `Codes::empty()` instead of exiting.
@@ -198,8 +198,8 @@ sources. Pure Rust, no C build phase. No shell forks anywhere in the daemon.
     package and writes `gameinfo`/`system_status`), `binder_ipc::start()`
     (publishes `darkniusx.sysdaemon` and starts the callback dispatcher),
     `focused::start()` (1 s poll).
-12. Monitors `archdaemon`'s `API/.lock` (`fcntl` lock) and exits cleanly
-    when `archdaemon` releases its lock; otherwise joins the `rsbinder`
+12. Monitors `zrdaemon`'s `API/.lock` (`fcntl` lock) and exits cleanly
+    when `zrdaemon` releases its lock; otherwise joins the `rsbinder`
     thread pool for the lifetime of the daemon.
 
 ---
@@ -232,17 +232,17 @@ refresh_rate <Hz>
 ```
 
 Published atomically to `<cfg>/API/system_status` only when content
-changes. `app_name` carries the focused package name; `archdaemon`
+changes. `app_name` carries the focused package name; `zrdaemon`
 resolves the human-readable APK label. No app-side mirror is written.
 The `focused_app` line stays first: the manager sidepanel, sysdaemon's
-own FPS target resolution, and archdaemon's cache all parse it (every
+own FPS target resolution, and zrdaemon's cache all parse it (every
 parser searches by prefix, so line order is not load-bearing — only
 content is).
 
 ### 5.2 Background apps (internal only)
 
 `background_apps` used to be published here (one main PID per recent
-package) for `archdaemon`'s pid tracking. Since the game session moved
+package) for `zrdaemon`'s pid tracking. Since the game session moved
 into `sysdaemon` (§5.4) nothing consumes that file, so it is no longer
 written; the recent/main-pid bookkeeping stays internal (focused-task
 correction and parcel parsing still use the process table). A stale
@@ -280,7 +280,7 @@ single-`active_game_pid` design:
   off the session is held until the pid dies, which is what clearing
   the task from recents achieves in practice.
 
-`archdaemon` only consumes `gameinfo`; it no longer derives sessions
+`zrdaemon` only consumes `gameinfo`; it no longer derives sessions
 from `system_status` focus or `background_apps` snapshots.
 
 ---
@@ -377,16 +377,16 @@ No app-side mirrors are written for transient state; clients read it over
 |---|---|
 | `<cfg>/API/system_status` | Focused app (first line) + system state |
 | `<cfg>/rr_modes.json` | Supported display refresh-rate modes |
-| `<cfg>/binder_companion.lock` | Exclusive POSIX instance lock (shared with `archdaemon`) |
-| `<cfg>/API/.lock` | `archdaemon` `fcntl` lock probed for liveness (triggers clean exit when released) |
+| `<cfg>/binder_companion.lock` | Exclusive POSIX instance lock (shared with `zrdaemon`) |
+| `<cfg>/API/.lock` | `zrdaemon` `fcntl` lock probed for liveness (triggers clean exit when released) |
 | `<cfg>/sysmon.log` (+ `.1`, `.2`) | Daemon log + panic traces (128 KB, keep 2) |
 | `<cfg>/debug/codes.<sdk>.<inc>` | FNV-1a-verified native transaction-code cache |
 | `<cfg>/debug/fps_counter_alwayson` | `"true"` keeps FPS gate open without a game |
 | `<cfg>/debug/explicit_fps_mthd` | Optional FPS source pin (`use_binder`, `use_tracefs`, `use_uprobe`, `use_sf`, `use_windmanager`) |
-| `<cfg>/debug/fps_rules` | Per-package FPS rules (`noUprobe`), written by archdaemon `--add-rules` |
+| `<cfg>/debug/fps_rules` | Per-package FPS rules (`noUprobe`), written by zrdaemon `--add-rules` |
 | `<cfg>/API/current_fps` | `"<fps> <epoch_ms>"` |
 | `<cfg>/API/current_frametime` | Cumulative frametime histogram line |
-| `<cfg>/API/gameinfo` | Active game session written by `sysdaemon` (FPS gate input, archdaemon trigger) |
+| `<cfg>/API/gameinfo` | Active game session written by `sysdaemon` (FPS gate input, zrdaemon trigger) |
 | `<cfg>/API/current_modes` | Auto/manual mode seeded from `config.json` (`auto_mode`) |
 
 ---
@@ -430,8 +430,8 @@ by shelling out to `getprop`):
 | Document | Purpose |
 |---|---|
 | `../README.md` | Project overview & installation |
-| `../archdaemon/README.md` | Core daemon (`darkniusx-service`) |
-| `../archdaemon/README.md` (`thermalcore_bin`) | Thermal control loop multicall (`darkniusx-thermalcore`) |
+| `../zrdaemon/README.md` | Core daemon (`darkniusx-service`) |
+| `../zrdaemon/README.md` (`thermalcore_bin`) | Thermal control loop multicall (`darkniusx-thermalcore`) |
 | `../DAEMONWORKFLOWS.md` | Cross-daemon interaction & IPC flows |
 | `../.github/workflows/build.yml` | CI build (Cargo NDK for all Rust binaries) |
 | `../.github/scripts/verify.sh` | Build-time version injection |

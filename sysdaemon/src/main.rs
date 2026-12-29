@@ -19,7 +19,7 @@
 //
 //   <cfg>/API/system_status  focused app (first line) + screen/battery/zen state
 //
-//   <cfg>/binder_companion.lock instance lock (archdaemon detects us through it)
+//   <cfg>/binder_companion.lock instance lock (zrdaemon detects us through it)
 //   <cfg>/sysmon.log      log, crash information, bounded in size (rotated)
 //
 // Module layout:
@@ -126,37 +126,37 @@ core::arch::global_asm!(
 /// Configuration directory of the module.
 pub(crate) const CFG_DIR: &str = "/data/adb/.config/DarkniusX";
 /// Focused app (first line) + system status, published under API/ for
-/// archdaemon and the manager app.
+/// zrdaemon and the manager app.
 pub(crate) const STATUS_FILE: &str = "/data/adb/.config/DarkniusX/API/system_status";
-/// Instance lock, shared with archdaemon's liveness probe/watcher.
+/// Instance lock, shared with zrdaemon's liveness probe/watcher.
 pub(crate) const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/binder_companion.lock";
-const ARCHDAEMON_LOCK_FILE: &str = "/data/adb/.config/DarkniusX/.lock";
-const ARCHDAEMON_WAIT_MAX_MS: u64 = 30_000;
-const ARCHDAEMON_POLL_MS: u64 = 250;
+const ZRDAEMON_LOCK_FILE: &str = "/data/adb/.config/DarkniusX/.lock";
+const ZRDAEMON_WAIT_MAX_MS: u64 = 30_000;
+const ZRDAEMON_POLL_MS: u64 = 250;
 
-fn archdaemon_lock_held() -> bool {
-    std::path::Path::new(ARCHDAEMON_LOCK_FILE).exists()
-        && lock::held_by_other(ARCHDAEMON_LOCK_FILE)
+fn zrdaemon_lock_held() -> bool {
+    std::path::Path::new(ZRDAEMON_LOCK_FILE).exists()
+        && lock::held_by_other(ZRDAEMON_LOCK_FILE)
 }
 
-fn spawn_archdaemon_watcher() {
+fn spawn_zrdaemon_watcher() {
     thread::spawn(|| {
         let wait_started = std::time::Instant::now();
-        while !archdaemon_lock_held() {
-            if wait_started.elapsed().as_millis() as u64 >= ARCHDAEMON_WAIT_MAX_MS {
+        while !zrdaemon_lock_held() {
+            if wait_started.elapsed().as_millis() as u64 >= ZRDAEMON_WAIT_MAX_MS {
                 warn!(
-                    "archdaemon lock not observed within {} ms, shutting down",
-                    ARCHDAEMON_WAIT_MAX_MS
+                    "zrdaemon lock not observed within {} ms, shutting down",
+                    ZRDAEMON_WAIT_MAX_MS
                 );
                 std::process::exit(0);
             }
-            thread::sleep(std::time::Duration::from_millis(ARCHDAEMON_POLL_MS));
+            thread::sleep(std::time::Duration::from_millis(ZRDAEMON_POLL_MS));
         }
-        info!("archdaemon detected; monitoring liveness");
-        while archdaemon_lock_held() {
-            thread::sleep(std::time::Duration::from_millis(ARCHDAEMON_POLL_MS));
+        info!("zrdaemon detected; monitoring liveness");
+        while zrdaemon_lock_held() {
+            thread::sleep(std::time::Duration::from_millis(ZRDAEMON_POLL_MS));
         }
-        info!("archdaemon stopped, shutting down");
+        info!("zrdaemon stopped, shutting down");
         std::process::exit(0);
     });
 }
@@ -248,7 +248,7 @@ fn main() {
     log_init();
     log::install_panic_hook();
     info!("daemon starting (pid {}, log level {})", std::process::id(), level_name());
-    spawn_archdaemon_watcher();
+    spawn_zrdaemon_watcher();
     rbinder::init();
     fps::start();
     state::capture_previous();
@@ -291,7 +291,7 @@ fn main() {
                 state::set_recent(list);
             }
             // Last, so a task-list refresh cannot put a closed app back before
-            // archdaemon sees the empty background_apps of this tick.
+            // zrdaemon sees the empty background_apps of this tick.
             state::process_pending_closes();
         }
     });
@@ -335,7 +335,7 @@ fn ensure_current_modes() {
         }
     }
     let _ = fs::create_dir_all(&dir);
-    let state = if archconfig::load().auto_mode { "1" } else { "0" };
+    let state = if zrconfig::load().auto_mode { "1" } else { "0" };
     let line = format!("{state}\n");
     if state::write_atomic(&path, &line) {
         info!("created API/current_modes = {state}");

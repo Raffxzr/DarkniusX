@@ -19,7 +19,7 @@ use crate::zygisk_abi::{
     ApiTable, JniEnv, jni_delete_local_ref, jni_find_class, jni_get_static_field_id,
     jni_new_string_utf, jni_set_static_object_field,
 };
-use archconfig::spoof::{ANDROID_PROP_VALUE_MAX, DeviceProfile, build_property_overrides};
+use zrconfig::spoof::{ANDROID_PROP_VALUE_MAX, DeviceProfile, build_property_overrides};
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
@@ -284,7 +284,7 @@ pub unsafe fn install_property_plt_hooks(api: &mut ApiTable, profile: &DevicePro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archconfig::spoof::find_preset;
+    use zrconfig::spoof::find_preset;
 
     #[test]
     fn property_table_lookup_and_truncation_safety() {
