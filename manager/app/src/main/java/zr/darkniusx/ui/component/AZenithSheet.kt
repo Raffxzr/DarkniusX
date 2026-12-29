@@ -207,7 +207,7 @@ private fun AZenithSheet(
 
     val bloomScale = remember { Animatable(if (isLiquidGlass && !reducedMotion) 0.95f else 1f) }
     LaunchedEffect(show, isLiquidGlass, reducedMotion) {
-        if (isLiquidGlass && !reducedMotion) {
+        if (show && isLiquidGlass && !reducedMotion) {
             bloomScale.snapTo(0.95f)
             bloomScale.animateTo(
                 targetValue = 1f,
@@ -280,13 +280,18 @@ private fun AZenithSheet(
                 )
                 .then(
                     if (isLiquidGlass) {
+                        val topRadius = 28.dp * pers.cornerMultiplier
                         Modifier.liquidGlassChrome(
                             shape = shape,
-                            cornerRadiusDp = 28.dp * pers.cornerMultiplier,
+                            cornerRadiusDp = topRadius,
                             hazeState = if (isBlurEnabled) hazeState else null,
                             useBackdropInput = true,
                             blurRadius = 28.dp,
-                            elevated = true
+                            elevated = true,
+                            topStartRadiusDp = topRadius,
+                            topEndRadiusDp = topRadius,
+                            bottomEndRadiusDp = 0.dp,
+                            bottomStartRadiusDp = 0.dp
                         )
                     } else {
                         Modifier
@@ -306,8 +311,7 @@ private fun AZenithSheet(
                     .width(32.dp)
                     .height(4.dp)
                     .background(
-                        if (isLiquidGlass) glassPalette.rimTopLeft.copy(alpha = 0.65f)
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                         CircleShape
                     )
             )

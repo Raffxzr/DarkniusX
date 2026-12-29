@@ -161,15 +161,23 @@ fun ExpressiveList(
                         index == content.size - 1 -> bottomShape(m)
                         else -> middleShape(m)
                     }
-                    val rowCornerDp = when {
-                        content.size == 1 || index == 0 || index == content.size - 1 -> largeCorner * m
+                    val topR = when {
+                        content.size == 1 || index == 0 -> largeCorner * m
+                        else -> smallCorner * m
+                    }
+                    val bottomR = when {
+                        content.size == 1 || index == content.size - 1 -> largeCorner * m
                         else -> smallCorner * m
                     }
                     Column(
                         modifier = if (useGlassSurface) {
                             Modifier.liquidGlassCard(
                                 shape = shape,
-                                cornerRadiusDp = rowCornerDp
+                                cornerRadiusDp = topR,
+                                topStartRadiusDp = topR,
+                                topEndRadiusDp = topR,
+                                bottomEndRadiusDp = bottomR,
+                                bottomStartRadiusDp = bottomR
                             )
                         } else {
                             Modifier
@@ -223,8 +231,12 @@ fun <T> ExpressiveLazyList(
                     index == items.lastIndex -> bottomShape(m)
                     else -> middleShape(m)
                 }
-                val rowCornerDp = when {
-                    items.size == 1 || index == 0 || index == items.lastIndex -> largeCorner * m
+                val topR = when {
+                    items.size == 1 || index == 0 -> largeCorner * m
+                    else -> smallCorner * m
+                }
+                val bottomR = when {
+                    items.size == 1 || index == items.lastIndex -> largeCorner * m
                     else -> smallCorner * m
                 }
                 Column(
@@ -241,7 +253,11 @@ fun <T> ExpressiveLazyList(
                             if (isLiquidGlass) {
                                 Modifier.liquidGlassCard(
                                     shape = shape,
-                                    cornerRadiusDp = rowCornerDp
+                                    cornerRadiusDp = topR,
+                                    topStartRadiusDp = topR,
+                                    topEndRadiusDp = topR,
+                                    bottomEndRadiusDp = bottomR,
+                                    bottomStartRadiusDp = bottomR
                                 )
                             } else {
                                 Modifier

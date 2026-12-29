@@ -103,9 +103,9 @@ fun rememberLiquidGlassPalette(): LiquidGlassPalette {
                 isAmoled = true,
                 cardFill = Color(0xFF14161D).copy(alpha = 0.64f),
                 cardElevatedFill = Color(0xFF1A1D26).copy(alpha = 0.72f),
-                chromeFill = Color(0xFF101218).copy(alpha = 0.68f),
-                chromeBlurContainer = Color(0xFF101218).copy(alpha = 0.44f),
-                lensFill = Color.White.copy(alpha = 0.14f),
+                chromeFill = Color(0xFF101218).copy(alpha = 0.78f),
+                chromeBlurContainer = Color(0xFF0E1016).copy(alpha = 0.74f),
+                lensFill = Color(0xFF1E212B).copy(alpha = 0.78f),
                 lensRimTop = Color.White.copy(alpha = 0.42f),
                 lensRimBottom = scheme.primary.copy(alpha = 0.28f),
                 rimTopLeft = Color.White.copy(alpha = 0.28f),
@@ -122,9 +122,9 @@ fun rememberLiquidGlassPalette(): LiquidGlassPalette {
                 isAmoled = false,
                 cardFill = scheme.surfaceContainerHigh.copy(alpha = 0.52f),
                 cardElevatedFill = scheme.surfaceContainerHighest.copy(alpha = 0.60f),
-                chromeFill = scheme.surfaceContainer.copy(alpha = 0.58f),
-                chromeBlurContainer = scheme.surfaceContainer.copy(alpha = 0.38f),
-                lensFill = Color.White.copy(alpha = 0.16f),
+                chromeFill = scheme.surfaceContainer.copy(alpha = 0.78f),
+                chromeBlurContainer = Color(0xFF1B1920).copy(alpha = 0.72f),
+                lensFill = scheme.surfaceContainerHigh.copy(alpha = 0.74f),
                 lensRimTop = Color.White.copy(alpha = 0.46f),
                 lensRimBottom = scheme.primary.copy(alpha = 0.30f),
                 rimTopLeft = Color.White.copy(alpha = 0.30f),
@@ -141,9 +141,9 @@ fun rememberLiquidGlassPalette(): LiquidGlassPalette {
                 isAmoled = false,
                 cardFill = Color.White.copy(alpha = 0.72f),
                 cardElevatedFill = Color.White.copy(alpha = 0.82f),
-                chromeFill = Color.White.copy(alpha = 0.64f),
-                chromeBlurContainer = Color.White.copy(alpha = 0.46f),
-                lensFill = Color.White.copy(alpha = 0.76f),
+                chromeFill = Color.White.copy(alpha = 0.80f),
+                chromeBlurContainer = Color.White.copy(alpha = 0.72f),
+                lensFill = Color.White.copy(alpha = 0.84f),
                 lensRimTop = Color.White.copy(alpha = 0.96f),
                 lensRimBottom = scheme.primary.copy(alpha = 0.24f),
                 rimTopLeft = Color.White.copy(alpha = 0.92f),
@@ -167,17 +167,20 @@ private object LiquidGlassShaders {
 
     /**
      * Optical specular bevel + chromatic rim dispersion + press-bloom sheen.
-     * Supports arbitrary corner radii including sharp 0px corners without artifacts.
+     * Supports per-corner radii uCornerRadii = (topEnd, bottomEnd, topStart, bottomStart),
+     * including sharp 0px and asymmetric corners. All smoothstep edges strictly satisfy edge0 < edge1.
      */
     private const val LIQUID_GLASS_RIM_AGSL = """
         uniform float2 uResolution;
-        uniform float uCornerRadius;
+        uniform float4 uCornerRadii;
         uniform float uPressProgress;
         uniform float uIsDark;
         uniform float4 uAccentTint;
 
-        float sdRoundedBox(float2 p, float2 b, float r) {
-            float cr = clamp(r, 0.0, min(b.x, b.y));
+        float sdRoundedBox4(float2 p, float2 b, float4 r) {
+            float2 rPair = (p.x > 0.0) ? r.xy : r.zw;
+            float cr = (p.y > 0.0) ? rPair.y : rPair.x;
+            cr = clamp(cr, 0.0, min(b.x, b.y));
             float2 q = abs(p) - b + float2(cr);
             return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - cr;
         }
@@ -185,7 +188,7 @@ private object LiquidGlassShaders {
         half4 main(float2 fragCoord) {
             float2 halfSize = max(uResolution * 0.5, float2(1.0));
             float2 p = fragCoord - halfSize;
-            float d = sdRoundedBox(p, halfSize, uCornerRadius);
+            float d = sdRoundedBox4(p, halfSize, uCornerRadii);
             if (d > 1.0) {
                 return half4(0.0);
             }
@@ -194,30 +197,31 @@ private object LiquidGlassShaders {
             float topLeft = clamp(0.68 - 0.56 * n.y - 0.34 * n.x, 0.0, 1.0);
             float bottomBounce = clamp(0.32 * n.y + 0.24 * n.x, 0.0, 1.0);
 
-            float rimR = smoothstep(-3.2, -0.35, d - 0.45) * smoothstep(0.65, -0.35, d - 0.45);
-            float rimG = smoothstep(-3.0, -0.30, d) * smoothstep(0.65, -0.35, d);
-            float rimB = smoothstep(-3.2, -0.35, d + 0.45) * smoothstep(0.65, -0.35, d + 0.45);
+            float rimR = smoothstep(-3.2, -0.35, d - 0.45) * (1.0 - smoothstep(-0.35, 0.65, d - 0.45));
+            float rimG = smoothstep(-3.0, -0.30, d) * (1.0 - smoothstep(-0.35, 0.65, d));
+            float rimB = smoothstep(-3.2, -0.35, d + 0.45) * (1.0 - smoothstep(-0.35, 0.65, d + 0.45));
 
             float rimWeight = (0.35 + 0.65 * topLeft + 0.25 * bottomBounce);
             float rimIntensity = mix(0.62, 0.34, uIsDark) * rimWeight;
 
-            float topSheen = smoothstep(0.05, -0.95, n.y) * smoothstep(-1.0, 0.0, d) * mix(0.24, 0.09, uIsDark);
+            float topSheen = (1.0 - smoothstep(-0.95, 0.05, n.y)) * smoothstep(-1.0, 0.0, d) * mix(0.24, 0.09, uIsDark);
 
             float radial = 1.0 - clamp(length(n * float2(0.75, 1.05)), 0.0, 1.0);
             float pressBloom = uPressProgress * radial * mix(0.22, 0.14, uIsDark);
 
             float3 rimRgb = float3(rimR, rimG, rimB) * rimIntensity;
             float3 sheenRgb = float3(1.0) * (topSheen + pressBloom);
-            float3 accentRgb = uAccentTint.rgb * (rimG * 0.28 + pressBloom * 0.55);
+            float3 accentRgb = uAccentTint.rgb * (rimG * 0.22 + pressBloom * 0.38);
 
-            float3 finalRgb = clamp(rimRgb + sheenRgb + accentRgb, 0.0, 1.0);
             float alpha = clamp(max(max(rimR, rimG), rimB) * rimIntensity + topSheen + pressBloom, 0.0, 0.92);
-            return half4(half3(finalRgb * alpha), half(alpha));
+            float3 premulRgb = clamp(rimRgb + sheenRgb + accentRgb, 0.0, alpha);
+            return half4(half3(premulRgb), half(alpha));
         }
     """
 
     /**
      * Convex sliding crystal lens shader for BottomNavBar and NavDock active pill.
+     * All smoothstep edges strictly satisfy edge0 < edge1, returning single-premultiplied RGBA.
      */
     private const val LIQUID_LENS_AGSL = """
         uniform float2 uResolution;
@@ -242,11 +246,11 @@ private object LiquidGlassShaders {
             }
 
             float2 n = p / halfSize;
-            float topSpecular = smoothstep(0.15, -0.95, n.y) * (1.0 - 0.35 * abs(n.x));
-            float rimOuter = smoothstep(-3.6, -0.35, d) * smoothstep(0.65, -0.35, d);
+            float topSpecular = (1.0 - smoothstep(-0.95, 0.15, n.y)) * (1.0 - 0.35 * abs(n.x));
+            float rimOuter = smoothstep(-3.6, -0.35, d) * (1.0 - smoothstep(-0.35, 0.65, d));
             float dispersion = 0.65 + uStretch * 0.85;
-            float rimR = smoothstep(-3.6, -0.35, d - dispersion) * smoothstep(0.65, -0.35, d - dispersion);
-            float rimB = smoothstep(-3.6, -0.35, d + dispersion) * smoothstep(0.65, -0.35, d + dispersion);
+            float rimR = smoothstep(-3.6, -0.35, d - dispersion) * (1.0 - smoothstep(-0.35, 0.65, d - dispersion));
+            float rimB = smoothstep(-3.6, -0.35, d + dispersion) * (1.0 - smoothstep(-0.35, 0.65, d + dispersion));
 
             float rimStrength = mix(0.75, 0.44, uIsDark) * (0.55 + 0.45 * topSpecular + 0.25 * uStretch);
             float coreGlow = (1.0 - clamp(length(n * float2(0.8, 1.0)), 0.0, 1.0)) * (0.08 + uBloom * 0.16);
@@ -254,10 +258,11 @@ private object LiquidGlassShaders {
 
             float3 rgb = float3(rimR, rimOuter, rimB) * rimStrength
                 + float3(1.0) * (dome + coreGlow)
-                + uAccentTint.rgb * (0.14 + uStretch * 0.18 + uBloom * 0.22);
+                + uAccentTint.rgb * (0.12 + uStretch * 0.16 + uBloom * 0.18);
 
             float alpha = clamp(max(rimOuter * rimStrength, dome + coreGlow), 0.0, 0.90);
-            return half4(half3(clamp(rgb, 0.0, 1.0) * alpha), half(alpha));
+            float3 premulRgb = clamp(rgb, 0.0, alpha);
+            return half4(half3(premulRgb), half(alpha));
         }
     """
 
@@ -277,7 +282,10 @@ private object LiquidGlassShaders {
         holder: Any?,
         widthPx: Float,
         heightPx: Float,
-        cornerRadiusPx: Float,
+        topStartRadiusPx: Float,
+        topEndRadiusPx: Float,
+        bottomEndRadiusPx: Float,
+        bottomStartRadiusPx: Float,
         pressProgress: Float,
         isDark: Boolean,
         accentTint: Color,
@@ -285,7 +293,13 @@ private object LiquidGlassShaders {
         val h = holder as? Holder ?: return null
         return runCatching {
             h.shader.setFloatUniform("uResolution", widthPx.coerceAtLeast(1f), heightPx.coerceAtLeast(1f))
-            h.shader.setFloatUniform("uCornerRadius", cornerRadiusPx.coerceAtLeast(0f))
+            h.shader.setFloatUniform(
+                "uCornerRadii",
+                topEndRadiusPx.coerceAtLeast(0f),
+                bottomEndRadiusPx.coerceAtLeast(0f),
+                topStartRadiusPx.coerceAtLeast(0f),
+                bottomStartRadiusPx.coerceAtLeast(0f)
+            )
             h.shader.setFloatUniform("uPressProgress", pressProgress.coerceIn(0f, 1f))
             h.shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
             h.shader.setFloatUniform("uAccentTint", accentTint.red, accentTint.green, accentTint.blue, accentTint.alpha)
@@ -367,6 +381,10 @@ fun Modifier.liquidGlassCard(
     cornerRadiusDp: Dp = 24.dp,
     elevated: Boolean = false,
     pressProgress: Float = 0f,
+    topStartRadiusDp: Dp = cornerRadiusDp,
+    topEndRadiusDp: Dp = cornerRadiusDp,
+    bottomEndRadiusDp: Dp = cornerRadiusDp,
+    bottomStartRadiusDp: Dp = cornerRadiusDp,
 ): Modifier {
     val palette = rememberLiquidGlassPalette()
     val baseFill = if (elevated) palette.cardElevatedFill else palette.cardFill
@@ -388,7 +406,10 @@ fun Modifier.liquidGlassCard(
         .clip(shape)
         .background(baseFill, shape)
         .drawWithCache {
-            val radiusPx = cornerRadiusDp.toPx().coerceAtLeast(0f)
+            val tlPx = topStartRadiusDp.toPx().coerceAtLeast(0f)
+            val trPx = topEndRadiusDp.toPx().coerceAtLeast(0f)
+            val brPx = bottomEndRadiusDp.toPx().coerceAtLeast(0f)
+            val blPx = bottomStartRadiusDp.toPx().coerceAtLeast(0f)
             val fallbackTopSheen = Brush.verticalGradient(
                 0f to palette.innerSheenTop.copy(
                     alpha = (palette.innerSheenTop.alpha + pressProgress * 0.10f).coerceAtMost(0.55f)
@@ -404,7 +425,10 @@ fun Modifier.liquidGlassCard(
                         holder = rimHolder,
                         widthPx = size.width,
                         heightPx = size.height,
-                        cornerRadiusPx = radiusPx,
+                        topStartRadiusPx = tlPx,
+                        topEndRadiusPx = trPx,
+                        bottomEndRadiusPx = brPx,
+                        bottomStartRadiusPx = blPx,
                         pressProgress = pressProgress,
                         isDark = palette.isDark,
                         accentTint = accent
@@ -413,10 +437,7 @@ fun Modifier.liquidGlassCard(
                     null
                 }
                 if (agslBrush != null) {
-                    drawRoundRect(
-                        brush = agslBrush,
-                        cornerRadius = CornerRadius(radiusPx, radiusPx)
-                    )
+                    drawRect(brush = agslBrush)
                 } else {
                     drawRect(brush = fallbackTopSheen)
                 }
@@ -439,6 +460,10 @@ fun Modifier.liquidGlassChrome(
     blurRadius: Dp = 26.dp,
     elevated: Boolean = false,
     pressProgress: Float = 0f,
+    topStartRadiusDp: Dp = cornerRadiusDp,
+    topEndRadiusDp: Dp = cornerRadiusDp,
+    bottomEndRadiusDp: Dp = cornerRadiusDp,
+    bottomStartRadiusDp: Dp = cornerRadiusDp,
 ): Modifier {
     val palette = rememberLiquidGlassPalette()
     val accent = MaterialTheme.colorScheme.primary
@@ -471,7 +496,10 @@ fun Modifier.liquidGlassChrome(
         .clip(shape)
         .then(blurMod)
         .drawWithCache {
-            val radiusPx = cornerRadiusDp.toPx().coerceAtLeast(0f)
+            val tlPx = topStartRadiusDp.toPx().coerceAtLeast(0f)
+            val trPx = topEndRadiusDp.toPx().coerceAtLeast(0f)
+            val brPx = bottomEndRadiusDp.toPx().coerceAtLeast(0f)
+            val blPx = bottomStartRadiusDp.toPx().coerceAtLeast(0f)
             val fallbackSheen = Brush.verticalGradient(
                 0f to palette.innerSheenTop.copy(
                     alpha = (palette.innerSheenTop.alpha + 0.06f + pressProgress * 0.12f).coerceAtMost(0.65f)
@@ -488,7 +516,10 @@ fun Modifier.liquidGlassChrome(
                         holder = rimHolder,
                         widthPx = size.width,
                         heightPx = size.height,
-                        cornerRadiusPx = radiusPx,
+                        topStartRadiusPx = tlPx,
+                        topEndRadiusPx = trPx,
+                        bottomEndRadiusPx = brPx,
+                        bottomStartRadiusPx = blPx,
                         pressProgress = pressProgress,
                         isDark = palette.isDark,
                         accentTint = accent
@@ -497,10 +528,7 @@ fun Modifier.liquidGlassChrome(
                     null
                 }
                 if (agslBrush != null) {
-                    drawRoundRect(
-                        brush = agslBrush,
-                        cornerRadius = CornerRadius(radiusPx, radiusPx)
-                    )
+                    drawRect(brush = agslBrush)
                 } else {
                     drawRect(brush = fallbackSheen)
                 }
