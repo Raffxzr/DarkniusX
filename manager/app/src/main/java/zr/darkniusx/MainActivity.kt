@@ -120,7 +120,6 @@ import zr.darkniusx.ui.component.GamepadInput
 import zr.darkniusx.ui.component.GamepadKeymap
 import zr.darkniusx.ui.mainscreens.*
 import zr.darkniusx.ui.navigation.safePopBackStack
-import zr.darkniusx.ui.screens.ToolsScreen
 import zr.darkniusx.ui.screens.tools.AppManagerScreen
 import zr.darkniusx.ui.screens.tools.DiagnosticsScreen
 import zr.darkniusx.ui.screens.tools.FlushScreen
@@ -516,7 +515,7 @@ fun MainScreen(fromTileType: String? = null) {
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var useScrollAnimation by remember { mutableStateOf(settingsPrefs.getBoolean("use_scroll_animation", true)) }
     
-    val pagerRoutes = remember { listOf("home", "applist", "tools", "tweaks", "settings") }
+    val pagerRoutes = remember { listOf("home", "applist", "tweaks", "settings") }
     val pagerState = rememberPagerState(initialPage = 0) { pagerRoutes.size }
     
     val bottomBarRoutes = remember { setOf("main") }
@@ -837,7 +836,7 @@ fun MainScreen(fromTileType: String? = null) {
                                 // samples the root NavHost source above.
                                 modifier = Modifier.fillMaxSize(),
                                 // Prefetch all adjacent pages for long jumps.
-                                beyondViewportPageCount = 4
+                                beyondViewportPageCount = 3
                             ) { page ->
                             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                             val absOffset = kotlin.math.abs(pageOffset)
@@ -929,13 +928,6 @@ fun MainScreen(fromTileType: String? = null) {
                                             zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
                                             zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { ApplistScreen(navController) }
-                                    }
-                                    "tools" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
-                                        CompositionLocalProvider(
-                                            LocalAppHazeState provides tabHazeState,
-                                            zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
-                                            zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
-                                        ) { ToolsScreen(navController) }
                                     }
                                     "tweaks" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
@@ -1481,7 +1473,6 @@ fun MainScreen(fromTileType: String? = null) {
 val DARKNIUSX_NAV_ITEMS = listOf(
     NavItem("home", R.string.nav_home, Icons.Rounded.Home),
     NavItem("applist", R.string.nav_applist, Icons.Rounded.Widgets),
-    NavItem("tools", R.string.nav_tools, Icons.Rounded.Build),
     NavItem("tweaks", R.string.nav_tweaks, Icons.Rounded.SettingsInputComponent),
     NavItem("settings", R.string.nav_settings, Icons.Rounded.Settings)
 )
