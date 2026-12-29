@@ -2023,4 +2023,16 @@
     <string name="diag_state_reboot">Reboot Needed</string>
     <string name="diag_state_inactive">Inactive</string>
     <string name="diag_state_protected">Protected</string>
+
+    <!-- CPU & GPU Frequency Limiter -->
+    <string name="gpu_freq_offset">Limit GPU Freq</string>
+    <string name="cpu_freq_offset_desc">Caps maximum CPU clock in Balanced and Eco profiles</string>
+    <string name="gpu_freq_offset_desc">Caps maximum GPU clock in Balanced and Eco profiles</string>
+    <string name="gamespace_gpu_freq_offset_desc">GPU frequency ceiling in Balanced and Eco</string>
+    <string name="section_gpu_settings">GPU Settings</string>
+    <string name="freq_limit_off_short">Off</string>
+    <string name="freq_limit_max_mhz">%1$d MHz (Max)</string>
+    <string name="freq_limit_mhz_only">%1$d MHz</string>
+    <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
+    <string name="freq_limit_preview_unavailable">Frequency table unavailable on this kernel</string>
 </resources>
