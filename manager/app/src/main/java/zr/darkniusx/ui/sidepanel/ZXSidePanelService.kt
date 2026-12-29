@@ -496,9 +496,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     @Volatile
     private var lastLocalFreqWriteMs: Long = 0L
 
-    @Volatile
-    private var lastFreqToastMs: Long = 0L
-
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             "gamespace_sidepanel_side" -> {
@@ -682,6 +679,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         panelState.onGpuFreqOffsetChanged = { index ->
             applySidepanelFreqOffset(isGpu = true, index = index)
+        }
+        panelState.onResetFreqLimits = {
+            resetSidepanelFreqLimits()
         }
         panelState.onRefreshFreqInfo = { force ->
             refreshSidepanelFreqInfo(force)
@@ -3299,6 +3299,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (panelState.cpuClustersFreqInfo.isEmpty() && !panelState.isFreqInfoLoading) {
             refreshSidepanelFreqInfo(force = false)
         }
+        if (panelState.thermalStatus == null && !panelState.isThermalLoading) {
+            refreshSidepanelThermalStatus()
+        }
     }
 
     private fun handleSubscreenOpened(subscreen: String) {
@@ -3337,27 +3340,46 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun applySidepanelFreqOffset(isGpu: Boolean, index: Int) {
+        if (!panelState.isRootAvailable) {
+            panelState.showToast(getString(R.string.str_root_access_denied), "warning")
+            return
+        }
         val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
         val propValue = FreqInfoParser.indexToOffsetString(clamped)
         val label = if (clamped == 0) getString(R.string.freq_limit_off_short) else FreqInfoParser.OFFSET_LABELS[clamped]
-        val now = android.os.SystemClock.elapsedRealtime()
-        lastLocalFreqWriteMs = now
-        val shouldToast = (now - lastFreqToastMs) > 250L
-        if (shouldToast) {
-            lastFreqToastMs = now
-        }
+        lastLocalFreqWriteMs = android.os.SystemClock.elapsedRealtime()
         serviceScope.launch(Dispatchers.IO) {
             ConfigUtils.set(if (isGpu) "gpu_freq_offset" else "freq_offset", propValue)
-            if (shouldToast) {
-                withContext(Dispatchers.Main) {
-                    panelState.showToast(
-                        getString(
-                            if (isGpu) R.string.sidepanel_freq_limit_gpu_toast else R.string.sidepanel_freq_limit_cpu_toast,
-                            label
-                        ),
-                        if (isGpu) "memory" else "speed"
-                    )
-                }
+            withContext(Dispatchers.Main) {
+                panelState.showToast(
+                    getString(
+                        if (isGpu) R.string.sidepanel_freq_limit_gpu_toast else R.string.sidepanel_freq_limit_cpu_toast,
+                        label
+                    ),
+                    if (isGpu) "memory" else "speed"
+                )
+            }
+        }
+    }
+
+    private fun resetSidepanelFreqLimits() {
+        if (!panelState.isRootAvailable) {
+            panelState.showToast(getString(R.string.str_root_access_denied), "warning")
+            return
+        }
+        lastLocalFreqWriteMs = android.os.SystemClock.elapsedRealtime()
+        serviceScope.launch(Dispatchers.IO) {
+            ConfigUtils.setMany(
+                mapOf(
+                    "freq_offset" to "Disabled",
+                    "gpu_freq_offset" to "Disabled"
+                )
+            )
+            withContext(Dispatchers.Main) {
+                panelState.showToast(
+                    getString(R.string.sidepanel_freq_limit_reset_toast),
+                    "restart_alt"
+                )
             }
         }
     }

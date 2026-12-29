@@ -484,6 +484,7 @@ class ZXSidePanelStateHolder {
     var freqInfoError by mutableStateOf<String?>(null)
     var onCpuFreqOffsetChanged: ((Int) -> Unit)? = null
     var onGpuFreqOffsetChanged: ((Int) -> Unit)? = null
+    var onResetFreqLimits: (() -> Unit)? = null
     var onRefreshFreqInfo: ((Boolean) -> Unit)? = null
 
     var thermalStatus by mutableStateOf<ThermalStatus?>(null)
@@ -1018,27 +1019,33 @@ class ZXSidePanelStateHolder {
     }
 
     fun updateCpuFreqOffset(index: Int) {
+        if (!isRootAvailable) {
+            showToastRes(R.string.str_root_access_denied, "Root access required", "warning")
+            return
+        }
         val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
         cpuFreqOffsetIndex = clamped
         onCpuFreqOffsetChanged?.invoke(clamped)
     }
 
     fun updateGpuFreqOffset(index: Int) {
+        if (!isRootAvailable) {
+            showToastRes(R.string.str_root_access_denied, "Root access required", "warning")
+            return
+        }
         val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
         gpuFreqOffsetIndex = clamped
         onGpuFreqOffsetChanged?.invoke(clamped)
     }
 
     fun resetFreqLimits() {
+        if (!isRootAvailable) {
+            showToastRes(R.string.str_root_access_denied, "Root access required", "warning")
+            return
+        }
         cpuFreqOffsetIndex = 0
         gpuFreqOffsetIndex = 0
-        onCpuFreqOffsetChanged?.invoke(0)
-        onGpuFreqOffsetChanged?.invoke(0)
-        showToastRes(
-            R.string.sidepanel_freq_limit_reset_toast,
-            "CPU & GPU frequency limits reset",
-            "restart_alt"
-        )
+        onResetFreqLimits?.invoke()
     }
 
     fun refreshFreqInfo(force: Boolean = false) {

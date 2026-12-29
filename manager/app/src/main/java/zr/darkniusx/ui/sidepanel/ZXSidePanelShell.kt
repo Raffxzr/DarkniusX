@@ -1655,13 +1655,11 @@ private fun MainSidepanelContent(
                                         }
                                     }
 
-                                    val supportsReset = currentSubscreen in setOf(
-                                        "crosshair",
-                                        "liveMonitor",
-                                        "display",
-                                        "appsManager",
-                                        "freqLimit"
-                                    )
+                                    val supportsReset = when (currentSubscreen) {
+                                        "crosshair", "liveMonitor", "display", "appsManager" -> true
+                                        "freqLimit" -> state.isRootAvailable
+                                        else -> false
+                                    }
                                     if (supportsReset) {
                                         Surface(
                                             shape = CircleShape,

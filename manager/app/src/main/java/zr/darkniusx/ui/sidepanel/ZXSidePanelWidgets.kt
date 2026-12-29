@@ -1403,7 +1403,9 @@ private fun QuickToolsWidget(
                             onClick = {
                                 if (isCleanup) {
                                     if (!state.isRamFlushing) {
-                                        showFlushModes = !showFlushModes
+                                        val next = !showFlushModes
+                                        showFlushModes = next
+                                        if (!next) pendingExtremeConfirm = false
                                     }
                                 } else {
                                     state.triggerQuickTool(tool.id)

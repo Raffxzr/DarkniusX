@@ -929,10 +929,34 @@ fun FreqLimitSubscreen(
             }
         }
 
+        if (!state.isRootAvailable) {
+            M3WidgetCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("warning"),
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.str_root_access_denied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
         SidePanelFreqLimitCard(
             icon = "speed",
             title = stringResource(R.string.freq_offset),
             selectedIndex = state.cpuFreqOffsetIndex,
+            enabled = state.isRootAvailable,
             previewProvider = { idx -> FreqInfoParser.buildCpuFreqPreviews(state.cpuClustersFreqInfo, idx) },
             onCommit = { idx -> state.updateCpuFreqOffset(idx) }
         )
@@ -941,6 +965,7 @@ fun FreqLimitSubscreen(
             icon = "memory",
             title = stringResource(R.string.gpu_freq_offset),
             selectedIndex = state.gpuFreqOffsetIndex,
+            enabled = state.isRootAvailable,
             previewProvider = { idx -> FreqInfoParser.buildGpuFreqPreviews(state.gpuFreqTableInfo, idx) },
             onCommit = { idx -> state.updateGpuFreqOffset(idx) }
         )
@@ -952,14 +977,18 @@ private fun SidePanelFreqLimitCard(
     icon: String,
     title: String,
     selectedIndex: Int,
+    enabled: Boolean = true,
     previewProvider: (Int) -> List<FreqPreviewRow>,
     onCommit: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val labels = FreqInfoParser.OFFSET_LABELS
     val maxIndex = (labels.size - 1).coerceAtLeast(1)
-    var sliderValue by remember(selectedIndex) {
+    var sliderValue by remember {
         mutableFloatStateOf(selectedIndex.coerceIn(0, maxIndex).toFloat())
+    }
+    LaunchedEffect(selectedIndex) {
+        sliderValue = selectedIndex.coerceIn(0, maxIndex).toFloat()
     }
     val currentIndex = sliderValue.roundToInt().coerceIn(0, maxIndex)
     val isLimited = currentIndex > 0
@@ -1011,14 +1040,17 @@ private fun SidePanelFreqLimitCard(
 
         ZenithSlider(
             value = sliderValue,
-            onValueChange = { sliderValue = it },
+            onValueChange = { if (enabled) sliderValue = it },
             onValueChangeFinished = {
-                val snapped = sliderValue.roundToInt().coerceIn(0, maxIndex)
-                sliderValue = snapped.toFloat()
-                onCommit(snapped)
+                if (enabled) {
+                    val snapped = sliderValue.roundToInt().coerceIn(0, maxIndex)
+                    sliderValue = snapped.toFloat()
+                    onCommit(snapped)
+                }
             },
             valueRange = 0f..maxIndex.toFloat(),
             steps = (maxIndex - 1).coerceAtLeast(0),
+            enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
@@ -1934,7 +1966,10 @@ fun ThermalKillerSubscreen(
 
             // 3. Active Game Auto-Mode Toggle
             val activePkg = state.activeGamePackage?.trim().orEmpty()
-            if (activePkg.isNotEmpty() && !DarkniusToolsRepository.isSpoofProtectedPackage(activePkg)) {
+            if (currentMode == "auto" &&
+                DarkniusToolsRepository.isValidDottedPackage(activePkg) &&
+                !DarkniusToolsRepository.isSpoofProtectedPackage(activePkg)
+            ) {
                 val activeLabel = remember(activePkg) {
                     ZXSidePanelConfigStore.resolveAppLabel(context, activePkg)
                 }
