@@ -46,7 +46,8 @@ Opt-in tools gated behind **Settings → Experimental Labs** (off by default; hi
 
 Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 
-- **Auto Mode & Profiles**: Switches between Performance (game in focus), ECO (battery saver), and Balanced automatically, or manually when Auto Mode is off, with custom CPU governors, I/O schedulers, and Mali GPU governors.
+- **Auto Mode & Profiles**: Switches between Performance (game in focus), ECO (battery saver), and Balanced automatically, or manually when Auto Mode is off, with custom CPU governors, I/O schedulers, Mali GPU governors, and CPU/GPU frequency limiters with live MHz target readouts.
+- **Game CPU Priority & Contention Guard**: Classifies and boosts all game threads (`/proc/<pid>/task/*`) periodically during gameplay (critical render/main/audio threads at highest CFS/RT-I/O priority, workers boosted, ART GC/JIT skipped), keeps `surfaceflinger` responsive, and applies reversible cgroup CFS `cpu.shares`/`cpu.weight`, `uclamp`, and 2-core LITTLE background cpuset isolation under Performance to prevent frame drops at 100% CPU usage.
 - **Game Space**: Landscape, gamepad-ready overlay (`A` select, `B` back, `L1`/`R1` switch tab) with library tiles, BGM playlists, custom wallpapers, floating app windows, and crosshair reticle.
 - **Sidepanel & FPS Recorder**: Edge handle bar showing live FPS, frame time, 1% low, battery, temperatures, brightness/volume sliders, and CSV/JSON frametime logging under `/data/adb/.config/DarkniusX/frameratedata/`.
 - **Per-App Tuning**: Overrides Lite Mode CPU caps, graphics renderer, refresh rate, resolution downscale, Do Not Disturb, app priority, and game preload per package.
