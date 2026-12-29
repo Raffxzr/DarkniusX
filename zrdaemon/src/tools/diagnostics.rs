@@ -386,11 +386,11 @@ fn build_report<P: DiagnosticsPlatform>(platform: &P) -> DiagnosticsReport {
         optimizer_active,
     };
 
-    let exp = platform.load_experimental();
+    let _exp = platform.load_experimental();
     let spoof_cfg = platform.load_spoof();
     let zygisk = platform.detect_zygisk();
     let spoof = SpoofDiagnostics {
-        experimental_enabled: exp.game_spoofer,
+        experimental_enabled: true,
         spoofed_app_count: spoof_cfg.packages.len(),
         zygisk,
     };
@@ -412,7 +412,7 @@ fn build_report<P: DiagnosticsPlatform>(platform: &P) -> DiagnosticsReport {
         }
     }
     let thermal_safety = ThermalSafetyReport {
-        experimental_enabled: exp.thermal_killer,
+        experimental_enabled: true,
         mode: match thermal_cfg.mode {
             zrconfig::thermal::ThermalMode::Off => "off".to_string(),
             zrconfig::thermal::ThermalMode::Auto => "auto".to_string(),
@@ -480,9 +480,9 @@ fn build_report<P: DiagnosticsPlatform>(platform: &P) -> DiagnosticsReport {
     if !daemons.binder_ipc.daemon_registered || !daemons.binder_ipc.sysdaemon_registered {
         warnings.push("Binder IPC service registration is incomplete".to_string());
     }
-    if spoof.experimental_enabled {
+    if spoof.spoofed_app_count > 0 {
         if !spoof.zygisk.detected {
-            warnings.push("Game Spoofer is enabled but no Zygisk provider was detected".to_string());
+            warnings.push("Game Spoofer has configured apps but no Zygisk provider was detected".to_string());
         } else if spoof.zygisk.reboot_required {
             warnings.push("Reboot required for Zygisk to load Game Spoofer library".to_string());
         }
@@ -668,11 +668,17 @@ mod tests {
 
     #[test]
     fn diagnostics_reports_healthy_when_all_daemons_ipc_and_zones_pass() {
-        let plat = MockDiagnosticsPlatform::default();
+        let mut plat = MockDiagnosticsPlatform::default();
+        // Zero spoofed apps + no Zygisk must stay healthy (no false warning after graduation).
+        plat.zygisk.detected = false;
+        plat.zygisk.module_loaded = false;
+        plat.zygisk.reboot_required = false;
         let resp = handle_cli_with(&["status".to_string()], &plat);
         assert!(resp.ok);
         assert_eq!(resp.data["overall_status"], "healthy");
         assert!(resp.data["warnings"].as_array().unwrap().is_empty());
+        assert_eq!(resp.data["spoof"]["experimental_enabled"], true);
+        assert_eq!(resp.data["thermal_safety"]["experimental_enabled"], true);
         assert_eq!(resp.data["daemons"]["service"]["running"], true);
         assert_eq!(resp.data["daemons"]["appmonitoring"]["running"], true);
         assert_eq!(resp.data["daemons"]["thermalcore"]["running"], true);
@@ -710,7 +716,13 @@ mod tests {
     #[test]
     fn diagnostics_warns_on_zygisk_reboot_corrupt_config_and_safety_trip() {
         let mut plat = MockDiagnosticsPlatform::default();
-        plat.exp.game_spoofer = true;
+        plat.spoof.packages.insert(
+            "com.tencent.ig".to_string(),
+            zrconfig::spoof::PackageSpoofEntry {
+                preset: "rog_phone_9_pro".to_string(),
+                custom: None,
+            },
+        );
         plat.zygisk.module_loaded = false;
         plat.zygisk.reboot_required = true;
         plat.paths
