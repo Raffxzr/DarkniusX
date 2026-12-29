@@ -213,7 +213,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.component.ResetConfirmDialog
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
 import zr.darkniusx.ui.util.ConfigUtils
+import zr.darkniusx.ui.util.FreqInfoParser
 import zr.darkniusx.ui.util.PropertyUtils
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
@@ -490,6 +493,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     @Volatile
     private var cachedApplistTimestampMs: Long = 0L
 
+    @Volatile
+    private var lastLocalFreqWriteMs: Long = 0L
+
+    @Volatile
+    private var lastFreqToastMs: Long = 0L
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             "gamespace_sidepanel_side" -> {
@@ -526,6 +535,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             "color_mode" -> panelState.colorMode = prefs.getInt("color_mode", 3)
             "key_color" -> panelState.keyColor = prefs.getInt("key_color", 0)
+            PREF_PAGE_TRANSITION_STYLE -> panelState.pageTransitionStyle =
+                PageTransitionStyle.fromKey(prefs.getString(PREF_PAGE_TRANSITION_STYLE, null))
             "gs_rec_resolution" -> panelState.screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
             "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
             "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
@@ -662,6 +673,33 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         panelState.onRamFlushRequest = { mode ->
             runSidepanelRamFlush(mode)
+        }
+        panelState.onRefreshRamStatus = {
+            refreshSidepanelRamStatus()
+        }
+        panelState.onCpuFreqOffsetChanged = { index ->
+            applySidepanelFreqOffset(isGpu = false, index = index)
+        }
+        panelState.onGpuFreqOffsetChanged = { index ->
+            applySidepanelFreqOffset(isGpu = true, index = index)
+        }
+        panelState.onRefreshFreqInfo = { force ->
+            refreshSidepanelFreqInfo(force)
+        }
+        panelState.onRefreshThermalStatus = {
+            refreshSidepanelThermalStatus()
+        }
+        panelState.onSetThermalMode = { mode ->
+            setSidepanelThermalMode(mode)
+        }
+        panelState.onToggleThermalActiveGame = { pkg ->
+            toggleSidepanelThermalPackage(pkg)
+        }
+        panelState.onThermalRestore = {
+            restoreSidepanelThermal()
+        }
+        panelState.onSubscreenOpened = { subscreen ->
+            handleSubscreenOpened(subscreen)
         }
         panelState.onAntiInterferenceChangedRequest = { id, active ->
             applyAntiInterferenceSetting(id, active)
@@ -2110,6 +2148,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun expandPanel() {
         if (isPanelExpanded) return
         syncInitialAudioAndBrightness()
+        syncSidepanelTuningOnExpand()
         panelState.blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             windowManager?.isCrossWindowBlurEnabled == true
         val view = rootOverlayView ?: return
@@ -3210,39 +3249,329 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private var displayFilterJob: Job? = null
 
-    private fun readMemAvailableKb(): Long {
-        return runCatching {
+    private fun readMemInfoMb(): Triple<Long, Long, Long> {
+        var totalKb = 0L
+        var availableKb = -1L
+        var freeKb = 0L
+        var buffersKb = 0L
+        var cachedKb = 0L
+        runCatching {
             File("/proc/meminfo").useLines { lines ->
-                lines.firstOrNull { it.startsWith("MemAvailable:") }
-                    ?.substringAfter(':')
-                    ?.trim()
-                    ?.substringBefore(' ')
-                    ?.toLongOrNull() ?: 0L
+                for (line in lines) {
+                    val value = line.substringAfter(':', "")
+                        .trim()
+                        .substringBefore(' ')
+                        .toLongOrNull() ?: continue
+                    when {
+                        line.startsWith("MemTotal:") -> totalKb = value
+                        line.startsWith("MemAvailable:") -> availableKb = value
+                        line.startsWith("MemFree:") -> freeKb = value
+                        line.startsWith("Buffers:") -> buffersKb = value
+                        line.startsWith("Cached:") -> cachedKb = value
+                    }
+                }
             }
-        }.getOrDefault(0L)
+        }
+        val avail = if (availableKb >= 0L) availableKb else (freeKb + buffersKb + cachedKb)
+        val clampedAvail = avail.coerceIn(0L, totalKb)
+        val usedKb = (totalKb - clampedAvail).coerceAtLeast(0L)
+        return Triple(totalKb / 1024L, clampedAvail / 1024L, usedKb / 1024L)
+    }
+
+    private fun syncSidepanelTuningOnExpand() {
+        serviceScope.launch(Dispatchers.IO) {
+            val cfg = ConfigUtils.load()
+            val cpuIdx = FreqInfoParser.offsetStringToIndex(cfg.freqOffset)
+            val gpuIdx = FreqInfoParser.offsetStringToIndex(cfg.gpuFreqOffset)
+            val (totalMb, availMb, usedMb) = readMemInfoMb()
+            withContext(Dispatchers.Main) {
+                if (android.os.SystemClock.elapsedRealtime() - lastLocalFreqWriteMs > 1500L) {
+                    panelState.cpuFreqOffsetIndex = cpuIdx
+                    panelState.gpuFreqOffsetIndex = gpuIdx
+                }
+                if (totalMb > 0L) {
+                    panelState.ramTotalMb = totalMb
+                    panelState.ramAvailableMb = availMb
+                    panelState.ramUsedMb = usedMb
+                }
+            }
+        }
+        if (panelState.cpuClustersFreqInfo.isEmpty() && !panelState.isFreqInfoLoading) {
+            refreshSidepanelFreqInfo(force = false)
+        }
+    }
+
+    private fun handleSubscreenOpened(subscreen: String) {
+        when (subscreen) {
+            "freqLimit" -> refreshSidepanelFreqInfo(force = panelState.cpuClustersFreqInfo.isEmpty())
+            "ramFlush" -> refreshSidepanelRamStatus()
+            "thermalKiller" -> refreshSidepanelThermalStatus()
+        }
+    }
+
+    private fun refreshSidepanelFreqInfo(force: Boolean = false) {
+        if (panelState.isFreqInfoLoading) return
+        if (!force && panelState.cpuClustersFreqInfo.isNotEmpty()) return
+        panelState.isFreqInfoLoading = true
+        panelState.freqInfoError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val result = runCatching { FreqInfoParser.loadFreqInfo() }
+            withContext(Dispatchers.Main) {
+                panelState.isFreqInfoLoading = false
+                result.fold(
+                    onSuccess = { (cpu, gpu) ->
+                        panelState.cpuClustersFreqInfo = cpu
+                        panelState.gpuFreqTableInfo = gpu
+                        panelState.freqInfoError = if (cpu.isEmpty() && gpu == null) {
+                            getString(R.string.sidepanel_freq_limit_error)
+                        } else {
+                            null
+                        }
+                    },
+                    onFailure = { err ->
+                        panelState.freqInfoError = err.message ?: getString(R.string.sidepanel_freq_limit_error)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun applySidepanelFreqOffset(isGpu: Boolean, index: Int) {
+        val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
+        val propValue = FreqInfoParser.indexToOffsetString(clamped)
+        val label = if (clamped == 0) getString(R.string.freq_limit_off_short) else FreqInfoParser.OFFSET_LABELS[clamped]
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastLocalFreqWriteMs = now
+        val shouldToast = (now - lastFreqToastMs) > 250L
+        if (shouldToast) {
+            lastFreqToastMs = now
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            ConfigUtils.set(if (isGpu) "gpu_freq_offset" else "freq_offset", propValue)
+            if (shouldToast) {
+                withContext(Dispatchers.Main) {
+                    panelState.showToast(
+                        getString(
+                            if (isGpu) R.string.sidepanel_freq_limit_gpu_toast else R.string.sidepanel_freq_limit_cpu_toast,
+                            label
+                        ),
+                        if (isGpu) "memory" else "speed"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshSidepanelRamStatus() {
+        if (panelState.isRamStatusLoading) return
+        panelState.isRamStatusLoading = true
+        panelState.ramStatusError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val (totalMb, availMb, usedMb) = readMemInfoMb()
+            withContext(Dispatchers.Main) {
+                if (totalMb > 0L) {
+                    panelState.ramTotalMb = totalMb
+                    panelState.ramAvailableMb = availMb
+                    panelState.ramUsedMb = usedMb
+                }
+            }
+            val statusResult = DarkniusToolsRepository.flushStatus()
+            withContext(Dispatchers.Main) {
+                panelState.isRamStatusLoading = false
+                statusResult.fold(
+                    onSuccess = { status ->
+                        if (status.memTotalMb > 0L) {
+                            panelState.ramTotalMb = status.memTotalMb
+                            panelState.ramAvailableMb = status.memAvailableMb
+                            panelState.ramUsedMb = status.memUsedMb
+                        }
+                        panelState.ramWhitelistCount = status.whitelistCount
+                        panelState.lastFlushResult = status.lastFlush
+                        panelState.ramStatusError = null
+                    },
+                    onFailure = { err ->
+                        panelState.ramStatusError = err.message ?: getString(R.string.sidepanel_ram_flush_error)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun flushModeLabel(mode: String): String = when (mode) {
+        "aggressive" -> getString(R.string.flush_mode_aggressive)
+        "extreme" -> getString(R.string.flush_mode_extreme)
+        else -> getString(R.string.flush_mode_safe)
     }
 
     private fun runSidepanelRamFlush(mode: String) {
         if (panelState.isRamFlushing) return
+        val normalized = when (mode.trim().lowercase(Locale.US)) {
+            "aggressive" -> "aggressive"
+            "extreme" -> "extreme"
+            else -> "safe"
+        }
         panelState.isRamFlushing = true
-        val modeLabel = if (mode == "aggressive") "Aggressive" else "Safe"
-        panelState.showToast("Running $modeLabel RAM Flush...", "cleaning_services")
+        panelState.ramFlushModeRunning = normalized
+        panelState.ramStatusError = null
+        val modeLabel = flushModeLabel(normalized)
+        panelState.showToast(getString(R.string.sidepanel_ram_flush_running, modeLabel), "cleaning_services")
 
         serviceScope.launch(Dispatchers.IO) {
-            val result = DarkniusToolsRepository.flushRun(mode)
+            val result = DarkniusToolsRepository.flushRun(normalized)
+            val (liveTotalMb, liveAvailMb, liveUsedMb) = readMemInfoMb()
             withContext(Dispatchers.Main) {
                 panelState.isRamFlushing = false
+                panelState.ramFlushModeRunning = null
                 result.fold(
                     onSuccess = { res ->
+                        panelState.lastFlushResult = res
+                        val total = res.memTotalMb.takeIf { it > 0L } ?: liveTotalMb
+                        val avail = res.afterAvailableMb.takeIf { it > 0L } ?: liveAvailMb
+                        if (total > 0L) {
+                            panelState.ramTotalMb = total
+                            panelState.ramAvailableMb = avail
+                            panelState.ramUsedMb = (total - avail).coerceAtLeast(0L)
+                        } else if (liveTotalMb > 0L) {
+                            panelState.ramTotalMb = liveTotalMb
+                            panelState.ramAvailableMb = liveAvailMb
+                            panelState.ramUsedMb = liveUsedMb
+                        }
+                        val toastText = if (normalized == "extreme") {
+                            getString(
+                                R.string.sidepanel_ram_flush_done_extreme,
+                                modeLabel,
+                                res.reclaimedMb,
+                                res.killedProcesses,
+                                res.forceStoppedPackages.size
+                            )
+                        } else {
+                            getString(
+                                R.string.sidepanel_ram_flush_done,
+                                modeLabel,
+                                res.reclaimedMb,
+                                res.killedProcesses
+                            )
+                        }
+                        panelState.showToast(toastText, "cleaning_services")
+                    },
+                    onFailure = { err ->
+                        panelState.ramStatusError = err.message ?: getString(R.string.sidepanel_ram_flush_failed)
                         panelState.showToast(
-                            "RAM Flush ($modeLabel): freed ${res.reclaimedMb} MB (${res.killedProcesses} killed)",
+                            err.message ?: getString(R.string.sidepanel_ram_flush_failed),
                             "cleaning_services"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun refreshSidepanelThermalStatus() {
+        if (panelState.isThermalLoading) return
+        panelState.isThermalLoading = true
+        panelState.thermalError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val result = DarkniusToolsRepository.thermalStatus()
+            withContext(Dispatchers.Main) {
+                panelState.isThermalLoading = false
+                result.fold(
+                    onSuccess = { status ->
+                        panelState.thermalStatus = status
+                        panelState.thermalError = null
+                    },
+                    onFailure = { err ->
+                        panelState.thermalError = err.message ?: getString(R.string.sidepanel_thermal_error)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun setSidepanelThermalMode(mode: String) {
+        if (panelState.isThermalMutating) return
+        panelState.isThermalMutating = true
+        panelState.thermalError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val result = DarkniusToolsRepository.thermalSetMode(mode)
+            withContext(Dispatchers.Main) {
+                panelState.isThermalMutating = false
+                result.fold(
+                    onSuccess = { status ->
+                        panelState.thermalStatus = status
+                        val label = when (status.config.mode) {
+                            "auto" -> getString(R.string.sidepanel_thermal_mode_auto)
+                            "static" -> getString(R.string.sidepanel_thermal_mode_static)
+                            else -> getString(R.string.sidepanel_thermal_mode_off)
+                        }
+                        panelState.showToast(
+                            getString(R.string.sidepanel_thermal_mode_updated, label),
+                            "local_fire_department"
                         )
                     },
                     onFailure = { err ->
+                        panelState.thermalError = err.message ?: getString(R.string.sidepanel_thermal_error)
                         panelState.showToast(
-                            err.message ?: "RAM Flush failed",
-                            "cleaning_services"
+                            err.message ?: getString(R.string.sidepanel_thermal_error),
+                            "warning"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun toggleSidepanelThermalPackage(pkg: String) {
+        if (panelState.isThermalMutating) return
+        panelState.isThermalMutating = true
+        panelState.thermalError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val result = DarkniusToolsRepository.thermalTogglePackage(pkg)
+            withContext(Dispatchers.Main) {
+                panelState.isThermalMutating = false
+                result.fold(
+                    onSuccess = { status ->
+                        panelState.thermalStatus = status
+                        val added = status.config.packages.contains(pkg)
+                        panelState.showToast(
+                            getString(
+                                if (added) R.string.sidepanel_thermal_game_added else R.string.sidepanel_thermal_game_removed
+                            ),
+                            "local_fire_department"
+                        )
+                    },
+                    onFailure = { err ->
+                        panelState.thermalError = err.message ?: getString(R.string.sidepanel_thermal_error)
+                        panelState.showToast(
+                            err.message ?: getString(R.string.sidepanel_thermal_error),
+                            "warning"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun restoreSidepanelThermal() {
+        if (panelState.isThermalMutating) return
+        panelState.isThermalMutating = true
+        panelState.thermalError = null
+        serviceScope.launch(Dispatchers.IO) {
+            val result = DarkniusToolsRepository.thermalRestore()
+            withContext(Dispatchers.Main) {
+                panelState.isThermalMutating = false
+                result.fold(
+                    onSuccess = { status ->
+                        panelState.thermalStatus = status
+                        panelState.showToast(
+                            getString(R.string.sidepanel_thermal_restored_toast),
+                            "shield"
+                        )
+                    },
+                    onFailure = { err ->
+                        panelState.thermalError = err.message ?: getString(R.string.sidepanel_thermal_error)
+                        panelState.showToast(
+                            err.message ?: getString(R.string.sidepanel_thermal_error),
+                            "warning"
                         )
                     }
                 )
@@ -3548,6 +3877,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         !modesFileVal.isNullOrEmpty() -> modesFileVal == "1"
                         else -> cfg.autoMode
                     }
+                    val syncedCpuFreqIdx = FreqInfoParser.offsetStringToIndex(cfg.freqOffset)
+                    val syncedGpuFreqIdx = FreqInfoParser.offsetStringToIndex(cfg.gpuFreqOffset)
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
                     val bypassActive = if (daemonIpcUp) {
                         AZenithIpcClient.bypassActive.value ?: cfg.standbyChg
@@ -3768,6 +4099,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isWifiNetwork = isWifi
                         panelState.isCellularNetwork = isCellular
                         panelState.isAutoMode = resolvedAuto
+                        if (android.os.SystemClock.elapsedRealtime() - lastLocalFreqWriteMs > 1500L) {
+                            panelState.cpuFreqOffsetIndex = syncedCpuFreqIdx
+                            panelState.gpuFreqOffsetIndex = syncedGpuFreqIdx
+                        }
                         panelState.isLiteMode = liteEnabled
                         panelState.isBypassChargingActive = bypassActive
                         panelState.setQuickToolActive("bypass_charging", bypassActive)
