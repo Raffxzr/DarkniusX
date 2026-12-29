@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2026-2027 Zexshia
+ * Modified by Raffxzr for DarkniusX
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,50 +20,30 @@
 package zr.darkniusx.ui.subscreens
 
 import android.content.Context
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CropSquare
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,11 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -95,17 +71,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlin.math.roundToInt
 import zr.darkniusx.R
-import zr.darkniusx.ui.component.ExpressiveList
 import zr.darkniusx.ui.component.RegisterGamepadActions
 import zr.darkniusx.ui.component.ScaffoldContainerColor
 import zr.darkniusx.ui.component.ScaffoldContentColor
-import zr.darkniusx.ui.component.ZenithSlider
 import zr.darkniusx.ui.component.gamepadScreenEntry
 import zr.darkniusx.ui.component.hazePageSource
 import zr.darkniusx.ui.navigation.safePopBackStack
-import zr.darkniusx.ui.sidepanel.CrosshairReticleCanvas
+import zr.darkniusx.ui.sidepanel.RogCrosshairColorAndOutlineSection
+import zr.darkniusx.ui.sidepanel.RogCrosshairCustomLayersSection
+import zr.darkniusx.ui.sidepanel.RogCrosshairGeometrySliders
+import zr.darkniusx.ui.sidepanel.RogCrosshairPositionPad
+import zr.darkniusx.ui.sidepanel.RogCrosshairPreset
+import zr.darkniusx.ui.sidepanel.RogCrosshairPresetGrid
+import zr.darkniusx.ui.sidepanel.RogCrosshairPreviewStage
 import zr.darkniusx.ui.sidepanel.SidePanelCrosshairState
 import zr.darkniusx.ui.sidepanel.ZXSidePanelConfigStore
 import zr.darkniusx.ui.theme.azShape
@@ -133,17 +112,13 @@ fun SidepanelCrosshairAppDetailScreen(
         ZXSidePanelConfigStore.savePerAppCrosshairConfig(prefs, packageName, next)
     }
 
-    val colorPresets = remember {
-        listOf("#d0bcff", "#82d5c8", "#ffb1c8", "#e9c349", "#51cf66", "#ff6b6b", "#ffffff")
-    }
-
     fun toggleLayer(key: String) {
         updateCh { cur ->
             when (key) {
-                "showDot" -> cur.copy(showDot = !cur.showDot, enabled = true)
-                "showCross" -> cur.copy(showCross = !cur.showCross, enabled = true)
-                "showCircle" -> cur.copy(showCircle = !cur.showCircle, enabled = true)
-                "showAngle" -> cur.copy(showAngle = !cur.showAngle, enabled = true)
+                "showDot" -> cur.copy(style = RogCrosshairPreset.CUSTOM.id, showDot = !cur.showDot, enabled = true)
+                "showCross" -> cur.copy(style = RogCrosshairPreset.CUSTOM.id, showCross = !cur.showCross, enabled = true)
+                "showCircle" -> cur.copy(style = RogCrosshairPreset.CUSTOM.id, showCircle = !cur.showCircle, enabled = true)
+                "showAngle" -> cur.copy(style = RogCrosshairPreset.CUSTOM.id, showAngle = !cur.showAngle, enabled = true)
                 else -> cur
             }
         }
@@ -155,9 +130,6 @@ fun SidepanelCrosshairAppDetailScreen(
         animationSpec = tween(durationMillis = 260),
         label = "CrosshairDetailContentAlpha"
     )
-    val isDefaultGeometry = ch.size.roundToInt() == 28 &&
-        ((ch.thickness * 2f).roundToInt() == 6) &&
-        ch.gap.roundToInt() == 6
 
     RegisterGamepadActions(
         enabled = true,
@@ -179,90 +151,10 @@ fun SidepanelCrosshairAppDetailScreen(
     ) { innerPadding ->
         val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val preview: @Composable () -> Unit = {
-            val statusBg by animateColorAsState(
-                targetValue = if (ch.enabled) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                animationSpec = tween(220),
-                label = "CrosshairStatusBg"
+            RogCrosshairPreviewStage(
+                crosshair = ch,
+                compact = false
             )
-            val statusFg by animateColorAsState(
-                targetValue = if (ch.enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                animationSpec = tween(220),
-                label = "CrosshairStatusFg"
-            )
-            Surface(
-                shape = azShape(26.dp),
-                color = scheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(164.dp)
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val dotColor = scheme.onSurface.copy(alpha = 0.14f)
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stepPx = 16.dp.toPx()
-                        val dotR = 1.1.dp.toPx()
-                        var y = stepPx / 2f
-                        while (y < size.height) {
-                            var x = stepPx / 2f
-                            while (x < size.width) {
-                                drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
-                                x += stepPx
-                            }
-                            y += stepPx
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .alpha(if (ch.enabled) 1f else 0.45f)
-                    ) {
-                        CrosshairReticleCanvas(crosshair = ch)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = statusBg,
-                            modifier = Modifier.animateContentSize()
-                        ) {
-                            AnimatedContent(
-                                targetState = ch.enabled,
-                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                                label = "CrosshairStatusLabel"
-                            ) { active ->
-                                Text(
-                                    text = stringResource(if (active) R.string.common_active else R.string.common_off),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = statusFg,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        val thickText = if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp"
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHigh.copy(alpha = 0.9f)
-                        ) {
-                            Text(
-                                text = "${ch.size.roundToInt()}dp · $thickText · ${ch.gap.roundToInt()}dp",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         val detailItems: LazyListScope.() -> Unit = {
@@ -348,6 +240,37 @@ fun SidepanelCrosshairAppDetailScreen(
             }
 
             item {
+                CrosshairSectionLabel(stringResource(R.string.crosshair_presets_title))
+                Surface(
+                    shape = azShape(22.dp),
+                    color = scheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(animatedContentAlpha)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RogCrosshairPresetGrid(
+                            crosshair = ch,
+                            enabled = ch.enabled,
+                            compact = false,
+                            onSelectPreset = { preset ->
+                                updateCh { it.copy(style = preset.id, enabled = true) }
+                            }
+                        )
+                        RogCrosshairCustomLayersSection(
+                            crosshair = ch,
+                            enabled = ch.enabled,
+                            compact = false,
+                            onToggleLayer = { toggleLayer(it) }
+                        )
+                    }
+                }
+            }
+
+            item {
                 CrosshairSectionLabel(stringResource(R.string.crosshair_reticle_color))
                 Surface(
                     shape = azShape(22.dp),
@@ -356,205 +279,68 @@ fun SidepanelCrosshairAppDetailScreen(
                         .fillMaxWidth()
                         .alpha(animatedContentAlpha)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        colorPresets.forEach { hex ->
-                            val selected = ch.colorHex.equals(hex, ignoreCase = true)
-                            val swatch = remember(hex) { Color(android.graphics.Color.parseColor(hex)) }
-                            val scale by animateFloatAsState(
-                                targetValue = if (selected) 1.12f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "ColorSwatchScale"
-                            )
-                            val checkTint = if (swatch.luminance() > 0.45f) Color(0xFF141218) else Color.White
-                            Surface(
-                                shape = CircleShape,
-                                color = swatch,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                                    .clip(CircleShape)
-                                    .clickable(enabled = ch.enabled) {
-                                        updateCh { it.copy(colorHex = hex, enabled = true) }
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = selected,
-                                        enter = fadeIn(tween(150)),
-                                        exit = fadeOut(tween(120))
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = checkTint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Box(modifier = Modifier.padding(14.dp)) {
+                        RogCrosshairColorAndOutlineSection(
+                            crosshair = ch,
+                            enabled = ch.enabled,
+                            compact = false,
+                            onSelectColor = { hex -> updateCh { it.copy(colorHex = hex, enabled = true) } },
+                            onToggleOutline = { updateCh { it.copy(outline = !it.outline) } }
+                        )
                     }
                 }
             }
 
             item {
-                CrosshairSectionLabel(stringResource(R.string.crosshair_layers_style))
-                Column(
+                Surface(
+                    shape = azShape(22.dp),
+                    color = scheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .alpha(animatedContentAlpha),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .alpha(animatedContentAlpha)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CrosshairLayerCard(
-                            icon = Icons.Rounded.FiberManualRecord,
-                            title = stringResource(R.string.crosshair_layer_dot),
-                            checked = ch.showDot,
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        RogCrosshairPositionPad(
+                            crosshair = ch,
                             enabled = ch.enabled,
-                            onClick = { toggleLayer("showDot") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CrosshairLayerCard(
-                            icon = Icons.Rounded.Add,
-                            title = stringResource(R.string.crosshair_layer_cross),
-                            checked = ch.showCross,
-                            enabled = ch.enabled,
-                            onClick = { toggleLayer("showCross") },
-                            modifier = Modifier.weight(1f)
+                            compact = false,
+                            onNudge = { dx, dy ->
+                                updateCh {
+                                    it.copy(
+                                        offsetX = (it.offsetX + dx).coerceIn(-120, 120),
+                                        offsetY = (it.offsetY + dy).coerceIn(-120, 120)
+                                    )
+                                }
+                            },
+                            onResetOffset = { updateCh { it.copy(offsetX = 0, offsetY = 0) } }
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CrosshairLayerCard(
-                            icon = Icons.Rounded.RadioButtonUnchecked,
-                            title = stringResource(R.string.crosshair_layer_circle),
-                            checked = ch.showCircle,
-                            enabled = ch.enabled,
-                            onClick = { toggleLayer("showCircle") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CrosshairLayerCard(
-                            icon = Icons.Rounded.KeyboardArrowUp,
-                            title = stringResource(R.string.crosshair_layer_angle),
-                            checked = ch.showAngle,
-                            enabled = ch.enabled,
-                            onClick = { toggleLayer("showAngle") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    CrosshairLayerCard(
-                        icon = Icons.Rounded.CropSquare,
-                        title = stringResource(R.string.crosshair_layer_outline),
-                        subtitle = stringResource(R.string.crosshair_layer_outline_desc),
-                        checked = ch.outline,
-                        enabled = ch.enabled,
-                        onClick = { updateCh { it.copy(outline = !it.outline) } },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
 
             item {
-                Row(
+                Surface(
+                    shape = azShape(22.dp),
+                    color = scheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 34.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .alpha(animatedContentAlpha)
                 ) {
-                    CrosshairSectionLabel(stringResource(R.string.crosshair_geometry))
-                    AnimatedVisibility(
-                        visible = ch.enabled && !isDefaultGeometry,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(140))
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    updateCh { it.copy(size = 28f, thickness = 3f, gap = 6f) }
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RestartAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.common_reset),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                )
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        RogCrosshairGeometrySliders(
+                            crosshair = ch,
+                            enabled = ch.enabled,
+                            compact = false,
+                            onSizeChange = { v -> updateCh { it.copy(size = v.coerceIn(12f, 64f)) } },
+                            onThicknessChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 6f)) } },
+                            onGapChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 24f)) } },
+                            onOpacityChange = { v -> updateCh { it.copy(opacity = v.coerceIn(25, 100)) } },
+                            onResetGeometry = {
+                                updateCh { it.copy(size = 28f, thickness = 2.5f, gap = 6f, opacity = 95) }
                             }
-                        }
+                        )
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                ExpressiveList(
-                    content = listOf(
-                        {
-                            CrosshairGeometrySliderItem(
-                                label = stringResource(R.string.crosshair_size),
-                                valueText = "${ch.size.roundToInt()}dp",
-                                value = ch.size,
-                                valueRange = 8f..56f,
-                                enabled = ch.enabled,
-                                alpha = animatedContentAlpha,
-                                onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } }
-                            )
-                        },
-                        {
-                            CrosshairGeometrySliderItem(
-                                label = stringResource(R.string.crosshair_thickness),
-                                valueText = if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp",
-                                value = ch.thickness,
-                                valueRange = 1f..8f,
-                                enabled = ch.enabled,
-                                alpha = animatedContentAlpha,
-                                onValueChange = { v ->
-                                    updateCh {
-                                        it.copy(thickness = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 8f))
-                                    }
-                                }
-                            )
-                        },
-                        {
-                            CrosshairGeometrySliderItem(
-                                label = stringResource(R.string.crosshair_center_gap),
-                                valueText = "${ch.gap.roundToInt()}dp",
-                                value = ch.gap,
-                                valueRange = 0f..28f,
-                                enabled = ch.enabled,
-                                alpha = animatedContentAlpha,
-                                onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } }
-                            )
-                        }
-                    )
-                )
             }
         }
 
@@ -626,142 +412,4 @@ private fun CrosshairSectionLabel(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 10.dp, bottom = 6.dp, top = 4.dp)
     )
-}
-
-@Composable
-private fun CrosshairLayerCard(
-    icon: ImageVector,
-    title: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null
-) {
-    val scheme = MaterialTheme.colorScheme
-    val containerColor by animateColorAsState(
-        targetValue = if (checked) scheme.secondaryContainer else scheme.surfaceContainerLow,
-        animationSpec = tween(200),
-        label = "LayerCardBg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (checked) scheme.onSecondaryContainer else scheme.onSurface,
-        animationSpec = tween(200),
-        label = "LayerCardFg"
-    )
-    val iconBg by animateColorAsState(
-        targetValue = if (checked) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
-        animationSpec = tween(200),
-        label = "LayerCardIconBg"
-    )
-
-    Surface(
-        shape = azShape(18.dp),
-        color = containerColor,
-        modifier = modifier
-            .clip(azShape(18.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = iconBg,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (checked) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CrosshairGeometrySliderItem(
-    label: String,
-    valueText: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    enabled: Boolean,
-    alpha: Float,
-    onValueChange: (Float) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(alpha)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.onSurface
-            )
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = scheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = scheme.primary,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                )
-            }
-        }
-        ZenithSlider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = {},
-            valueRange = valueRange,
-            enabled = enabled
-        )
-    }
 }
