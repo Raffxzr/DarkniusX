@@ -677,7 +677,11 @@
     <string name="str_welcome_to">Welcome to</string>
     <string name="str_you_re_all_set">You\'re all set</string>
     <string name="support_us">Support Us</string>
-    <string name="support_us_desc">Support development and let DarkniusX keep improving</string>
+    <string name="support_us_desc">Join the community or follow DarkniusX development</string>
+    <string name="support_us_telegram_title">Telegram Group</string>
+    <string name="support_us_telegram_desc">Join @ZrPrjkt for support, updates, and discussion</string>
+    <string name="support_us_github_title">GitHub Repository</string>
+    <string name="support_us_github_desc">Star DarkniusX, browse source code, or report issues</string>
     <string name="tap_haptic_feedback">Haptic Feedback</string>
     <string name="theme">Theme</string>
     <string name="theme_applying">Applying theme…</string>

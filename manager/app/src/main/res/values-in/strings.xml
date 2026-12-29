@@ -422,8 +422,12 @@
     <string name="str_warning_backup_is_for_socname">Peringatan: Cadangan ini kompatibel dengan perangkat chip %1$s, untuk menghindari restart tak terbatas, beberapa item konfigurasi akan dibatasi pemulihannya</string>
     <string name="str_welcome_to">Selamat datang di</string>
     <string name="str_you_re_all_set">Semua sudah siap</string>
-    <string name="support_us">Dukung kami</string>
-    <string name="support_us_desc">Bantu pengembangan, biarkan DarkniusX terus dioptimalkan</string>
+    <string name="support_us">Dukung Kami</string>
+    <string name="support_us_desc">Gabung komunitas atau ikuti pengembangan DarkniusX</string>
+    <string name="support_us_telegram_title">Grup Telegram</string>
+    <string name="support_us_telegram_desc">Gabung @ZrPrjkt untuk dukungan, info rilis, dan diskusi</string>
+    <string name="support_us_github_title">Repositori GitHub</string>
+    <string name="support_us_github_desc">Beri bintang DarkniusX, lihat kode sumber, atau laporkan masalah</string>
     <string name="tap_haptic_feedback">Umpan Balik Haptik</string>
     <string name="theme">Tema</string>
     <string name="theme_desc">Kustomisasi tema dan warna aksen</string>
