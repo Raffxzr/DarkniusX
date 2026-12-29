@@ -2911,11 +2911,9 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
             paths.active_marker,
             paths.safety_marker,
         );
-        let exp_cfg = load_experimental_config(paths.exp_config_path);
         let cfg = load_normalized_config(paths.config_path);
 
-        let needs_battery_read = exp_cfg.thermal_killer
-            && cfg.mode != ThermalMode::Off
+        let needs_battery_read = cfg.mode != ThermalMode::Off
             && ((state.engaged && cfg.safety_enabled)
                 || state.safety_tripped
                 || state.safety_sensor_unavailable);
@@ -2927,7 +2925,7 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
 
         let step = evaluate_worker_step(
             state,
-            exp_cfg.thermal_killer,
+            true,
             &cfg,
             focused_pkg,
             screen_awake,
@@ -3051,9 +3049,7 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
                 if paths.state_path.exists() {
                     let cleared = ThermalRuntimeSnapshot {
                         engaged: false,
-                        reason: if !exp_cfg.thermal_killer {
-                            DisengageReason::ExperimentalDisabled.as_str().to_string()
-                        } else if cfg.mode == ThermalMode::Off {
+                        reason: if cfg.mode == ThermalMode::Off {
                             DisengageReason::ModeOff.as_str().to_string()
                         } else {
                             "cooldown_cleared".to_string()
@@ -3074,7 +3070,7 @@ fn run_worker_iteration_with<P: ThermalPlatform>(
                     "safety trip cleared mode={:?}",
                     cfg.mode
                 );
-                if !follow_up_done && exp_cfg.thermal_killer && cfg.mode == ThermalMode::Auto {
+                if !follow_up_done && cfg.mode == ThermalMode::Auto {
                     follow_up_done = true;
                     continue;
                 }
@@ -3171,13 +3167,9 @@ fn ensure_engaged_for_package_sync_with<P: ThermalPlatform>(
         return false;
     }
 
-    // Re-check under the file lock in case Experimental Labs or mode changed concurrently.
-    let exp_cfg = load_experimental_config(paths.exp_config_path);
+    // Re-check under the file lock in case mode or package assignment changed concurrently.
     let cfg = load_normalized_config(paths.config_path);
-    if !exp_cfg.thermal_killer
-        || cfg.mode != ThermalMode::Auto
-        || !cfg.packages.iter().any(|p| p == pkg)
-    {
+    if cfg.mode != ThermalMode::Auto || !cfg.packages.iter().any(|p| p == pkg) {
         return false;
     }
 
@@ -3235,10 +3227,6 @@ pub fn ensure_engaged_for_package_sync(pkg: &str) {
 
     let exp_config_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
     let config_path = tool_config_path(THERMAL_CONFIG_FILE);
-    let exp_cfg = load_experimental_config(&exp_config_path);
-    if !exp_cfg.thermal_killer {
-        return;
-    }
     let cfg = load_normalized_config(&config_path);
     if cfg.mode != ThermalMode::Auto || !cfg.packages.iter().any(|p| p == pkg) {
         return;
@@ -3392,10 +3380,9 @@ fn cli_status<P: ThermalPlatform>(
     paths: &ThermalPaths<'_>,
     cfg: &ThermalKillerConfig,
 ) -> ToolResponse {
-    let exp_cfg = load_experimental_config(paths.exp_config_path);
     let resp = build_status_with_platform(
         platform,
-        exp_cfg.thermal_killer,
+        true,
         cfg,
         paths.state_path,
         paths.active_marker,
@@ -5802,27 +5789,10 @@ mod tests {
         assert_eq!(cleared_b.safety_tripped_temp_c, None);
         assert_eq!(cleared_b.reason, "experimental_disabled");
 
-        // Sub-case C: worker loop clears leftover safety_marker when experimental is disabled.
-        let mut state = ThermalWorkerState {
-            safety_tripped: true,
-            safety_tripped_temp_c: Some(48.0),
-            ..Default::default()
-        };
-        assert_eq!(
-            evaluate_worker_step(
-                &mut state,
-                false,
-                &cfg,
-                Some("com.example.game"),
-                true,
-                Some(48.0),
-                Instant::now(),
-            )
-            .action,
-            WorkerAction::ClearSafetyTrip
-        );
+        // Sub-case C: graduated worker ignores legacy experimental.json=false and engages Auto mode for selected game.
+        let mut state = ThermalWorkerState::default();
         let _ = fs::remove_file(&state_path);
-        write_marker(&safety_marker, "48\n").unwrap();
+        let _ = fs::remove_file(&safety_marker);
         let not_shutting_down = AtomicBool::new(false);
         let _ = run_worker_iteration_with(
             &mut platform,
@@ -5833,9 +5803,35 @@ mod tests {
             true,
             &not_shutting_down,
         );
-        assert!(!safety_marker.exists());
-        assert!(!state.safety_tripped);
-        assert_eq!(state.safety_tripped_temp_c, None);
+        assert!(state.engaged);
+        assert!(active_marker.exists());
+
+        // Graduated status always reports experimental_enabled == true even with legacy false file.
+        let status = handle_cli_with(&s(&["status"]), &paths, &mut platform, true);
+        assert!(status.ok);
+        assert_eq!(status.data["experimental_enabled"], true);
+
+        // Prelaunch sync also ignores legacy experimental.json=false when mode is Auto.
+        restore_if_needed_with(
+            &mut platform,
+            DisengageReason::ModeOff,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            true,
+            true,
+        );
+        state.engaged = false;
+        assert!(ensure_engaged_for_package_sync_with(
+            &mut platform,
+            &paths,
+            &mut state,
+            "com.example.game",
+            &not_shutting_down,
+            true,
+        ));
+        assert!(state.engaged);
+
         assert_eq!(
             load_normalized_config(&config_path).packages,
             vec!["com.example.game".to_string()]
