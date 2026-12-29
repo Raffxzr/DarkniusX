@@ -91,12 +91,18 @@ pub fn performance_profile() {
     // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency (and release any Balanced/Eco GPU frequency ceiling)
+    // 4. CPU frequency (honors freq_offset when configured) and GPU ceiling setup
     apply_cpu_freq(CpuFreqMode::MaxAvailable);
-    unlock_gpu_freq_limit();
+    if get_gpu_limiter() < 100 {
+        apply_gpu_freq_limit();
+    } else {
+        unlock_gpu_freq_limit();
+    }
 
     // 5. Log frequency mode
-    if !lite_mode {
+    if get_limiter() < 100 {
+        log_info("cpu", "set freq mode=max_limited");
+    } else if !lite_mode {
         log_info("cpu", "set freq mode=max_available");
     } else {
         log_info("cpu", "set freq mode=normal");
@@ -114,6 +120,11 @@ pub fn performance_profile() {
     // 8. Chipset-specific tweaks (skipped in Lite Mode)
     if !lite_mode {
         apply_chipset(ChipsetProfile::Performance);
+    }
+
+    // 8.5 Re-apply user GPU frequency ceiling after chipset tweaks so it is preserved
+    if get_gpu_limiter() < 100 {
+        apply_gpu_freq_limit();
     }
 
     // 9. Drop caches last, once every other node has been written

@@ -591,12 +591,46 @@ pub fn applyfreqbalance() {
     apply_gpu_freq_limit();
 }
 
-/// Re-apply the performance frequency at runtime.
+/// Compute `(target_min_khz, target_max_khz)` for Performance profile while
+/// honoring the user's `freq_offset` percentage ceiling (`limiter_pct`, 100 = Disabled).
+/// Guarantees `target_min_khz <= target_max_khz`.
+pub fn compute_game_freq_bounds(
+    freqs: &[u64],
+    cpu_min_khz: u64,
+    cpu_max_khz: u64,
+    limiter_pct: u64,
+    litemode: bool,
+) -> (u64, u64) {
+    let lower_bound = cpu_min_khz.min(cpu_max_khz);
+    let mid = if freqs.is_empty() {
+        lower_bound
+    } else {
+        freqs[freqs.len() / 2].clamp(lower_bound, cpu_max_khz)
+    };
+
+    if limiter_pct >= 100 {
+        let target_min = if litemode { mid } else { cpu_max_khz };
+        return (target_min.min(cpu_max_khz), cpu_max_khz);
+    }
+
+    let target_max = snap_freq_percent(freqs, limiter_pct)
+        .unwrap_or_else(|| cpu_max_khz.saturating_mul(limiter_pct) / 100)
+        .clamp(lower_bound, cpu_max_khz);
+    let target_min = mid.min(target_max).max(lower_bound.min(target_max));
+    (target_min, target_max)
+}
+
+/// Re-apply the performance CPU and GPU frequency limits at runtime.
 pub fn applyfreqgame() {
     if Path::new("/proc/ppm").exists() {
         setgamefreqppm();
     } else {
         setgamefreq();
+    }
+    if get_gpu_limiter() < 100 {
+        apply_gpu_freq_limit();
+    } else {
+        unlock_gpu_freq_limit();
     }
 }
 
@@ -710,6 +744,7 @@ pub fn setgamefreqppm() {
     }
 
     let litemode = get_litemode();
+    let limiter = get_limiter();
     let mut cluster = 0;
 
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*") {
@@ -719,26 +754,38 @@ pub fn setgamefreqppm() {
 
             let cpu_maxfreq: u64 = fs::read_to_string(format!("{}/cpuinfo_max_freq", p_str))
                 .unwrap_or_default().trim().parse().unwrap_or(0);
+            let cpu_minfreq: u64 = fs::read_to_string(format!("{}/cpuinfo_min_freq", p_str))
+                .unwrap_or_default().trim().parse().unwrap_or(0);
             let avail_file = format!("{}/scaling_available_frequencies", p_str);
+            let freqs = read_freqs(&avail_file);
 
-            // Encore: lite mode => max stays at max, min goes to mid freq
-            let cpu_minfreq = if litemode {
-                which_midfreq(&avail_file).unwrap_or(cpu_maxfreq)
-            } else {
-                cpu_maxfreq
-            };
+            let (target_min, target_max) =
+                compute_game_freq_bounds(&freqs, cpu_minfreq, cpu_maxfreq, limiter, litemode);
 
-            let max_cmd = format!("{} {}", cluster, cpu_maxfreq);
-            let min_cmd = format!("{} {}", cluster, cpu_minfreq);
+            let max_cmd = format!("{} {}", cluster, target_max);
+            let min_cmd = format!("{} {}", cluster, target_min);
+
+            // Lower min first (when capping), apply max, then enforce final min (when unlocking)
+            // so sysfs never rejects a temporary min > max state.
+            write_unlock(&min_cmd, "/proc/ppm/policy/hard_userlimit_min_cpu_freq");
+            write_unlock(&min_cmd, "/proc/ppm/policy/userlimit_min_cpu_freq");
+            write_unlock(&target_min.to_string(), &format!("{}/scaling_min_freq", p_str));
 
             write_lock(&max_cmd, "/proc/ppm/policy/hard_userlimit_max_cpu_freq");
-            write_lock(&min_cmd, "/proc/ppm/policy/hard_userlimit_min_cpu_freq");
             write_lock(&max_cmd, "/proc/ppm/policy/userlimit_max_cpu_freq");
-            write_lock(&min_cmd, "/proc/ppm/policy/userlimit_min_cpu_freq");
-            write_lock(&cpu_maxfreq.to_string(), &format!("{}/scaling_max_freq", p_str));
-            write_lock(&cpu_minfreq.to_string(), &format!("{}/scaling_min_freq", p_str));
+            write_lock(&target_max.to_string(), &format!("{}/scaling_max_freq", p_str));
 
-            log_debug("cpu", &format!("set policy={} maxfreq={} minfreq={}", policy_name, cpu_maxfreq, cpu_minfreq));
+            write_lock(&min_cmd, "/proc/ppm/policy/hard_userlimit_min_cpu_freq");
+            write_lock(&min_cmd, "/proc/ppm/policy/userlimit_min_cpu_freq");
+            write_lock(&target_min.to_string(), &format!("{}/scaling_min_freq", p_str));
+
+            log_debug(
+                "cpu",
+                &format!(
+                    "set policy={} maxfreq={} minfreq={} limiter={}",
+                    policy_name, target_max, target_min, limiter
+                ),
+            );
             cluster += 1;
         }
     }
@@ -746,6 +793,7 @@ pub fn setgamefreqppm() {
 
 pub fn setgamefreq() {
     let litemode = get_litemode();
+    let limiter = get_limiter();
 
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/*/cpufreq") {
         for path in paths.flatten() {
@@ -757,18 +805,25 @@ pub fn setgamefreq() {
 
             let cpu_maxfreq: u64 = fs::read_to_string(format!("{}/cpuinfo_max_freq", p_str))
                 .unwrap_or_default().trim().parse().unwrap_or(0);
+            let cpu_minfreq: u64 = fs::read_to_string(format!("{}/cpuinfo_min_freq", p_str))
+                .unwrap_or_default().trim().parse().unwrap_or(0);
             let avail_file = format!("{}/scaling_available_frequencies", p_str);
+            let freqs = read_freqs(&avail_file);
 
-            let cpu_minfreq = if litemode {
-                which_midfreq(&avail_file).unwrap_or(cpu_maxfreq)
-            } else {
-                cpu_maxfreq
-            };
+            let (target_min, target_max) =
+                compute_game_freq_bounds(&freqs, cpu_minfreq, cpu_maxfreq, limiter, litemode);
 
-            write_lock(&cpu_maxfreq.to_string(), &format!("{}/scaling_max_freq", p_str));
-            write_lock(&cpu_minfreq.to_string(), &format!("{}/scaling_min_freq", p_str));
+            write_unlock(&target_min.to_string(), &format!("{}/scaling_min_freq", p_str));
+            write_lock(&target_max.to_string(), &format!("{}/scaling_max_freq", p_str));
+            write_lock(&target_min.to_string(), &format!("{}/scaling_min_freq", p_str));
 
-            log_debug("cpu", &format!("set policy={} maxfreq={} minfreq={}", policy_name, cpu_maxfreq, cpu_minfreq));
+            log_debug(
+                "cpu",
+                &format!(
+                    "set policy={} maxfreq={} minfreq={} limiter={}",
+                    policy_name, target_max, target_min, limiter
+                ),
+            );
         }
     }
 
@@ -884,5 +939,46 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compute_game_freq_bounds_unlocks_full_clock_when_disabled() {
+        let freqs = vec![500_000, 1_000_000, 1_500_000, 2_000_000, 2_500_000];
+        assert_eq!(
+            compute_game_freq_bounds(&freqs, 500_000, 2_500_000, 100, false),
+            (2_500_000, 2_500_000)
+        );
+        assert_eq!(
+            compute_game_freq_bounds(&freqs, 500_000, 2_500_000, 100, true),
+            (1_500_000, 2_500_000)
+        );
+    }
+
+    #[test]
+    fn compute_game_freq_bounds_caps_max_and_never_exceeds_max_for_min() {
+        let freqs = vec![500_000, 1_000_000, 1_500_000, 2_000_000, 2_500_000];
+        // 80% of 2_500_000 = 2_000_000; mid is 1_500_000 <= 2_000_000.
+        assert_eq!(
+            compute_game_freq_bounds(&freqs, 500_000, 2_500_000, 80, false),
+            (1_500_000, 2_000_000)
+        );
+        // 40% of 2_500_000 = 1_000_000; mid (1_500_000) would exceed capped max so min clamps to max.
+        assert_eq!(
+            compute_game_freq_bounds(&freqs, 500_000, 2_500_000, 40, false),
+            (1_000_000, 1_000_000)
+        );
+        assert_eq!(
+            compute_game_freq_bounds(&freqs, 500_000, 2_500_000, 40, true),
+            (1_000_000, 1_000_000)
+        );
+        // Empty frequency table fallback still guarantees min <= max and respects cpu_min_khz.
+        let (min_f, max_f) = compute_game_freq_bounds(&[], 600_000, 2_000_000, 40, false);
+        assert_eq!(max_f, 800_000);
+        assert!(min_f <= max_f && min_f >= 600_000);
+        // Single-step table where min == max.
+        assert_eq!(
+            compute_game_freq_bounds(&[1_800_000], 1_800_000, 1_800_000, 50, false),
+            (1_800_000, 1_800_000)
+        );
     }
 }
