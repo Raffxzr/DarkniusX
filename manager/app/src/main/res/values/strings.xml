@@ -746,7 +746,7 @@
     <string name="toast_restarting_service">Restarting service</string>
     <string name="toast_settings_reset">Settings reset</string>
     <string name="toast_update_success">Update installed successfully!</string>
-    <string name="trim_filesystem">Filesystem Trim</string>
+    <string name="trim_filesystem">Auto Filesystem Trim</string>
     <string name="trim_filesystem_desc">Reclaim unused flash blocks on system partitions to improve I/O performance</string>
     <string name="uninstall">Uninstall</string>
     <string name="uninstall_desc">Remove DarkniusX module and its files from this device</string>
@@ -1634,12 +1634,13 @@
     <string name="tools_section_graphics_memory">Graphics &amp; Memory</string>
     <string name="tools_section_maintenance">Device Maintenance</string>
     <string name="tools_section_apps">App Control</string>
+    <string name="tweaks_section_app_device_tools">App &amp; Device Tools</string>
     <string name="tools_tile_lod">Pixel LOD Scaler</string>
     <string name="tools_tile_lod_desc">Lower ANGLE texture detail to reduce GPU load</string>
     <string name="tools_tile_flush">RAM Flush</string>
     <string name="tools_tile_flush_desc">Drop kernel caches and reclaim background memory</string>
     <string name="tools_item_cleaner">Cache Cleaner</string>
-    <string name="tools_item_fstrim">Storage Fstrim</string>
+    <string name="tools_item_fstrim">Manual Storage Fstrim</string>
     <string name="tools_item_doze">GMS Doze &amp; Deep Sleep</string>
     <string name="tools_item_apps">App Freezer &amp; Debloater</string>
     <string name="tools_item_apps_desc">Freeze unused apps or hide system packages without modifying /system</string>

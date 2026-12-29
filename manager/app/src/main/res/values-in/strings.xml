@@ -445,7 +445,7 @@
     <string name="toast_restarting_service">Memulai ulang layanan</string>
     <string name="toast_settings_reset">Pengaturan telah direset</string>
     <string name="toast_update_success">Pembaruan berhasil dipasang!</string>
-    <string name="trim_filesystem">Optimasi Trim sistem file</string>
+    <string name="trim_filesystem">Trim Sistem File Otomatis</string>
     <string name="trim_filesystem_desc">Kembalikan blok flash yang tidak terpakai di partisi sistem, tingkatkan kinerja baca/tulis I/O</string>
     <string name="uninstall">Copot pemasangan</string>
     <string name="uninstall_confirm_content">Mencopot pemasangan modul akan menghapus semua file terkait DarkniusX. Perangkat perlu dimulai ulang agar perubahan diterapkan. Lanjutkan?</string>
@@ -1462,12 +1462,13 @@
     <string name="tools_section_graphics_memory">Grafis &amp; Memori</string>
     <string name="tools_section_maintenance">Perawatan Perangkat</string>
     <string name="tools_section_apps">Kontrol Aplikasi</string>
+    <string name="tweaks_section_app_device_tools">Aplikasi &amp; Perangkat</string>
     <string name="tools_tile_lod">Pixel LOD Scaler</string>
     <string name="tools_tile_lod_desc">Turunkan detail tekstur ANGLE untuk mengurangi beban GPU</string>
     <string name="tools_tile_flush">RAM Flush</string>
     <string name="tools_tile_flush_desc">Kosongkan cache kernel dan bebaskan memori latar belakang</string>
     <string name="tools_item_cleaner">Cache Cleaner</string>
-    <string name="tools_item_fstrim">Storage Fstrim</string>
+    <string name="tools_item_fstrim">Storage Fstrim Manual</string>
     <string name="tools_item_doze">GMS Doze &amp; Deep Sleep</string>
     <string name="tools_item_apps">App Freezer &amp; Debloater</string>
     <string name="tools_item_apps_desc">Bekukan aplikasi yang jarang dipakai atau sembunyikan paket sistem tanpa mengubah /system</string>
