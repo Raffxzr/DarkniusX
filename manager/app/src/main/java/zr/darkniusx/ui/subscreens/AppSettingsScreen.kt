@@ -124,18 +124,10 @@ fun AppSettingsScreen(
     val colorScheme = MaterialTheme.colorScheme
     LaunchedEffect(packageName) { 
         viewModel.loadConfig()
-        val expRes = withContext(Dispatchers.IO) { DarkniusToolsRepository.experimentalStatus() }
-        expRes.onSuccess { exp ->
-            toolsViewModel.updateExperimental(exp)
-            if (exp.gameSpoofer) {
-                withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
-                    .onSuccess { toolsViewModel.updateSpoof(it) }
-            }
-            if (exp.thermalKiller) {
-                withContext(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
-                    .onSuccess { toolsViewModel.updateThermal(it) }
-            }
-        }
+        withContext(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
+            .onSuccess { toolsViewModel.updateSpoof(it) }
+        withContext(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
+            .onSuccess { toolsViewModel.updateThermal(it) }
     }
 
     val config = viewModel.fullConfig[packageName]
@@ -451,9 +443,8 @@ fun AppSettingsScreen(
                                     }
                                 )
                             }
-                            val thermalExpEnabled = toolsViewModel.experimentalStatus?.thermalKiller == true
                             val pkgForThermal = packageName
-                            if (thermalExpEnabled && pkgForThermal != null &&
+                            if (pkgForThermal != null &&
                                 !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForThermal, appDetails.second?.uid)
                             ) {
                                 val thermalState = toolsViewModel.thermalStatus
@@ -500,21 +491,11 @@ fun AppSettingsScreen(
                                             )
                                         },
                                         headlineContent = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.thermal_title),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                ToolBadgePill(
-                                                    text = stringResource(R.string.exp_badge),
-                                                    color = colorScheme.tertiary
-                                                )
-                                            }
+                                            Text(
+                                                text = stringResource(R.string.thermal_title),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         },
                                         supportingContent = { Text(thermalSummary) },
                                         trailingContent = {
@@ -605,9 +586,8 @@ fun AppSettingsScreen(
                                     }
                                 )
                             }
-                            val spoofExpEnabled = toolsViewModel.experimentalStatus?.gameSpoofer == true
                             val pkgForSpoof = packageName
-                            if (spoofExpEnabled && pkgForSpoof != null &&
+                            if (pkgForSpoof != null &&
                                 !DarkniusToolsRepository.isSpoofProtectedPackage(pkgForSpoof, appDetails.second?.uid)
                             ) {
                                 val spoofState = toolsViewModel.spoofStatus
