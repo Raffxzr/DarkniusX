@@ -20,7 +20,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -68,7 +67,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,12 +80,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,11 +98,6 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.material3.Material3
 import zr.darkniusx.NavItem
 import zr.darkniusx.R
-import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
-import zr.darkniusx.ui.theme.isReducedMotionEnabled
-import zr.darkniusx.ui.theme.liquidGlassChrome
-import zr.darkniusx.ui.theme.liquidGlassLens
-import zr.darkniusx.ui.theme.rememberLiquidGlassPalette
 
 /** Shared expand/collapse state read by both the dock and pager pages for end-edge clearance. */
 object NavDockState {
@@ -163,7 +153,6 @@ fun NavDock(
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
     blurring: Boolean = false,
-    isLiquidGlassEnabled: Boolean = LocalLiquidGlassEnabled.current,
     accentPanel: Boolean = false,
     scale: Float = 1f,
     spacing: Float = 1f,
@@ -172,23 +161,7 @@ fun NavDock(
     hazeState: HazeState? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
-    val glassPalette = rememberLiquidGlassPalette()
     val expanded = NavDockState.expanded
-    var pressedRowCount by remember { mutableIntStateOf(0) }
-    val dockLensBloom by animateFloatAsState(
-        targetValue = if (isLiquidGlassEnabled && pressedRowCount > 0) 1f else 0f,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
-        label = "dockLiquidBloom"
-    )
     // End-side only so a start-edge cutout never pads the dock's inner edge.
     // Avoids safeDrawing because the IME should not push the navigation dock upward.
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -204,7 +177,7 @@ fun NavDock(
     )
     // Leave background transparent while blurring so the haze layer owns the tint.
     val panelColor = when {
-        isLiquidGlassEnabled || blurring -> Color.Transparent
+        blurring -> Color.Transparent
         accentPanel -> scheme.primaryContainer
         else -> scheme.surfaceContainer
     }
@@ -214,22 +187,17 @@ fun NavDock(
     // Single row-unit value drives both pill offset and stretch so they stay in sync.
     val pillPosition by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "dockPillPosition"
     )
     // Use translucent pill fill under blur to match the portrait bar.
     val pillFill = if (blurring) scheme.primary.copy(alpha = 0.25f) else scheme.primary
-    val rowSelectedContent = if (isLiquidGlassEnabled || blurring) scheme.primary else scheme.onPrimary
-    val rowContent = if (!isLiquidGlassEnabled && accentPanel) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val rowSelectedContent = if (blurring) scheme.primary else scheme.onPrimary
+    val rowContent = if (accentPanel) scheme.onPrimaryContainer else scheme.onSurfaceVariant
     val rowShape = RoundedCornerShape(percent = (cornerFraction.coerceIn(0f, 1f) * 100).toInt())
-    val hairlineColor = if (isLiquidGlassEnabled) glassPalette.hairline else scheme.outlineVariant.copy(alpha = 0.6f)
 
     Box(
         modifier = modifier
@@ -243,21 +211,15 @@ fun NavDock(
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
             .then(
-                when {
-                    isLiquidGlassEnabled -> Modifier.liquidGlassChrome(
-                        shape = RectangleShape,
-                        cornerRadiusDp = 0.dp,
-                        hazeState = if (blurring) hazeState else null,
-                        blurRadius = 28.dp,
-                        pressProgress = dockLensBloom * 0.4f
-                    )
-                    blurring && hazeState != null -> Modifier.hazeBlur(
+                if (blurring && hazeState != null) {
+                    Modifier.hazeBlur(
                         input = HazeInput.Sources(hazeState),
                         style = HazeBlurStyle.Material3(
                             containerColor = scheme.surfaceContainer.copy(alpha = 0.4f)
                         ) { blurRadius(24.dp) }
                     )
-                    else -> Modifier.background(panelColor)
+                } else {
+                    Modifier.background(panelColor)
                 }
             )
     ) {
@@ -266,7 +228,7 @@ fun NavDock(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .innerEdgeHairline(hairlineColor)
+                    .innerEdgeHairline(scheme.outlineVariant.copy(alpha = 0.6f))
                     .windowInsetsPadding(safeInsets)
                     .focusProperties { canFocus = false }
                     .then(
@@ -293,7 +255,7 @@ fun NavDock(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .innerEdgeHairline(hairlineColor)
+                .innerEdgeHairline(scheme.outlineVariant.copy(alpha = 0.6f))
                 .windowInsetsPadding(safeInsets)
                 .padding(horizontal = NAV_DOCK_SIDE_PAD * scale)
                 .padding(
@@ -359,14 +321,10 @@ fun NavDock(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // Hide only the pill on subscreen routes not in items; keep rows visible to navigate back.
                     if (selectedIndex >= 0) {
-                        val clampedCorner = cornerFraction.coerceIn(0f, 1f)
-                        val pillCornerDp = (rowHeight / 2) * if (isLiquidGlassEnabled) clampedCorner else 1f
-                        val pillShape = RoundedCornerShape(pillCornerDp)
+                        val pillShape = RoundedCornerShape(rowHeight / 2)
                         // Distance to nearest row (0 when settled), used to stretch the pill mid-travel.
-                        val travel = if (reducedMotion) 0f else abs(pillPosition - pillPosition.roundToInt())
-                        val travelNorm = (travel * 2f).coerceIn(0f, 1f)
-                        val stretchFactor = if (isLiquidGlassEnabled) NAV_DOCK_PILL_STRETCH * 1.6f else NAV_DOCK_PILL_STRETCH
-                        val stretch = (stretchFactor * travelNorm).dp
+                        val travel = abs(pillPosition - pillPosition.roundToInt())
+                        val stretch = (NAV_DOCK_PILL_STRETCH * travel * 2f).dp
                         val pillHeight = rowHeight + stretch
                         Box(
                             modifier = Modifier
@@ -377,27 +335,8 @@ fun NavDock(
                                     val centre = ((rowHeight + rowGap) * pillPosition + rowHeight / 2).toPx()
                                     IntOffset(x = 0, y = (centre - pillHeight.toPx() / 2f).roundToInt())
                                 }
-                                .then(
-                                    if (isLiquidGlassEnabled) {
-                                        val sX = if (reducedMotion) 1f else (1f - 0.04f * travelNorm) * (1f + 0.035f * dockLensBloom)
-                                        val sY = if (reducedMotion) 1f else 1f + 0.045f * dockLensBloom
-                                        Modifier
-                                            .graphicsLayer {
-                                                scaleX = sX
-                                                scaleY = sY
-                                            }
-                                            .liquidGlassLens(
-                                                shape = pillShape,
-                                                cornerRadiusDp = pillCornerDp,
-                                                stretch = travelNorm,
-                                                bloom = dockLensBloom
-                                            )
-                                    } else {
-                                        Modifier
-                                            .clip(pillShape)
-                                            .background(pillFill)
-                                    }
-                                )
+                                .clip(pillShape)
+                                .background(pillFill)
                         )
                     }
                     // Rows sit above the pill and tint their own foreground instead of duplicating selected labels.
@@ -412,9 +351,6 @@ fun NavDock(
                                 interactive = interactive,
                                 scale = scale,
                                 compact = !labels,
-                                onPressedChanged = { pressed ->
-                                    pressedRowCount = (pressedRowCount + if (pressed) 1 else -1).coerceAtLeast(0)
-                                },
                                 onClick = { onItemSelected(item.route) }
                             )
                         }
@@ -594,19 +530,10 @@ private fun DockRow(
     scale: Float,
     shape: Shape? = null,
     compact: Boolean = false,
-    onPressedChanged: (Boolean) -> Unit = {},
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    DisposableEffect(pressed) {
-        if (pressed) {
-            onPressedChanged(true)
-            onDispose { onPressedChanged(false) }
-        } else {
-            onDispose {}
-        }
-    }
     // Fallback focus/press tint for pointer input when the gamepad focus ring is hidden.
     val focused by interactionSource.collectIsFocusedAsState()
     val background by animateColorAsState(
