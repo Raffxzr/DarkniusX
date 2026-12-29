@@ -105,7 +105,7 @@ import zr.darkniusx.ui.theme.azShape
 
 /**
  * Shared ROG Game Genie-inspired Crosshair preview stage rendered in DarkniusX's
- * native Material 3 / Liquid Glass visual language.
+ * native Material 3 visual language.
  */
 @Composable
 fun RogCrosshairPreviewStage(
