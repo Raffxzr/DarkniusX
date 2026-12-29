@@ -1545,6 +1545,44 @@ fun RebootBottomSheet(
 }
 
 @Composable
+fun SupportUsBottomSheet(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onOpenTelegram: () -> Unit,
+    onOpenGithub: () -> Unit,
+    externalHideRequest: Boolean = false,
+    onExternalHideConsumed: () -> Unit = {},
+) {
+    AZenithSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = stringResource(R.string.support_us),
+        subtitle = stringResource(R.string.support_us_desc),
+        style = SheetRowStyle.Action,
+        items = listOf(
+            SheetItem(
+                label = stringResource(R.string.support_us_telegram_title),
+                summary = stringResource(R.string.support_us_telegram_desc),
+                iconRes = R.drawable.ic_telegram,
+            ),
+            SheetItem(
+                label = stringResource(R.string.support_us_github_title),
+                summary = stringResource(R.string.support_us_github_desc),
+                iconRes = R.drawable.ic_github,
+            ),
+        ),
+        onItemClick = { index ->
+            when (index) {
+                0 -> onOpenTelegram()
+                1 -> onOpenGithub()
+            }
+        },
+        externalHideRequest = externalHideRequest,
+        onExternalHideConsumed = onExternalHideConsumed,
+    )
+}
+
+@Composable
 fun RunningGameCard(
     pkgName: String,
     startTimeStr: String,
