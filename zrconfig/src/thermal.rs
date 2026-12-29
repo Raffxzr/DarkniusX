@@ -27,8 +27,12 @@ pub const THERMAL_SAFETY_TRIPPED_MARKER_PATH: &str =
 pub const THERMAL_STATE_FILE: &str = "thermal_killer_state.json";
 pub const THERMAL_STATE_PATH: &str =
     "/data/adb/.config/DarkniusX/API/thermal_killer_state.json";
+pub const THERMAL_CUTOFF_HISTORY_FILE: &str = "thermal_cutoff_history.json";
+pub const THERMAL_CUTOFF_HISTORY_PATH: &str =
+    "/data/adb/.config/DarkniusX/API/thermal_cutoff_history.json";
 pub const THERMAL_LOCK_PATH: &str = "/data/adb/.config/DarkniusX/API/.thermal.lock";
 pub const THERMAL_SPOOF_BACKING_PATH: &str = "/dev/.darkniusx_thermal_spoof_temp";
+pub const MAX_CUTOFF_HISTORY_ENTRIES: usize = 25;
 
 pub const SAFETY_HYSTERESIS_C: i32 = 3;
 pub const MIN_SPOOF_TEMP_C: i32 = 20;
@@ -71,6 +75,16 @@ pub enum ThermalZoneAction {
     #[default]
     Disable,
     Spoof,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CutoffEvent {
+    pub timestamp_ms: u64,
+    pub battery_temp_c: f32,
+    pub threshold_c: i32,
+    pub previous_mode: ThermalMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_package: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

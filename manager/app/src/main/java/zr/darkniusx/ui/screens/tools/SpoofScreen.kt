@@ -19,6 +19,8 @@
 package zr.darkniusx.ui.screens.tools
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Smartphone
@@ -90,6 +94,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import zr.darkniusx.R
 import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.data.InstalledAppMeta
@@ -160,7 +165,99 @@ fun SpoofScreen(
     var activeFilter by rememberSaveable { mutableStateOf(SpoofAppFilter.ALL) }
     var pickerApp by remember { mutableStateOf<InstalledAppMeta?>(null) }
     var customEditorApp by remember { mutableStateOf<InstalledAppMeta?>(null) }
+    var pendingExportPackage by remember { mutableStateOf<String?>(null) }
     val mutationMutex = remember { Mutex() }
+
+    val exportSpoofLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val targetPkg = pendingExportPackage
+        pendingExportPackage = null
+        uri?.let { outUri ->
+            scope.launch {
+                val res = DarkniusToolsRepository.spoofExport(targetPkg)
+                res.fold(
+                    onSuccess = { payload ->
+                        val wrote = withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.contentResolver.openOutputStream(outUri)?.use { stream ->
+                                    stream.write(payload.toByteArray(Charsets.UTF_8))
+                                } ?: error("Unable to open output stream")
+                            }
+                        }
+                        wrote.fold(
+                            onSuccess = {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.spoof_export_success)
+                                )
+                            },
+                            onFailure = { err ->
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    err.message ?: context.getString(R.string.spoof_export_failed)
+                                )
+                            }
+                        )
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            err.message ?: context.getString(R.string.spoof_export_failed)
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    val importSpoofLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { inUri ->
+            scope.launch {
+                val readRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(inUri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            it.readText()
+                        } ?: error("Unable to open selected file")
+                    }
+                }
+                readRes.fold(
+                    onSuccess = { rawJson ->
+                        mutationMutex.withLock {
+                            DarkniusToolsRepository.spoofImport(rawJson).fold(
+                                onSuccess = { imported ->
+                                    status = imported.status
+                                    toolsViewModel.updateSpoof(imported.status)
+                                    errorMsg = null
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(
+                                            R.string.spoof_import_success,
+                                            imported.importedCount
+                                        )
+                                    )
+                                },
+                                onFailure = { err ->
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        err.message ?: context.getString(R.string.spoof_import_failed)
+                                    )
+                                }
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            err.message ?: context.getString(R.string.spoof_import_failed)
+                        )
+                    }
+                )
+            }
+        }
+    }
 
     val rebootConfirmDialog = rememberConfirmDialog(
         onConfirm = { Shell.cmd("svc power reboot || reboot").submit() }
@@ -407,6 +504,16 @@ fun SpoofScreen(
                     selected = existing?.preset == "custom"
                 )
             )
+            if (existing != null) {
+                add(
+                    SheetItem(
+                        label = stringResource(R.string.spoof_export_single_action),
+                        summary = stringResource(R.string.spoof_export_single_desc),
+                        icon = Icons.Rounded.FileUpload,
+                        selected = false
+                    )
+                )
+            }
         }
 
         AZenithSheet(
@@ -418,10 +525,15 @@ fun SpoofScreen(
             items = sheetItems,
             onItemClick = { index ->
                 pickerApp = null
+                val customIdx = presets.size + 1
                 when {
                     index == 0 -> clearPackage(currentPickerApp)
                     index in 1..presets.size -> applyPreset(currentPickerApp, presets[index - 1])
-                    else -> customEditorApp = currentPickerApp
+                    index == customIdx -> customEditorApp = currentPickerApp
+                    else -> {
+                        pendingExportPackage = currentPickerApp.packageName
+                        exportSpoofLauncher.launch("DarkniusX_Spoof_${currentPickerApp.packageName}.json")
+                    }
                 }
             }
         )
@@ -449,6 +561,28 @@ fun SpoofScreen(
                 onBack = { navController.safePopBackStack() },
                 scrollBehavior = scrollBehavior,
                 actions = {
+                    IconButton(
+                        onClick = { importSpoofLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = stringResource(R.string.spoof_import_action)
+                        )
+                    }
+                    IconButton(
+                        enabled = assignments.isNotEmpty(),
+                        onClick = {
+                            pendingExportPackage = null
+                            val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                                .format(java.util.Date())
+                            exportSpoofLauncher.launch("DarkniusX_Spoof_Profiles_$ts.json")
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = stringResource(R.string.spoof_export_action)
+                        )
+                    }
                     IconButton(onClick = { scope.launch { loadData(initial = false) } }) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,

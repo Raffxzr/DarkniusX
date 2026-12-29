@@ -21,12 +21,13 @@ use crate::tools::{
 };
 use zrconfig::experimental::{EXPERIMENTAL_CONFIG_FILE, ExperimentalConfig};
 use zrconfig::thermal::{
-    DEFAULT_POLICY, MAX_SAFETY_TEMP_C, MAX_SPOOF_TEMP_C, MIN_SAFETY_TEMP_C, MIN_SPOOF_TEMP_C,
-    SAFETY_HYSTERESIS_C, THERMAL_ACTIVE_MARKER_PATH, THERMAL_CONFIG_FILE, THERMAL_LOCK_PATH,
-    THERMAL_SAFETY_TRIPPED_MARKER_PATH, THERMAL_SPOOF_BACKING_PATH, THERMAL_STATE_PATH,
-    ThermalKillerConfig, ThermalMode, ThermalZoneAction, is_protected_thermal_zone_type,
-    is_valid_policy_name, parse_mode, parse_zone_action, validate_and_normalize_config,
-    validate_target_package,
+    CutoffEvent, DEFAULT_POLICY, DEFAULT_SAFETY_TEMP_C, MAX_CUTOFF_HISTORY_ENTRIES,
+    MAX_SAFETY_TEMP_C, MAX_SPOOF_TEMP_C, MIN_SAFETY_TEMP_C, MIN_SPOOF_TEMP_C, SAFETY_HYSTERESIS_C,
+    THERMAL_ACTIVE_MARKER_PATH, THERMAL_CONFIG_FILE, THERMAL_CUTOFF_HISTORY_FILE,
+    THERMAL_LOCK_PATH, THERMAL_SAFETY_TRIPPED_MARKER_PATH, THERMAL_SPOOF_BACKING_PATH,
+    THERMAL_STATE_PATH, ThermalKillerConfig, ThermalMode, ThermalZoneAction,
+    is_protected_thermal_zone_type, is_valid_policy_name, parse_mode, parse_zone_action,
+    validate_and_normalize_config, validate_target_package,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,12 +35,12 @@ use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const AUTO_EXIT_GRACE_SECS: u64 = 5;
 const SAFETY_POLL_SECS: u64 = 3;
@@ -118,6 +119,8 @@ pub struct ThermalZoneInfo {
 #[serde(default)]
 pub struct ThermalRuntimeSnapshot {
     pub engaged: bool,
+    pub mode: ThermalMode,
+    pub safety_temp_c: i32,
     pub reason: String,
     pub active_package: Option<String>,
     pub zone_action: ThermalZoneAction,
@@ -181,6 +184,8 @@ pub struct ThermalStatusResponse {
     pub config: ThermalKillerConfig,
     pub runtime: ThermalRuntimeStatus,
     pub capabilities: ThermalCapabilities,
+    #[serde(default)]
+    pub cutoff_history: Vec<CutoffEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -920,6 +925,75 @@ fn is_zone_temp_mounted(mounts: &[String], target: &str, zone_name: &str) -> boo
         .any(|m| m == target || (m.ends_with(&suffix) && m.contains("/thermal/")))
 }
 
+/// Convert raw read output from `/proc/mtk_batoc_throttling/battery_oc_protect_stop`
+/// into the exact write command (`"stop 0"` or `"stop 1"`) accepted by the kernel procfs handler.
+fn normalize_mtk_batoc_restore_value(raw: &str) -> &'static str {
+    let lower = raw.trim().to_ascii_lowercase();
+    for line in lower.lines() {
+        let trimmed = line.trim();
+        if trimmed == "1" || trimmed == "stop 1" {
+            return "stop 1";
+        }
+        if trimmed == "0" || trimmed == "stop 0" {
+            return "stop 0";
+        }
+        if let Some((_, rhs)) = trimmed.split_once('=') {
+            let token = rhs.trim().split_whitespace().next().unwrap_or("");
+            if token == "1" {
+                return "stop 1";
+            }
+            if token == "0" {
+                return "stop 0";
+            }
+        }
+    }
+    "stop 0"
+}
+
+fn cutoff_history_path_for(state_path: &Path) -> PathBuf {
+    state_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join(THERMAL_CUTOFF_HISTORY_FILE)
+}
+
+fn load_cutoff_history(state_path: &Path) -> Vec<CutoffEvent> {
+    let path = cutoff_history_path_for(state_path);
+    load_json_or_default(&path)
+}
+
+fn current_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+fn append_cutoff_history(state_path: &Path, event: CutoffEvent) {
+    let path = cutoff_history_path_for(state_path);
+    let mut history: Vec<CutoffEvent> = load_json_or_default(&path);
+    history.insert(0, event);
+    history.truncate(MAX_CUTOFF_HISTORY_ENTRIES);
+    if let Err(err) = save_json_atomic(&path, &history) {
+        crate::log_warn!(
+            "tools::thermal",
+            "failed to persist cutoff history path={} err={}",
+            path.display(),
+            err
+        );
+    }
+}
+
+fn clear_cutoff_history(state_path: &Path) -> io::Result<()> {
+    let path = cutoff_history_path_for(state_path);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
 fn snapshot_and_write<P: ThermalPlatform>(
     platform: &mut P,
     bucket: &mut BTreeMap<String, String>,
@@ -933,7 +1007,12 @@ fn snapshot_and_write<P: ThermalPlatform>(
     match platform.write_node(path, value) {
         Ok(()) => {
             if let Some(prev) = orig {
-                bucket.insert(path.to_string(), prev);
+                let normalized_prev = if path == MTK_BATOC_PROTECT_STOP {
+                    normalize_mtk_batoc_restore_value(&prev).to_string()
+                } else {
+                    prev
+                };
+                bucket.insert(path.to_string(), normalized_prev);
             }
         }
         Err(err) => {
@@ -1258,7 +1337,12 @@ fn restore_snapshot_hardware<P: ThermalPlatform>(
     }
 
     for (path, orig_val) in &snapshot.sysfs_values {
-        if let Err(err) = platform.write_node(path, orig_val) {
+        let write_val = if path == MTK_BATOC_PROTECT_STOP {
+            normalize_mtk_batoc_restore_value(orig_val)
+        } else {
+            orig_val.as_str()
+        };
+        if let Err(err) = platform.write_node(path, write_val) {
             had_errors = true;
             crate::log_warn!(
                 "tools::thermal",
@@ -1501,13 +1585,26 @@ where
                     let _ = write_marker(safety_marker, &format!("{temp_label}\n"));
                     let tripped = ThermalRuntimeSnapshot {
                         engaged: false,
+                        mode: normalized.mode,
+                        safety_temp_c: normalized.safety_temp_c,
                         reason: DisengageReason::SafetyTrip { temp_c }.as_str().to_string(),
+                        active_package: active_package.map(str::to_string),
                         safety_tripped: true,
                         safety_tripped_temp_c: Some(temp_c),
                         safety_sensor_unavailable: false,
                         ..Default::default()
                     };
                     persist_snapshot(state_path, &tripped);
+                    append_cutoff_history(
+                        state_path,
+                        CutoffEvent {
+                            timestamp_ms: current_epoch_ms(),
+                            battery_temp_c: temp_c,
+                            threshold_c: normalized.safety_temp_c,
+                            previous_mode: normalized.mode,
+                            active_package: active_package.map(str::to_string),
+                        },
+                    );
                     platform.notify(
                         NOTIFY_TITLE,
                         &format!("Thermal Killer paused: battery reached {temp_label}°C"),
@@ -1527,6 +1624,8 @@ where
 
     let mut snapshot = ThermalRuntimeSnapshot {
         engaged: true,
+        mode: normalized.mode,
+        safety_temp_c: normalized.safety_temp_c,
         reason: reason.to_string(),
         active_package: active_package.map(str::to_string),
         zone_action: normalized.zone_action,
@@ -1970,6 +2069,21 @@ pub fn disengage_with_platform<P: ThermalPlatform>(
         if let Err(err) = write_marker(safety_marker, &format!("{temp_label}\n")) {
             crate::log_warn!("tools::thermal", "failed to write safety marker err={}", err);
         }
+        let threshold_c = if snapshot.safety_temp_c > 0 {
+            snapshot.safety_temp_c
+        } else {
+            DEFAULT_SAFETY_TEMP_C
+        };
+        append_cutoff_history(
+            state_path,
+            CutoffEvent {
+                timestamp_ms: current_epoch_ms(),
+                battery_temp_c: *temp_c,
+                threshold_c,
+                previous_mode: snapshot.mode,
+                active_package: snapshot.active_package.clone(),
+            },
+        );
         platform.notify(
             NOTIFY_TITLE,
             &format!("Thermal Killer paused: battery reached {temp_label}°C"),
@@ -2246,6 +2360,7 @@ pub fn build_status_with_platform<P: ThermalPlatform>(
             stopped_service_count: snapshot.stopped_services.len(),
         },
         capabilities,
+        cutoff_history: load_cutoff_history(state_path),
     }
 }
 
@@ -3297,7 +3412,7 @@ fn handle_cli_with<P: ThermalPlatform>(
 ) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing thermal subcommand; expected: status, set-mode, set-zone-action, set-stop-services, set-soc-unlock, set-policy, set-kernel-panic, set-safety, toggle-pkg, set-pkg, restore",
+            "missing thermal subcommand; expected: status, set-mode, set-zone-action, set-stop-services, set-soc-unlock, set-policy, set-kernel-panic, set-safety, toggle-pkg, set-pkg, restore, clear-history",
         );
     };
 
@@ -3314,7 +3429,8 @@ fn handle_cli_with<P: ThermalPlatform>(
                 "set-safety <true|false> [temp_c]",
                 "toggle-pkg <pkg>",
                 "set-pkg <pkg> <true|false>",
-                "restore"
+                "restore",
+                "clear-history"
             ]
         })),
         "status" => {
@@ -3609,6 +3725,16 @@ fn handle_cli_with<P: ThermalPlatform>(
                 return ToolResponse::err(format!("failed to restore thermals: {err}"));
             }
             notify_config_reload();
+            cli_status(platform, paths, &cfg)
+        }
+        "clear-history" => {
+            if args.len() != 1 {
+                return ToolResponse::err("usage: clear-history");
+            }
+            if let Err(err) = clear_cutoff_history(paths.state_path) {
+                return ToolResponse::err(format!("failed to clear cutoff history: {err}"));
+            }
+            let cfg = load_normalized_config(paths.config_path);
             cli_status(platform, paths, &cfg)
         }
         other => ToolResponse::err(format!("unknown thermal subcommand: {other}")),
@@ -6084,6 +6210,297 @@ mod tests {
         sync_worker_state_from_snapshot(&mut state, &state_path, &active_marker, &safety_marker);
         assert!(!state.safety_sensor_unavailable);
         assert!(!state.safety_tripped);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mtk_batoc_protect_stop_normalizes_status_text_on_snapshot_and_restore() {
+        assert_eq!(
+            normalize_mtk_batoc_restore_value("battery_oc_protect_stop = 0\n"),
+            "stop 0"
+        );
+        assert_eq!(normalize_mtk_batoc_restore_value("stop = 0"), "stop 0");
+        assert_eq!(
+            normalize_mtk_batoc_restore_value("battery_oc_protect_stop = 1"),
+            "stop 1"
+        );
+        assert_eq!(
+            normalize_mtk_batoc_restore_value("oc_status: active\n"),
+            "stop 0"
+        );
+
+        let dir = std::env::temp_dir().join(format!("dx_thermal_batoc_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let mut plat = MockThermalPlatform::default();
+        plat.battery_temp_c = Some(35.0);
+        // Simulate real MediaTek MT6789 kernel procfs status output
+        plat.nodes.insert(
+            MTK_BATOC_PROTECT_STOP.to_string(),
+            "battery_oc_protect_stop = 0".to_string(),
+        );
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Off,
+            stop_services: false,
+            soc_unlock: true,
+            ..Default::default()
+        };
+
+        let engaged = engage_with_platform(
+            &mut plat,
+            &cfg,
+            "static",
+            None,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            false,
+        )
+        .unwrap();
+        assert!(engaged);
+        assert_eq!(
+            plat.nodes.get(MTK_BATOC_PROTECT_STOP).map(String::as_str),
+            Some("stop 1")
+        );
+
+        let snap = load_snapshot_if_present(&state_path).unwrap();
+        assert_eq!(
+            snap.sysfs_values
+                .get(MTK_BATOC_PROTECT_STOP)
+                .map(String::as_str),
+            Some("stop 0")
+        );
+
+        // Also test defensive restore of a legacy pre-1.2 snapshot storing raw status text
+        let mut legacy_snap = snap.clone();
+        legacy_snap.sysfs_values.insert(
+            MTK_BATOC_PROTECT_STOP.to_string(),
+            "battery_oc_protect_stop = 0".to_string(),
+        );
+        save_json_atomic(&state_path, &legacy_snap).unwrap();
+
+        let outcome = disengage_with_platform(
+            &mut plat,
+            DisengageReason::Manual,
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            false,
+        )
+        .unwrap();
+        assert!(outcome.restored);
+        assert_eq!(
+            plat.nodes.get(MTK_BATOC_PROTECT_STOP).map(String::as_str),
+            Some("stop 0")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cutoff_history_records_caps_at_limit_and_clears_via_cli() {
+        let dir =
+            std::env::temp_dir().join(format!("dx_thermal_history_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exp_path = dir.join("experimental.json");
+        let cfg_path = dir.join("thermal.json");
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+        let lock_path = dir.join(".thermal.lock");
+        let paths = ThermalPaths {
+            exp_config_path: &exp_path,
+            config_path: &cfg_path,
+            state_path: &state_path,
+            active_marker: &active_marker,
+            safety_marker: &safety_marker,
+            lock_path: &lock_path,
+        };
+
+        let mut plat = MockThermalPlatform::default();
+        plat.battery_temp_c = Some(38.0);
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Auto,
+            zone_action: ThermalZoneAction::Off,
+            stop_services: false,
+            soc_unlock: false,
+            safety_enabled: true,
+            safety_temp_c: 45,
+            packages: vec!["com.tencent.ig".to_string()],
+            ..Default::default()
+        };
+        save_json_atomic(&cfg_path, &cfg).unwrap();
+
+        assert!(
+            engage_with_platform(
+                &mut plat,
+                &cfg,
+                "auto",
+                Some("com.tencent.ig"),
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                false,
+            )
+            .unwrap()
+        );
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SafetyTrip { temp_c: 46.5 },
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            false,
+        )
+        .unwrap();
+
+        let status = handle_cli_with(&["status".to_string()], &paths, &mut plat, false);
+        assert!(status.ok);
+        let history = status.data["cutoff_history"].as_array().unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["battery_temp_c"], 46.5);
+        assert_eq!(history[0]["threshold_c"], 45);
+        assert_eq!(history[0]["previous_mode"], "auto");
+        assert_eq!(history[0]["active_package"], "com.tencent.ig");
+
+        // Cap at MAX_CUTOFF_HISTORY_ENTRIES with newest first
+        for i in 0..30 {
+            append_cutoff_history(
+                &state_path,
+                CutoffEvent {
+                    timestamp_ms: 1000 + i as u64,
+                    battery_temp_c: 45.0 + (i as f32 * 0.1),
+                    threshold_c: 45,
+                    previous_mode: ThermalMode::Static,
+                    active_package: None,
+                },
+            );
+        }
+        let capped = load_cutoff_history(&state_path);
+        assert_eq!(capped.len(), MAX_CUTOFF_HISTORY_ENTRIES);
+        assert_eq!(capped[0].timestamp_ms, 1029);
+
+        // Clear history via CLI
+        let cleared = handle_cli_with(&["clear-history".to_string()], &paths, &mut plat, false);
+        assert!(cleared.ok);
+        assert!(cleared.data["cutoff_history"].as_array().unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn qualcomm_and_xiaomi_soc_unlock_engage_restore_and_safety_reenable() {
+        let dir =
+            std::env::temp_dir().join(format!("dx_thermal_qcom_mi_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let state_path = dir.join("thermal_killer_state.json");
+        let active_marker = dir.join("thermal_killer_active");
+        let safety_marker = dir.join("thermal_killer_safety_tripped");
+
+        let mut plat = MockThermalPlatform::default();
+        plat.battery_temp_c = Some(36.0);
+        plat.nodes
+            .insert(QCOM_MSM_CORE_CONTROL_ENABLED.to_string(), "1".to_string());
+        plat.nodes
+            .insert(QCOM_MSM_PARAMS_ENABLED.to_string(), "Y".to_string());
+        plat.nodes
+            .insert(QCOM_KGSL_THROTTLING.to_string(), "1".to_string());
+        plat.nodes
+            .insert(XIAOMI_CPU_LIMITS_PATH.to_string(), "cpu0 0".to_string());
+        plat.cpu_freqs = vec![
+            ("cpu0".to_string(), 2016000),
+            ("cpu4".to_string(), 2803200),
+            ("cpu7".to_string(), 3302400),
+        ];
+
+        let cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            zone_action: ThermalZoneAction::Off,
+            stop_services: false,
+            soc_unlock: true,
+            ..Default::default()
+        };
+
+        assert!(
+            engage_with_platform(
+                &mut plat,
+                &cfg,
+                "static",
+                None,
+                &state_path,
+                &active_marker,
+                &safety_marker,
+                false,
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_CORE_CONTROL_ENABLED).map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_PARAMS_ENABLED).map(String::as_str),
+            Some("N")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THROTTLING).map(String::as_str),
+            Some("0")
+        );
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu0 2016000".to_string()
+        )));
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu4 2803200".to_string()
+        )));
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu7 3302400".to_string()
+        )));
+
+        let _ = disengage_with_platform(
+            &mut plat,
+            DisengageReason::SafetyTrip { temp_c: 47.0 },
+            &state_path,
+            &active_marker,
+            &safety_marker,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_CORE_CONTROL_ENABLED).map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_MSM_PARAMS_ENABLED).map(String::as_str),
+            Some("Y")
+        );
+        assert_eq!(
+            plat.nodes.get(QCOM_KGSL_THROTTLING).map(String::as_str),
+            Some("1")
+        );
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu0 0".to_string()
+        )));
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu4 0".to_string()
+        )));
+        assert!(plat.writes.contains(&(
+            XIAOMI_CPU_LIMITS_PATH.to_string(),
+            "cpu7 0".to_string()
+        )));
 
         let _ = fs::remove_dir_all(&dir);
     }

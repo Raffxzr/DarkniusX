@@ -259,6 +259,166 @@ pub const BUILTIN_PRESETS: &[SpoofPreset] = &[
         soc_model: "SM8550",
         soc_manufacturer: "Qualcomm",
     },
+    SpoofPreset {
+        id: "galaxy_z_fold_5",
+        display_name: "Samsung Galaxy Z Fold 5",
+        short_name: "Z Fold 5",
+        manufacturer: "samsung",
+        brand: "samsung",
+        model: "SM-F946B",
+        device: "q5q",
+        product: "q5qxxx",
+        hardware: "qcom",
+        board: "kalama",
+        fingerprint: "samsung/q5qxxx/q5q:15/AP3A.240905.015.A2/F946BXXS5EYF1:user/release-keys",
+        id_prop: "AP3A.240905.015.A2",
+        soc_model: "SM8550",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "galaxy_z_fold_6",
+        display_name: "Samsung Galaxy Z Fold 6",
+        short_name: "Z Fold 6",
+        manufacturer: "samsung",
+        brand: "samsung",
+        model: "SM-F956B",
+        device: "q6q",
+        product: "q6qxxx",
+        hardware: "qcom",
+        board: "pineapple",
+        fingerprint: "samsung/q6qxxx/q6q:15/AP3A.240905.015.A2/F956BXXS2BYB2:user/release-keys",
+        id_prop: "AP3A.240905.015.A2",
+        soc_model: "SM8650",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "infinix_gt_50_pro",
+        display_name: "Infinix GT 50 Pro",
+        short_name: "GT 50 Pro",
+        manufacturer: "Infinix",
+        brand: "Infinix",
+        model: "Infinix X6891",
+        device: "Infinix-X6891",
+        product: "X6891-OP",
+        hardware: "mt6899",
+        board: "mt6899",
+        fingerprint: "Infinix/X6891-OP/Infinix-X6891:16/BP2A.250605.031.A3/301550032:user/release-keys",
+        id_prop: "BP2A.250605.031.A3",
+        soc_model: "MT6899",
+        soc_manufacturer: "MediaTek",
+    },
+    SpoofPreset {
+        id: "infinix_gt_30_pro",
+        display_name: "Infinix GT 30 Pro",
+        short_name: "GT 30 Pro",
+        manufacturer: "Infinix",
+        brand: "Infinix",
+        model: "Infinix X6873",
+        device: "Infinix-X6873",
+        product: "X6873-OP",
+        hardware: "mt6897",
+        board: "mt6897",
+        fingerprint: "Infinix/X6873-OP/Infinix-X6873:15/AP3A.240905.015.A2/116116:user/release-keys",
+        id_prop: "AP3A.240905.015.A2",
+        soc_model: "MT6897",
+        soc_manufacturer: "MediaTek",
+    },
+    SpoofPreset {
+        id: "poco_f7_ultra",
+        display_name: "POCO F7 Ultra",
+        short_name: "POCO F7 Ultra",
+        manufacturer: "Xiaomi",
+        brand: "POCO",
+        model: "24122RKC7G",
+        device: "miro",
+        product: "miro_global",
+        hardware: "qcom",
+        board: "sun",
+        fingerprint: "POCO/miro_global/miro:15/AQ3A.240912.001/OS2.0.103.0.VOMMIXM:user/release-keys",
+        id_prop: "AQ3A.240912.001",
+        soc_model: "SM8750",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "poco_f7_pro",
+        display_name: "POCO F7 Pro",
+        short_name: "POCO F7 Pro",
+        manufacturer: "Xiaomi",
+        brand: "POCO",
+        model: "24117RK2CG",
+        device: "zorn",
+        product: "zorn_global",
+        hardware: "qcom",
+        board: "pineapple",
+        fingerprint: "POCO/zorn_global/zorn:15/AQ3A.240912.001/OS2.0.102.0.VOKMIXM:user/release-keys",
+        id_prop: "AQ3A.240912.001",
+        soc_model: "SM8650",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "realme_gt_7_pro",
+        display_name: "Realme GT 7 Pro",
+        short_name: "GT 7 Pro",
+        manufacturer: "realme",
+        brand: "realme",
+        model: "RMX5011",
+        device: "RE601FL1",
+        product: "RMX5011EEA",
+        hardware: "qcom",
+        board: "sun",
+        fingerprint: "realme/RMX5011EEA/RE601FL1:15/AP3A.240617.008/V.R4T2.1d6e52a-1-2:user/release-keys",
+        id_prop: "AP3A.240617.008",
+        soc_model: "SM8750",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "vivo_x200_pro",
+        display_name: "Vivo X200 Pro",
+        short_name: "X200 Pro",
+        manufacturer: "vivo",
+        brand: "vivo",
+        model: "V2413",
+        device: "PD2405F_EX",
+        product: "PD2405F_EX",
+        hardware: "mt6991",
+        board: "mt6991",
+        fingerprint: "vivo/PD2405F_EX/PD2405F_EX:15/AP3A.240905.015.A2/compiler02101120:user/release-keys",
+        id_prop: "AP3A.240905.015.A2",
+        soc_model: "MT6991",
+        soc_manufacturer: "MediaTek",
+    },
+    SpoofPreset {
+        id: "xperia_1_vi",
+        display_name: "Sony Xperia 1 VI",
+        short_name: "Xperia 1 VI",
+        manufacturer: "Sony",
+        brand: "Sony",
+        model: "XQ-EC72",
+        device: "XQ-EC72",
+        product: "XQ-EC72_EEA",
+        hardware: "qcom",
+        board: "pineapple",
+        fingerprint: "Sony/XQ-EC72_EEA/XQ-EC72:15/69.1.A.2.160/069001A002016002833443003:user/release-keys",
+        id_prop: "69.1.A.2.160",
+        soc_model: "SM8650",
+        soc_manufacturer: "Qualcomm",
+    },
+    SpoofPreset {
+        id: "xiaomi_15_pro",
+        display_name: "Xiaomi 15 Pro",
+        short_name: "Xiaomi 15 Pro",
+        manufacturer: "Xiaomi",
+        brand: "Xiaomi",
+        model: "24101PNB7C",
+        device: "haotian",
+        product: "haotian",
+        hardware: "qcom",
+        board: "sun",
+        fingerprint: "Xiaomi/haotian/haotian:15/AQ3A.240627.003/OS2.0.105.0.VOBCNXM:user/release-keys",
+        id_prop: "AQ3A.240627.003",
+        soc_model: "SM8750",
+        soc_manufacturer: "Qualcomm",
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,7 +646,7 @@ mod tests {
     #[test]
     fn all_builtin_presets_are_unique_and_valid() {
         let presets = builtin_presets();
-        assert_eq!(presets.len(), 10);
+        assert_eq!(presets.len(), 20);
         let mut ids = HashSet::new();
         for preset in presets {
             assert!(ids.insert(preset.id), "duplicate preset id {}", preset.id);
@@ -503,6 +663,61 @@ mod tests {
             );
             assert!(find_preset(preset.id).is_some());
         }
+
+        let fold5 = find_preset("galaxy_z_fold_5").expect("Galaxy Z Fold 5 preset missing");
+        assert_eq!(fold5.model, "SM-F946B");
+        assert_eq!(fold5.device, "q5q");
+
+        let gt50 = find_preset("infinix_gt_50_pro").expect("Infinix GT 50 Pro preset missing");
+        assert_eq!(gt50.model, "Infinix X6891");
+        assert_eq!(gt50.soc_manufacturer, "MediaTek");
+    }
+
+    #[test]
+    fn resolve_profile_trims_valid_custom_and_rejects_invalid_custom() {
+        let mut cfg = SpoofConfig::default();
+        cfg.packages.insert(
+            "com.example.good".to_string(),
+            PackageSpoofEntry {
+                preset: "custom".to_string(),
+                custom: Some(DeviceProfile {
+                    name: "  Custom Fold  ".to_string(),
+                    manufacturer: " samsung ".to_string(),
+                    brand: " samsung ".to_string(),
+                    model: " SM-F946B ".to_string(),
+                    device: " q5q ".to_string(),
+                    product: " q5qxxx ".to_string(),
+                    ..Default::default()
+                }),
+            },
+        );
+        cfg.packages.insert(
+            "com.example.bad".to_string(),
+            PackageSpoofEntry {
+                preset: "custom".to_string(),
+                custom: Some(DeviceProfile {
+                    manufacturer: "samsung".to_string(),
+                    brand: "samsung".to_string(),
+                    model: "   ".to_string(),
+                    device: "q5q".to_string(),
+                    product: "q5qxxx".to_string(),
+                    ..Default::default()
+                }),
+            },
+        );
+        cfg.packages.insert(
+            "com.example.unknown".to_string(),
+            PackageSpoofEntry {
+                preset: "does_not_exist".to_string(),
+                custom: None,
+            },
+        );
+
+        let good = resolve_profile_for_package(&cfg, "com.example.good:game").unwrap();
+        assert_eq!(good.name, "Custom Fold");
+        assert_eq!(good.model, "SM-F946B");
+        assert!(resolve_profile_for_package(&cfg, "com.example.bad").is_none());
+        assert!(resolve_profile_for_package(&cfg, "com.example.unknown").is_none());
     }
 
     #[test]

@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -844,6 +845,125 @@ fun ThermalKillerScreen(
                             }
                         )
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val cutoffHistory = current.cutoffHistory
+                    val historyDateFmt = remember {
+                        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                    }
+                    Surface(
+                        shape = azShape(22.dp),
+                        color = colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.History,
+                                        contentDescription = stringResource(R.string.thermal_cutoff_history_title)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.thermal_cutoff_history_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (cutoffHistory.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            runThermalMutation(
+                                                optimistic = { cur -> cur.copy(cutoffHistory = emptyList()) },
+                                                successMessage = context.getString(R.string.thermal_cutoff_history_cleared)
+                                            ) {
+                                                DarkniusToolsRepository.thermalClearHistory()
+                                            }
+                                        }
+                                    ) {
+                                        Text(stringResource(R.string.thermal_cutoff_history_clear))
+                                    }
+                                }
+                            }
+
+                            if (cutoffHistory.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.thermal_cutoff_history_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                cutoffHistory.take(8).forEach { ev ->
+                                    val timeLabel = if (ev.timestampMs > 0L) {
+                                        historyDateFmt.format(java.util.Date(ev.timestampMs))
+                                    } else {
+                                        stringResource(R.string.tools_status_unknown)
+                                    }
+                                    val modeLabel = when (ev.previousMode) {
+                                        "auto" -> stringResource(R.string.thermal_mode_auto)
+                                        "static" -> stringResource(R.string.thermal_mode_static)
+                                        else -> stringResource(R.string.thermal_mode_off)
+                                    }
+                                    val appSuffix = ev.activePackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+                                        val label = installedApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                                        " | $label"
+                                    }.orEmpty()
+                                    Surface(
+                                        shape = azShape(14.dp),
+                                        color = colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.thermal_cutoff_history_entry,
+                                                        ev.batteryTempC,
+                                                        ev.thresholdC
+                                                    ),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colorScheme.error
+                                                )
+                                                Text(
+                                                    text = "$modeLabel$appSuffix",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Text(
+                                                text = timeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item {

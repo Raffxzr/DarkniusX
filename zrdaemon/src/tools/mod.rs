@@ -114,6 +114,14 @@ pub fn api_file_path(filename: &str) -> PathBuf {
 pub fn load_json_or_default<T: Default + DeserializeOwned>(path: &Path) -> T {
     let raw = match fs::read_to_string(path) {
         Ok(content) => content,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            crate::log_debug!(
+                "tools",
+                "optional config absent, using defaults path={}",
+                path.display()
+            );
+            return T::default();
+        }
         Err(err) => {
             crate::log_warn!(
                 "tools",

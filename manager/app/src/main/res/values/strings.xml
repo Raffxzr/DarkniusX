@@ -1955,4 +1955,17 @@
     <string name="thermal_search_keywords">thermal throttling disable thermal temp spoof policy kernel panic</string>
     <string name="str_credit_fuckyoustan">fuckyoustan</string>
     <string name="str_credit_fuckyoustan_desc">Licking-Thermal reference (Thermal Killer)</string>
+    <string name="thermal_cutoff_history_title">Overheat Cutoff History</string>
+    <string name="thermal_cutoff_history_clear">Clear</string>
+    <string name="thermal_cutoff_history_cleared">Overheat cutoff history cleared</string>
+    <string name="thermal_cutoff_history_empty">No battery overheat cutoff events recorded yet.</string>
+    <string name="thermal_cutoff_history_entry">Battery %1$.1f °C (limit %2$d °C)</string>
+    <string name="spoof_export_action">Export Profiles</string>
+    <string name="spoof_import_action">Import Profiles</string>
+    <string name="spoof_export_single_action">Export this app profile</string>
+    <string name="spoof_export_single_desc">Save this app device profile as a JSON file</string>
+    <string name="spoof_export_success">Game Spoofer profile exported</string>
+    <string name="spoof_export_failed">Failed to export Game Spoofer profile</string>
+    <string name="spoof_import_success">Imported %1$d Game Spoofer profile(s)</string>
+    <string name="spoof_import_failed">Failed to import Game Spoofer profile</string>
 </resources>

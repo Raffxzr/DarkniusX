@@ -1783,4 +1783,17 @@
     <string name="thermal_search_keywords">kontrol suhu termal throttling matikan termal spoof suhu kebijakan kernel panic</string>
     <string name="str_credit_fuckyoustan">fuckyoustan</string>
     <string name="str_credit_fuckyoustan_desc">Referensi Licking-Thermal (Thermal Killer)</string>
+    <string name="thermal_cutoff_history_title">Riwayat Pemutusan Panas Berlebih</string>
+    <string name="thermal_cutoff_history_clear">Bersihkan</string>
+    <string name="thermal_cutoff_history_cleared">Riwayat pemutusan panas berlebih dibersihkan</string>
+    <string name="thermal_cutoff_history_empty">Belum ada kejadian pemutusan panas berlebih baterai yang tercatat.</string>
+    <string name="thermal_cutoff_history_entry">Baterai %1$.1f °C (batas %2$d °C)</string>
+    <string name="spoof_export_action">Ekspor Profil</string>
+    <string name="spoof_import_action">Impor Profil</string>
+    <string name="spoof_export_single_action">Ekspor profil aplikasi ini</string>
+    <string name="spoof_export_single_desc">Simpan profil perangkat aplikasi ini sebagai berkas JSON</string>
+    <string name="spoof_export_success">Profil Game Spoofer berhasil diekspor</string>
+    <string name="spoof_export_failed">Gagal mengekspor profil Game Spoofer</string>
+    <string name="spoof_import_success">%1$d profil Game Spoofer berhasil diimpor</string>
+    <string name="spoof_import_failed">Gagal mengimpor profil Game Spoofer</string>
 </resources>

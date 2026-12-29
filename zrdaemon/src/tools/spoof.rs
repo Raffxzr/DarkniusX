@@ -21,7 +21,7 @@ use zrconfig::spoof::{
     SpoofPreset, builtin_presets, find_preset, is_protected_package, is_valid_package_name,
     trim_device_profile, validate_device_profile,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -51,6 +51,88 @@ struct SpoofStatusResponse {
     active_count: usize,
     packages: BTreeMap<String, PackageSpoofEntry>,
     presets: &'static [SpoofPreset],
+}
+
+const SPOOF_PORTABLE_SCHEMA: &str = "darkniusx.spoof.v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SpoofSingleExport {
+    schema: String,
+    package: String,
+    entry: PackageSpoofEntry,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SpoofBundleExport {
+    schema: String,
+    packages: BTreeMap<String, PackageSpoofEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SpoofImportResponse {
+    imported_count: usize,
+    imported_packages: Vec<String>,
+    status: SpoofStatusResponse,
+}
+
+fn validate_and_normalize_entry(entry: &PackageSpoofEntry) -> Result<PackageSpoofEntry, String> {
+    let preset_id = entry.preset.trim();
+    if preset_id == "custom" {
+        let Some(custom) = entry.custom.as_ref() else {
+            return Err("custom spoof entry is missing 'custom' device profile".to_string());
+        };
+        let cleaned = trim_device_profile(custom);
+        validate_device_profile(&cleaned)?;
+        Ok(PackageSpoofEntry {
+            preset: "custom".to_string(),
+            custom: Some(cleaned),
+        })
+    } else if find_preset(preset_id).is_some() {
+        Ok(PackageSpoofEntry {
+            preset: preset_id.to_string(),
+            custom: None,
+        })
+    } else {
+        Err(format!("unknown spoof preset: '{preset_id}'"))
+    }
+}
+
+fn parse_import_payload(raw_json: &str) -> Result<BTreeMap<String, PackageSpoofEntry>, String> {
+    let val: serde_json::Value = serde_json::from_str(raw_json)
+        .map_err(|err| format!("invalid spoof import JSON: {err}"))?;
+    let Some(obj) = val.as_object() else {
+        return Err("spoof import payload must be a JSON object".to_string());
+    };
+
+    let mut parsed_entries: BTreeMap<String, PackageSpoofEntry> = BTreeMap::new();
+    if let Some(pkg_val) = obj.get("package") {
+        let pkg_str = pkg_val
+            .as_str()
+            .ok_or_else(|| "field 'package' must be a string".to_string())?;
+        let pkg = validate_target_package(pkg_str)?;
+        let entry_val = obj
+            .get("entry")
+            .ok_or_else(|| "single-package import requires 'entry' object".to_string())?;
+        let entry: PackageSpoofEntry = serde_json::from_value(entry_val.clone())
+            .map_err(|err| format!("invalid spoof entry for '{pkg}': {err}"))?;
+        parsed_entries.insert(pkg, validate_and_normalize_entry(&entry)?);
+    } else if let Some(pkgs_val) = obj.get("packages") {
+        let raw_map: BTreeMap<String, PackageSpoofEntry> = serde_json::from_value(pkgs_val.clone())
+            .map_err(|err| format!("invalid 'packages' map: {err}"))?;
+        if raw_map.is_empty() {
+            return Err("import payload contains no packages".to_string());
+        }
+        for (raw_pkg, entry) in raw_map {
+            let pkg = validate_target_package(&raw_pkg)?;
+            parsed_entries.insert(pkg, validate_and_normalize_entry(&entry)?);
+        }
+    } else {
+        return Err(
+            "import JSON must contain either 'package' + 'entry' or a 'packages' map".to_string(),
+        );
+    }
+
+    Ok(parsed_entries)
 }
 
 trait SpoofPlatform {
@@ -210,6 +292,11 @@ fn validate_target_package(pkg: &str) -> Result<String, String> {
     Ok(clean.to_string())
 }
 
+pub fn detect_zygisk_live() -> ZygiskStatus {
+    let platform = LiveSpoofPlatform;
+    detect_zygisk(&platform)
+}
+
 pub fn handle_cli(args: &[String]) -> ToolResponse {
     let exp_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
     let spoof_path = tool_config_path(SPOOF_CONFIG_FILE);
@@ -225,7 +312,7 @@ fn handle_cli_with<P: SpoofPlatform>(
 ) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing spoof subcommand; expected: status, presets, set-pkg, set-custom, clear-pkg, force-stop",
+            "missing spoof subcommand; expected: status, presets, set-pkg, set-custom, clear-pkg, force-stop, export, import",
         );
     };
 
@@ -237,7 +324,9 @@ fn handle_cli_with<P: SpoofPlatform>(
                 "set-pkg <pkg> <preset_id>",
                 "set-custom <pkg> <json>",
                 "clear-pkg <pkg>",
-                "force-stop <pkg>"
+                "force-stop <pkg>",
+                "export [pkg]",
+                "import <json>"
             ]
         })),
         "status" => {
@@ -350,6 +439,61 @@ fn handle_cli_with<P: SpoofPlatform>(
                 "package": pkg,
                 "stopped": true
             }))
+        }
+        "export" => {
+            if args.len() > 2 {
+                return ToolResponse::err("usage: export [pkg]");
+            }
+            let cfg: SpoofConfig = load_json_or_default(spoof_path);
+            if let Some(raw_pkg) = args.get(1) {
+                let pkg = match validate_target_package(raw_pkg) {
+                    Ok(p) => p,
+                    Err(err) => return ToolResponse::err(err),
+                };
+                let Some(entry) = cfg.packages.get(&pkg).cloned() else {
+                    return ToolResponse::err(format!(
+                        "no spoof configuration found for package '{pkg}'"
+                    ));
+                };
+                let payload = SpoofSingleExport {
+                    schema: SPOOF_PORTABLE_SCHEMA.to_string(),
+                    package: pkg,
+                    entry,
+                };
+                ToolResponse::ok_serialize(&payload)
+            } else {
+                let payload = SpoofBundleExport {
+                    schema: SPOOF_PORTABLE_SCHEMA.to_string(),
+                    packages: cfg.packages,
+                };
+                ToolResponse::ok_serialize(&payload)
+            }
+        }
+        "import" => {
+            if args.len() != 2 {
+                return ToolResponse::err("usage: import <json>");
+            }
+            let incoming = match parse_import_payload(&args[1]) {
+                Ok(entries) => entries,
+                Err(err) => return ToolResponse::err(err),
+            };
+            let mut cfg: SpoofConfig = load_json_or_default(spoof_path);
+            cfg.version = 1;
+            let imported_packages: Vec<String> = incoming.keys().cloned().collect();
+            let imported_count = imported_packages.len();
+            for (pkg, entry) in incoming {
+                cfg.packages.insert(pkg, entry);
+            }
+            if let Err(err) = save_json_atomic(spoof_path, &cfg) {
+                return ToolResponse::err(format!("failed to save spoof config: {err}"));
+            }
+            crate::log_info!("tools", "spoof profiles imported count={}", imported_count);
+            let status = build_status_response(exp_path, spoof_path, platform);
+            ToolResponse::ok_serialize(&SpoofImportResponse {
+                imported_count,
+                imported_packages,
+                status,
+            })
         }
         other => ToolResponse::err(format!("unknown spoof subcommand: {other}")),
     }
@@ -553,5 +697,217 @@ mod tests {
         assert!(st.module_installed);
         assert!(!st.module_loaded);
         assert!(st.reboot_required);
+    }
+
+    #[test]
+    fn spoof_export_and_import_roundtrip_single_and_bundle() {
+        let dir = std::env::temp_dir().join(format!("dx_spoof_io_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exp_path = dir.join("experimental.json");
+        let spoof_path = dir.join("spoof.json");
+        let mut plat = MockSpoofPlatform::default();
+
+        // Populate one preset and one custom profile
+        let r1 = handle_cli_with(
+            &[
+                "set-pkg".to_string(),
+                "com.tencent.ig".to_string(),
+                "galaxy_z_fold_5".to_string(),
+            ],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(r1.ok);
+
+        let custom_json = serde_json::json!({
+            "name": "Infinix Custom",
+            "manufacturer": "Infinix",
+            "brand": "Infinix",
+            "model": "Infinix X6891",
+            "device": "Infinix-X6891",
+            "product": "X6891-OP",
+            "soc_model": "MT6899",
+            "soc_manufacturer": "MediaTek"
+        })
+        .to_string();
+        let r2 = handle_cli_with(
+            &[
+                "set-custom".to_string(),
+                "com.mobile.legends".to_string(),
+                custom_json,
+            ],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(r2.ok);
+
+        // Export single package and bundle
+        let single_export = handle_cli_with(
+            &["export".to_string(), "com.mobile.legends".to_string()],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(single_export.ok);
+        assert_eq!(single_export.data["schema"], SPOOF_PORTABLE_SCHEMA);
+        assert_eq!(single_export.data["package"], "com.mobile.legends");
+        assert_eq!(single_export.data["entry"]["custom"]["model"], "Infinix X6891");
+
+        let bundle_export = handle_cli_with(
+            &["export".to_string()],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(bundle_export.ok);
+        assert_eq!(bundle_export.data["packages"].as_object().unwrap().len(), 2);
+
+        // Export missing package fails cleanly
+        let missing_export = handle_cli_with(
+            &["export".to_string(), "com.not.configured".to_string()],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(!missing_export.ok);
+
+        // Import single package into fresh config
+        let spoof_path_2 = dir.join("spoof_restored.json");
+        let imp_single = handle_cli_with(
+            &["import".to_string(), single_export.data.to_string()],
+            &exp_path,
+            &spoof_path_2,
+            &mut plat,
+        );
+        assert!(imp_single.ok);
+        assert_eq!(imp_single.data["imported_count"], 1);
+        assert_eq!(imp_single.data["status"]["active_count"], 1);
+        assert_eq!(
+            imp_single.data["status"]["packages"]["com.mobile.legends"]["custom"]["model"],
+            "Infinix X6891"
+        );
+
+        // Import bundle merges with existing config
+        let imp_bundle = handle_cli_with(
+            &["import".to_string(), bundle_export.data.to_string()],
+            &exp_path,
+            &spoof_path_2,
+            &mut plat,
+        );
+        assert!(imp_bundle.ok);
+        assert_eq!(imp_bundle.data["imported_count"], 2);
+        assert_eq!(imp_bundle.data["status"]["active_count"], 2);
+        assert_eq!(
+            imp_bundle.data["status"]["packages"]["com.tencent.ig"]["preset"],
+            "galaxy_z_fold_5"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spoof_import_rejects_protected_unknown_and_malformed_without_partial_writes() {
+        let dir = std::env::temp_dir().join(format!("dx_spoof_reject_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exp_path = dir.join("experimental.json");
+        let spoof_path = dir.join("spoof.json");
+        let mut plat = MockSpoofPlatform::default();
+
+        // Reject protected package inside multi-package bundle (no partial write of valid sibling)
+        let bad_bundle = serde_json::json!({
+            "schema": SPOOF_PORTABLE_SCHEMA,
+            "packages": {
+                "com.tencent.ig": { "preset": "infinix_gt_50_pro" },
+                "com.google.android.gms": { "preset": "galaxy_z_fold_5" }
+            }
+        })
+        .to_string();
+        let res_protected = handle_cli_with(
+            &["import".to_string(), bad_bundle],
+            &exp_path,
+            &spoof_path,
+            &mut plat,
+        );
+        assert!(!res_protected.ok);
+        assert!(!spoof_path.exists());
+
+        // Reject unknown preset
+        let bad_preset = serde_json::json!({
+            "package": "com.tencent.ig",
+            "entry": { "preset": "nonexistent_phone" }
+        })
+        .to_string();
+        assert!(
+            !handle_cli_with(&["import".to_string(), bad_preset], &exp_path, &spoof_path, &mut plat)
+                .ok
+        );
+
+        // Reject custom entry without profile or invalid profile
+        let bad_custom = serde_json::json!({
+            "package": "com.tencent.ig",
+            "entry": { "preset": "custom" }
+        })
+        .to_string();
+        assert!(
+            !handle_cli_with(&["import".to_string(), bad_custom], &exp_path, &spoof_path, &mut plat)
+                .ok
+        );
+
+        // Reject empty packages map and invalid JSON
+        assert!(
+            !handle_cli_with(
+                &["import".to_string(), r#"{"packages":{}}"#.to_string()],
+                &exp_path,
+                &spoof_path,
+                &mut plat
+            )
+            .ok
+        );
+        assert!(
+            !handle_cli_with(
+                &["import".to_string(), "{bad".to_string()],
+                &exp_path,
+                &spoof_path,
+                &mut plat
+            )
+            .ok
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spoof_presets_and_process_detection_cover_all_20_presets() {
+        let dir = std::env::temp_dir().join(format!("dx_spoof_presets_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exp_path = dir.join("experimental.json");
+        let spoof_path = dir.join("spoof.json");
+        let mut plat = MockSpoofPlatform::default();
+
+        let resp = handle_cli_with(&["presets".to_string()], &exp_path, &spoof_path, &mut plat);
+        assert!(resp.ok);
+        let presets = resp.data["presets"].as_array().unwrap();
+        assert_eq!(presets.len(), 20);
+        assert!(presets.iter().any(|p| p["id"] == "galaxy_z_fold_5"));
+        assert!(presets.iter().any(|p| p["id"] == "infinix_gt_50_pro"));
+
+        // Process-based Zygisk detection fallbacks
+        let mut p_re = MockSpoofPlatform::default();
+        p_re.procs.insert("rezygiskd".to_string());
+        assert_eq!(detect_zygisk(&p_re).provider, "rezygisk");
+
+        let mut p_zn = MockSpoofPlatform::default();
+        p_zn.procs.insert("zygiskd".to_string());
+        assert_eq!(detect_zygisk(&p_zn).provider, "zygisknext");
+
+        p_zn.paths.insert(MAGISK_DIR.to_string());
+        assert_eq!(detect_zygisk(&p_zn).provider, "magisk");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

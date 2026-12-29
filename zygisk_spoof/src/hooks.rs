@@ -308,4 +308,67 @@ mod tests {
         let read_back = unsafe { CStr::from_ptr(buf.as_ptr()) };
         assert_eq!(read_back.to_bytes().len(), ANDROID_PROP_VALUE_MAX);
     }
+
+    #[test]
+    fn property_table_covers_partition_variants_and_new_presets() {
+        let fold5 = find_preset("galaxy_z_fold_5").unwrap().to_device_profile();
+        let fold5_table = compile_prop_table(&fold5);
+        for key in [
+            c"ro.product.model",
+            c"ro.product.system.model",
+            c"ro.product.vendor.model",
+            c"ro.product.odm.model",
+        ] {
+            assert_eq!(
+                lookup_in_table(&fold5_table, key).map(|s| s.to_str().unwrap()),
+                Some("SM-F946B")
+            );
+        }
+        assert_eq!(
+            lookup_in_table(&fold5_table, c"ro.product.device").map(|s| s.to_str().unwrap()),
+            Some("q5q")
+        );
+        assert_eq!(
+            lookup_in_table(&fold5_table, c"ro.build.fingerprint").map(|s| s.to_str().unwrap()),
+            Some(fold5.fingerprint.as_str())
+        );
+
+        let gt50 = find_preset("infinix_gt_50_pro").unwrap().to_device_profile();
+        let gt50_table = compile_prop_table(&gt50);
+        assert_eq!(
+            lookup_in_table(&gt50_table, c"ro.product.model").map(|s| s.to_str().unwrap()),
+            Some("Infinix X6891")
+        );
+        assert_eq!(
+            lookup_in_table(&gt50_table, c"ro.soc.model").map(|s| s.to_str().unwrap()),
+            Some("MT6899")
+        );
+        assert_eq!(
+            lookup_in_table(&gt50_table, c"ro.soc.manufacturer").map(|s| s.to_str().unwrap()),
+            Some("MediaTek")
+        );
+    }
+
+    #[test]
+    fn copy_cstr_truncated_handles_empty_exact_and_overlong_buffers() {
+        let empty = CString::new("").unwrap();
+        let mut buf = [b'Z' as c_char; ANDROID_PROP_VALUE_MAX + 1];
+        assert_eq!(
+            copy_cstr_truncated(&empty, buf.as_mut_ptr(), ANDROID_PROP_VALUE_MAX),
+            0
+        );
+        assert_eq!(buf[0], 0);
+
+        let exact = CString::new("A".repeat(ANDROID_PROP_VALUE_MAX)).unwrap();
+        let written = copy_cstr_truncated(&exact, buf.as_mut_ptr(), ANDROID_PROP_VALUE_MAX);
+        assert_eq!(written as usize, ANDROID_PROP_VALUE_MAX);
+        let exact_read = unsafe { CStr::from_ptr(buf.as_ptr()) };
+        assert_eq!(exact_read.to_bytes().len(), ANDROID_PROP_VALUE_MAX);
+        assert_eq!(buf[ANDROID_PROP_VALUE_MAX], 0);
+    }
+
+    #[test]
+    fn lookup_spoofed_value_handles_null_pointer_safely() {
+        assert!(lookup_spoofed_value(ptr::null()).is_none());
+    }
 }

@@ -188,4 +188,79 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn experimental_cli_parses_boolean_aliases_and_validates_arity() {
+        let dir = std::env::temp_dir().join(format!("dx_exp_alias_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("experimental.json");
+
+        for (raw, expected) in [
+            ("1", true),
+            ("0", false),
+            ("ON", true),
+            ("OFF", false),
+            ("yes", true),
+            ("no", false),
+        ] {
+            let res = handle_cli_with_restore(
+                &["set".to_string(), "game_spoofer".to_string(), raw.to_string()],
+                &cfg_path,
+                || {},
+            );
+            assert!(res.ok, "expected alias '{raw}' to succeed");
+            assert_eq!(res.data["game_spoofer"], expected);
+        }
+
+        assert!(!handle_cli_with_restore(&[], &cfg_path, || {}).ok);
+        assert!(!handle_cli_with_restore(&["unknown".to_string()], &cfg_path, || {}).ok);
+        assert!(!handle_cli_with_restore(&["status".to_string(), "extra".to_string()], &cfg_path, || {}).ok);
+        assert!(!handle_cli_with_restore(&["set".to_string(), "game_spoofer".to_string()], &cfg_path, || {}).ok);
+
+        let help = handle_cli_with_restore(&["help".to_string()], &cfg_path, || {});
+        assert!(help.ok);
+        let flags = help.data["flags"].as_array().unwrap();
+        assert!(flags.iter().any(|v| v == "game_spoofer"));
+        assert!(flags.iter().any(|v| v == "thermal_killer"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn experimental_cli_recovers_from_corrupt_json_and_only_restores_on_thermal_disable() {
+        let dir = std::env::temp_dir().join(format!("dx_exp_corrupt_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("experimental.json");
+        fs::write(&cfg_path, "{corrupt json").unwrap();
+
+        let restore_calls = AtomicUsize::new(0);
+        let on_disable = || {
+            restore_calls.fetch_add(1, Ordering::Relaxed);
+        };
+
+        let status = handle_cli_with_restore(&["status".to_string()], &cfg_path, on_disable);
+        assert!(status.ok);
+        assert_eq!(status.data["game_spoofer"], false);
+        assert_eq!(status.data["thermal_killer"], false);
+
+        let enable_tk = handle_cli_with_restore(
+            &["set".to_string(), "thermal_killer".to_string(), "1".to_string()],
+            &cfg_path,
+            on_disable,
+        );
+        assert!(enable_tk.ok);
+        assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
+
+        let disable_tk = handle_cli_with_restore(
+            &["set".to_string(), "thermal_killer".to_string(), "0".to_string()],
+            &cfg_path,
+            on_disable,
+        );
+        assert!(disable_tk.ok);
+        assert_eq!(restore_calls.load(Ordering::Relaxed), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

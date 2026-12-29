@@ -253,11 +253,21 @@ data class ThermalCapabilities(
 )
 
 @Serializable
+data class ThermalCutoffEvent(
+    @SerialName("timestamp_ms") val timestampMs: Long = 0L,
+    @SerialName("battery_temp_c") val batteryTempC: Float = 0f,
+    @SerialName("threshold_c") val thresholdC: Int = 46,
+    @SerialName("previous_mode") val previousMode: String = "off",
+    @SerialName("active_package") val activePackage: String? = null
+)
+
+@Serializable
 data class ThermalStatus(
     @SerialName("experimental_enabled") val experimentalEnabled: Boolean = false,
     val config: ThermalKillerConfig = ThermalKillerConfig(),
     val runtime: ThermalRuntimeStatus = ThermalRuntimeStatus(),
-    val capabilities: ThermalCapabilities = ThermalCapabilities()
+    val capabilities: ThermalCapabilities = ThermalCapabilities(),
+    @SerialName("cutoff_history") val cutoffHistory: List<ThermalCutoffEvent> = emptyList()
 )
 
 @Serializable
@@ -322,6 +332,13 @@ data class SpoofStatus(
 data class SpoofForceStopResponse(
     @SerialName("package") val packageName: String = "",
     val stopped: Boolean = false
+)
+
+@Serializable
+data class SpoofImportResponse(
+    @SerialName("imported_count") val importedCount: Int = 0,
+    @SerialName("imported_packages") val importedPackages: List<String> = emptyList(),
+    val status: SpoofStatus = SpoofStatus()
 )
 
 data class InstalledAppMeta(
@@ -659,6 +676,32 @@ object DarkniusToolsRepository {
         return executeTool(listOf("spoof", "force-stop", cleanPkg))
     }
 
+    suspend fun spoofExport(pkg: String? = null): Result<String> {
+        val args = mutableListOf("spoof", "export")
+        if (!pkg.isNullOrBlank()) {
+            val cleanPkg = pkg.trim()
+            if (!isValidDottedPackage(cleanPkg)) {
+                return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+            }
+            if (isSpoofProtectedPackage(cleanPkg)) {
+                return Result.failure(ToolCommandException("Package $cleanPkg is protected."))
+            }
+            args.add(cleanPkg)
+        }
+        val prettyJson = Json { prettyPrint = true }
+        return executeWithSerializer(args, JsonElement.serializer()).map { element ->
+            prettyJson.encodeToString(JsonElement.serializer(), element) + "\n"
+        }
+    }
+
+    suspend fun spoofImport(rawJson: String): Result<SpoofImportResponse> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) {
+            return Result.failure(ToolCommandException("Spoof profile file is empty."))
+        }
+        return executeTool(listOf("spoof", "import", trimmed))
+    }
+
     private fun validateThermalPackage(pkg: String): Result<String> {
         val cleanPkg = pkg.trim()
         if (!isValidDottedPackage(cleanPkg)) {
@@ -738,6 +781,9 @@ object DarkniusToolsRepository {
 
     suspend fun thermalRestore(): Result<ThermalStatus> =
         executeTool(listOf("thermal", "restore"))
+
+    suspend fun thermalClearHistory(): Result<ThermalStatus> =
+        executeTool(listOf("thermal", "clear-history"))
 
     suspend fun loadInstalledApps(context: Context): List<InstalledAppMeta> =
         withContext(Dispatchers.IO) {
