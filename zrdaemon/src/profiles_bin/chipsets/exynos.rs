@@ -10,10 +10,11 @@ pub fn exynos_balance() {
         }
     }
 
-    if let Ok(mut paths) = glob::glob("/sys/devices/platform/**/*.mali") {
-        if let Some(Ok(path)) = paths.next() {
-            write_lock("coarse_demand", &format!("{}/power_policy", path.display()));
-        }
+    if let Some(path) = find_sysfs_nodes_by_suffix(Path::new("/sys/devices/platform"), ".mali", 2)
+        .into_iter()
+        .next()
+    {
+        write_lock("coarse_demand", &format!("{}/power_policy", path.display()));
     }
 
     if let Ok(paths) = glob::glob("/sys/class/devfreq/*devfreq_mif*") {
@@ -44,10 +45,11 @@ pub fn exynos_performance() {
         }
     }
 
-    if let Ok(mut paths) = glob::glob("/sys/devices/platform/**/*.mali") {
-        if let Some(Ok(path)) = paths.next() {
-            write_lock("always_on", &format!("{}/power_policy", path.display()));
-        }
+    if let Some(path) = find_sysfs_nodes_by_suffix(Path::new("/sys/devices/platform"), ".mali", 2)
+        .into_iter()
+        .next()
+    {
+        write_lock("always_on", &format!("{}/power_policy", path.display()));
     }
 
     if let Ok(paths) = glob::glob("/sys/class/devfreq/*devfreq_mif*") {

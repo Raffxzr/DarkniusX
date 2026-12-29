@@ -843,7 +843,12 @@ impl ThermalPlatform for LiveThermalPlatform {
     }
 
     fn restart_thermalcore(&mut self) -> Result<(), String> {
-        crate::util::runthermalcore();
+        if zrconfig::load().thermalcore && !self.is_thermalcore_running() {
+            match crate::thermalcore_bin::spawn_loop() {
+                Some(pid) => crate::log_info!("thermal", "thermalcore restarted pid={pid}"),
+                None => return Err("failed to spawn thermalcore".to_string()),
+            }
+        }
         Ok(())
     }
 

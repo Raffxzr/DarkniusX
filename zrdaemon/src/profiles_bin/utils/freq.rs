@@ -248,19 +248,21 @@ fn find_first_devfreq_gpu() -> Option<(String, &'static str)> {
     None
 }
 
-fn find_tensor_mali_gpu() -> Option<String> {
-    if let Ok(paths) = glob::glob("/sys/devices/platform/**/*.mali") {
-        for path in paths.flatten() {
-            if path.join("available_frequencies").exists()
-                && path.join("scaling_max_freq").exists()
-            {
-                if let Some(p) = path.to_str() {
-                    return Some(p.to_string());
-                }
+fn find_tensor_mali_gpu_in(base: &Path) -> Option<String> {
+    for path in crate::profiles_bin::utils::sysfs::find_sysfs_nodes_by_suffix(base, ".mali", 2) {
+        if path.join("available_frequencies").exists()
+            && path.join("scaling_max_freq").exists()
+        {
+            if let Some(p) = path.to_str() {
+                return Some(p.to_string());
             }
         }
     }
     None
+}
+
+fn find_tensor_mali_gpu() -> Option<String> {
+    find_tensor_mali_gpu_in(Path::new("/sys/devices/platform"))
 }
 
 /// Discover CPU cluster frequency tables and GPU frequency table for UI preview.
@@ -852,5 +854,35 @@ mod tests {
         assert_eq!(three[0].label, "LITTLE");
         assert_eq!(three[1].label, "Mid");
         assert_eq!(three[2].label, "Prime");
+    }
+
+    #[test]
+    fn find_tensor_mali_gpu_terminates_on_mtk_like_sysfs_with_symlink_cycles() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!("dx_freq_mali_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let platform = root.join("platform");
+        let mtk_mali = platform.join("13000000.mali");
+        let bus = root.join("bus");
+        fs::create_dir_all(&mtk_mali).unwrap();
+        fs::create_dir_all(&bus).unwrap();
+        // MediaTek Mali has no scaling_max_freq directly under platform/<addr>.mali,
+        // plus circular sysfs symlinks that previously trapped glob("**").
+        symlink(&bus, mtk_mali.join("subsystem")).unwrap();
+        symlink(&platform, bus.join("devices")).unwrap();
+        assert_eq!(find_tensor_mali_gpu_in(&platform), None);
+
+        // Tensor-style Mali node exposing both available_frequencies and scaling_max_freq.
+        let tensor_mali = platform.join("1c500000.mali");
+        fs::create_dir_all(&tensor_mali).unwrap();
+        fs::write(tensor_mali.join("available_frequencies"), "300000 848000\n").unwrap();
+        fs::write(tensor_mali.join("scaling_max_freq"), "848000\n").unwrap();
+        assert_eq!(
+            find_tensor_mali_gpu_in(&platform),
+            Some(tensor_mali.to_string_lossy().into_owned())
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
