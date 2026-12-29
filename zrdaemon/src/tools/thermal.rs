@@ -2431,6 +2431,7 @@ pub struct WorkerStep {
 }
 
 struct ThermalPaths<'a> {
+    #[allow(dead_code)]
     exp_config_path: &'a Path,
     config_path: &'a Path,
     state_path: &'a Path,
@@ -3340,9 +3341,64 @@ fn restore_if_needed(reason: DisengageReason, include_safety_marker: bool, resta
     }
 }
 
+/// One-time fail-closed migration for upgrades from pre-graduation v1.2 builds:
+/// if an existing `experimental.json` explicitly recorded `"thermal_killer": false`
+/// while `thermal.json` still had an active mode (`auto` or `static`), reset
+/// `thermal.json` `mode` to `off` once (preserving packages and safety settings)
+/// and mark `thermal_graduated = true` so subsequent boots are a no-op.
+pub fn migrate_legacy_experimental_off(exp_path: &Path, thermal_path: &Path) -> bool {
+    if !exp_path.exists() {
+        return false;
+    }
+    let mut exp_cfg = load_experimental_config(exp_path);
+    if exp_cfg.thermal_graduated {
+        return false;
+    }
+
+    let mut reset_mode = false;
+    if !exp_cfg.thermal_killer && thermal_path.exists() {
+        let mut cfg = load_normalized_config(thermal_path);
+        if cfg.mode != ThermalMode::Off {
+            cfg.mode = ThermalMode::Off;
+            if let Err(err) = save_json_atomic(thermal_path, &cfg) {
+                crate::log_warn!(
+                    "tools::thermal",
+                    "failed to reset legacy thermal.json mode to off err={}",
+                    err
+                );
+                return false;
+            }
+            reset_mode = true;
+            crate::log_info!(
+                "tools::thermal",
+                "migrated legacy experimental_off thermal config to mode=off"
+            );
+        }
+    }
+
+    exp_cfg.thermal_graduated = true;
+    exp_cfg.thermal_killer = true;
+    exp_cfg.game_spoofer = true;
+    if let Err(err) = save_json_atomic(exp_path, &exp_cfg) {
+        crate::log_warn!(
+            "tools::thermal",
+            "failed to mark thermal_graduated in experimental.json err={}",
+            err
+        );
+    }
+    reset_mode
+}
+
+pub fn migrate_legacy_experimental_off_live() {
+    let exp_path = tool_config_path(EXPERIMENTAL_CONFIG_FILE);
+    let thermal_path = tool_config_path(THERMAL_CONFIG_FILE);
+    let _ = migrate_legacy_experimental_off(&exp_path, &thermal_path);
+}
+
 /// Clean any stale spoof mount, snapshot, or active marker on daemon boot without
 /// restarting `Thermalcore` prematurely (`daemon.rs` starts `Thermalcore` right after).
 pub fn restore_on_boot() {
+    migrate_legacy_experimental_off_live();
     restore_if_needed(DisengageReason::Shutdown, false, false);
 }
 
@@ -6500,6 +6556,43 @@ mod tests {
             XIAOMI_CPU_LIMITS_PATH.to_string(),
             "cpu7 0".to_string()
         )));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrate_legacy_experimental_off_resets_mode_once_and_preserves_settings() {
+        let dir = temp_dir_for("thermal_grad_migration");
+        let exp_path = dir.join("experimental.json");
+        let thermal_path = dir.join("thermal.json");
+
+        // Case 1: Missing experimental.json -> no-op.
+        let initial_cfg = ThermalKillerConfig {
+            mode: ThermalMode::Static,
+            safety_temp_c: 44,
+            packages: vec!["com.example.game".to_string()],
+            ..Default::default()
+        };
+        save_json_atomic(&thermal_path, &initial_cfg).unwrap();
+        assert!(!migrate_legacy_experimental_off(&exp_path, &thermal_path));
+        assert_eq!(load_normalized_config(&thermal_path).mode, ThermalMode::Static);
+
+        // Case 2: Legacy experimental.json with explicit thermal_killer:false resets mode to Off once
+        // while preserving safety_temp_c and packages.
+        fs::write(&exp_path, r#"{"game_spoofer":false,"thermal_killer":false}"#).unwrap();
+        assert!(migrate_legacy_experimental_off(&exp_path, &thermal_path));
+        let migrated_cfg = load_normalized_config(&thermal_path);
+        assert_eq!(migrated_cfg.mode, ThermalMode::Off);
+        assert_eq!(migrated_cfg.safety_temp_c, 44);
+        assert_eq!(migrated_cfg.packages, vec!["com.example.game".to_string()]);
+        let migrated_exp = load_experimental_config(&exp_path);
+        assert!(migrated_exp.thermal_graduated);
+        assert!(migrated_exp.thermal_killer);
+
+        // Case 3: User later enables Static mode again -> subsequent boot migration is a no-op.
+        save_json_atomic(&thermal_path, &initial_cfg).unwrap();
+        assert!(!migrate_legacy_experimental_off(&exp_path, &thermal_path));
+        assert_eq!(load_normalized_config(&thermal_path).mode, ThermalMode::Static);
 
         let _ = fs::remove_dir_all(&dir);
     }
