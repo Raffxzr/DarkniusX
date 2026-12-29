@@ -22,7 +22,12 @@
 
 package zr.darkniusx.ui.mainscreens
 
+import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.azShape
+import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.theme.liquidGlassCard
+import zr.darkniusx.ui.theme.liquidGlassPressScale
+import zr.darkniusx.ui.theme.rememberLiquidPressBloom
 
 
 import android.app.Activity
@@ -46,8 +51,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1609,7 +1616,14 @@ fun ExpressiveTile(
     val motionScheme = MaterialTheme.motionScheme
 
     val cardBgColor = colorScheme.surfaceContainerLow
+    val pers = currentPersonalization()
     val tileShape = azShape(26.dp)
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressBloom by rememberLiquidPressBloom(
+        interactionSource = interactionSource,
+        enabled = isLiquidGlass && enabled
+    )
     val animatedAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.5f,
         animationSpec = motionScheme.defaultEffectsSpec(),
@@ -1638,7 +1652,19 @@ fun ExpressiveTile(
     Surface(
         modifier = modifier
             .graphicsLayer { alpha = animatedAlpha }
-            .clip(tileShape)
+            .then(
+                if (isLiquidGlass) {
+                    Modifier
+                        .liquidGlassPressScale(pressBloom, maxScale = 1.018f)
+                        .liquidGlassCard(
+                            shape = tileShape,
+                            cornerRadiusDp = 26.dp * pers.cornerMultiplier,
+                            pressProgress = pressBloom
+                        )
+                } else {
+                    Modifier.clip(tileShape)
+                }
+            )
             .then(
                 if (enabled) {
                     Modifier
@@ -1649,13 +1675,16 @@ fun ExpressiveTile(
                             focusIndex = focusIndex,
                             horizontalNav = horizontalNav
                         )
-                        .clickable { onClick() }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current
+                        ) { onClick() }
                 } else {
                     Modifier
                 }
             )
             .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis)),
-        color = cardBgColor,
+        color = if (isLiquidGlass) Color.Transparent else cardBgColor,
         shape = tileShape
     ) {
         if (wide) {
