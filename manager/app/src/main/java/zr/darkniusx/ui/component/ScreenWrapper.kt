@@ -103,27 +103,30 @@ fun ScreenWrapper(
         entry.destination.route?.let { route -> (route != "main" && route != "get_started") } == true
     }
     
+    val context = LocalContext.current
+    val reducedMotion = zr.darkniusx.ui.util.FixedMotion.systemDurationScale(context) <= 0f
     val transition = animatedVisibilityScope?.transition
     val isTransitionFinished = transition?.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
-    val shouldRunDepthEffects = !isMainRootScreen || (hasVisibleNonMainRootScreen && !isTransitionFinished)
+    val shouldRunDepthEffects = !reducedMotion && (!isMainRootScreen || (hasVisibleNonMainRootScreen && !isTransitionFinished))
 
     // Use previousBackStackEntry rather than visibleEntries: predictive back composes it without re-emitting visibleEntries.
     // Touching currentBackStackEntryState forces Compose to re-read previousBackStackEntry on navigate/pop commits.
     val previousEntryId = navController.previousBackStackEntry?.id.also { _ -> currentBackStackEntryState }
     val shouldDim = myEntry != null && previousEntryId == myEntry.id
 
-    val context = LocalContext.current
     val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     val disableBlurAllOver = !settingsPrefs.getBoolean("expressive_blur_ui", false)
 
-    val targetRadius = if (shouldRunDepthEffects && !isResumed) 32f else 0f
+    // Container morph: entering and receding screens round to 28dp while in flight and settle cleanly at 0dp.
+    val containerMorphEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val targetRadius = if (shouldRunDepthEffects && !isResumed) 28f else 0f
     val animatedCornerRadius = if (transition != null) {
         val animatedValue by transition.animateFloat(
-            transitionSpec = { tween(durationMillis = 350, easing = FastOutSlowInEasing) },
+            transitionSpec = { tween(durationMillis = 340, easing = containerMorphEasing) },
             label = "cornerRadius"
         ) { state ->
             if (shouldRunDepthEffects && (state == EnterExitState.PostExit || state == EnterExitState.PreEnter)) {
-                32f
+                28f
             } else {
                 0f
             }
@@ -132,7 +135,7 @@ fun ScreenWrapper(
     } else {
         val fallbackCornerRadius = remember { Animatable(targetRadius) }
         LaunchedEffect(targetRadius) {
-            fallbackCornerRadius.animateTo(targetRadius, animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing))
+            fallbackCornerRadius.animateTo(targetRadius, animationSpec = tween(durationMillis = 340, easing = containerMorphEasing))
         }
         fallbackCornerRadius.value
     }
