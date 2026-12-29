@@ -5040,6 +5040,7 @@ mod tests {
             &ExperimentalConfig {
                 game_spoofer: false,
                 thermal_killer: true,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -5581,6 +5582,7 @@ mod tests {
             &ExperimentalConfig {
                 game_spoofer: false,
                 thermal_killer: true,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -5716,6 +5718,7 @@ mod tests {
             &ExperimentalConfig {
                 game_spoofer: false,
                 thermal_killer: false,
+                ..Default::default()
             },
         )
         .unwrap();
