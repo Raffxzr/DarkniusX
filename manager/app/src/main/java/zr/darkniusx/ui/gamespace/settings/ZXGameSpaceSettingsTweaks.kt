@@ -22,7 +22,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -30,8 +34,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +63,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +94,7 @@ import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapVerticalCircle
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.ThermostatAuto
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.TrackChanges
@@ -107,6 +115,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -190,6 +199,7 @@ import zr.darkniusx.ui.util.RebootManager
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.util.getChipsetVendor
 import zr.darkniusx.ui.util.getSupportedRefreshRatesPicker
+import zr.darkniusx.ui.util.isMultiRefreshRateSupported
 import zr.darkniusx.ui.viewmodel.AutoModeBus
 import zr.darkniusx.ui.viewmodel.TweakViewModel
 
@@ -336,6 +346,7 @@ internal fun SettingsTweaksPane(
         currentSubTab = TweaksSubTab.Main
     }
 
+    val mainScrollState = rememberScrollState()
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
@@ -379,6 +390,7 @@ internal fun SettingsTweaksPane(
             when (subTab) {
                 TweaksSubTab.Main -> {
                     TweaksMainSubPane(
+                        scrollState = mainScrollState,
                         profile = profile,
                         profileValue = profileValue,
                         refreshHz = refreshHz,
@@ -457,16 +469,66 @@ private fun TweaksMainSubPane(
     tweakViewModel: TweakViewModel,
     subTabCardRequesters: Map<TweaksSubTab, FocusRequester>,
     onCardPositioned: (TweaksSubTab) -> Unit,
-    onNavigateToSubTab: (TweaksSubTab) -> Unit
+    onNavigateToSubTab: (TweaksSubTab) -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val scrollState = rememberScrollState()
     zr.darkniusx.ui.component.RegisterGamepadActions(columnScrollState = scrollState)
 
     val refreshRateDropDown = rememberZXDropDownState()
     val rendererDropDown = rememberZXDropDownState()
+
+    val supportedHz = remember(context) {
+        getSupportedRefreshRatesPicker(context)
+            .mapNotNull { it.trim().toIntOrNull() }
+            .distinct()
+            .sorted()
+    }
+    val displayManager = remember(context) {
+        context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    }
+    val readActiveHz: () -> Int = {
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        val raw = display?.mode?.refreshRate ?: display?.refreshRate ?: 0f
+        if (raw > 0f) {
+            val rounded = kotlin.math.round(raw).toInt()
+            supportedHz.minByOrNull { kotlin.math.abs(it - rounded) } ?: rounded
+        } else {
+            tweakViewModel.currentRefreshRate ?: refreshHz
+        }
+    }
+    var liveRefreshHz by remember(context) { mutableStateOf(readActiveHz()) }
+
+    DisposableEffect(displayManager) {
+        if (displayManager == null) return@DisposableEffect onDispose {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    val hz = readActiveHz()
+                    liveRefreshHz = hz
+                    if (tweakViewModel.currentRefreshRate != hz) {
+                        tweakViewModel.currentRefreshRate = hz
+                    }
+                }
+            }
+        }
+        displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { runCatching { displayManager.unregisterDisplayListener(listener) } }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val hz = readActiveHz()
+            if (liveRefreshHz != hz) liveRefreshHz = hz
+            if (tweakViewModel.currentRefreshRate != hz) {
+                tweakViewModel.currentRefreshRate = hz
+            }
+            kotlinx.coroutines.delay(1500L)
+        }
+    }
 
     var isFullModeEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -536,12 +598,13 @@ private fun TweaksMainSubPane(
                     color = scheme.onSurface
                 )
                 Text(
-                    text = "Kernel governor, scheduling optimizations, and hardware accelerators",
+                    text = stringResource(R.string.gamespace_tweaks_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                 )
             }
 
+            // --- 1. Profile Section ---
             if (!isManualMode) {
                 val autoCardShape = RoundedCornerShape(22.dp)
                 Surface(
@@ -577,7 +640,7 @@ private fun TweaksMainSubPane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Auto Mode",
+                                    text = stringResource(R.string.sidepanel_auto_mode),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = scheme.onSurface
                                 )
@@ -599,7 +662,7 @@ private fun TweaksMainSubPane(
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Turn on 'Disable auto mode' in General settings to manually change performance profiles.",
+                                text = stringResource(R.string.gamespace_auto_mode_manual_hint),
                                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                             )
@@ -617,22 +680,19 @@ private fun TweaksMainSubPane(
                 var positions by remember { mutableStateOf(mapOf<String, Pair<Float, Float>>()) }
                 val currentPillPos = positions[currentTarget] ?: (0f to 0f)
 
-                val animatedPillX by animateFloatAsState(
-                    targetValue = currentPillPos.first,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                val motionScheme = MaterialTheme.motionScheme
+                val pillTransition = updateTransition(
+                    targetState = currentPillPos,
+                    label = "GameSpaceProfilePill"
+                )
+                val animatedPillX by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillX"
-                )
-                val animatedPillWidth by animateFloatAsState(
-                    targetValue = currentPillPos.second,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                ) { it.first }
+                val animatedPillWidth by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillWidth"
-                )
+                ) { it.second }
 
                 val containerShape = RoundedCornerShape(22.dp)
                 val pillItemShape = RoundedCornerShape(18.dp)
@@ -767,8 +827,13 @@ private fun TweaksMainSubPane(
                                     color = scheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                val pendingProfileName = when (pendingProfileValue) {
+                                    "1" -> stringResource(R.string.Profile_Performance)
+                                    "3" -> stringResource(R.string.Profile_ECO_mode)
+                                    else -> stringResource(R.string.Profile_Balanced)
+                                }
                                 Text(
-                                    text = "Applying ${when (pendingProfileValue) { "1" -> "Performance"; "3" -> "ECO"; else -> "Balanced" }} profile...",
+                                    text = stringResource(R.string.gamespace_applying_profile, pendingProfileName),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.primary
                                 )
@@ -778,12 +843,13 @@ private fun TweaksMainSubPane(
                 }
             }
 
+            // --- 2. Quick Optimizations ---
             TweaksSectionHeader(stringResource(R.string.section_performance))
 
             val cards = mutableListOf<@Composable () -> Unit>()
             cards.add {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Speed,
+                    icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.perf_lite_mode),
                     summary = stringResource(R.string.perf_lite_mode_desc),
                     checked = tweakViewModel.liteState ?: false,
@@ -829,11 +895,45 @@ private fun TweaksMainSubPane(
                 }
             }
             cards.add {
+                val thermalChecked = tweakViewModel.thermalState ?: false
+                val liveSummary by produceState<String?>(initialValue = null, key1 = thermalChecked) {
+                    if (!thermalChecked) {
+                        value = null
+                        return@produceState
+                    }
+                    value = withContext(Dispatchers.IO) {
+                        val line = Shell.cmd(
+                            "tail -n 1 '/data/adb/.config/DarkniusX/debug/thermal-decisions.jsonl' 2>/dev/null"
+                        ).exec().out.firstOrNull()?.trim()
+                        if (line.isNullOrEmpty() || !line.startsWith("{")) return@withContext null
+                        runCatching {
+                            val obj = org.json.JSONObject(line)
+                            val ctrl = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
+                            val tgt = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
+                            if (ctrl == Int.MIN_VALUE || tgt == Int.MIN_VALUE) return@runCatching null
+                            val mode = obj.optString("mode", "—")
+                            val profile = obj.optString("azenith_profile", "").ifBlank { "balanced" }
+                                .replaceFirstChar { it.uppercase() }
+                            val actuator = obj.optString("actuator_mode", "—").uppercase(java.util.Locale.ROOT)
+                            String.format(
+                                java.util.Locale.ROOT,
+                                "%.1f°C / %.1f°C · %s · %s · %s",
+                                ctrl / 10f,
+                                tgt / 10f,
+                                mode,
+                                profile,
+                                actuator
+                            )
+                        }.getOrNull()
+                    }
+                }
                 SettingsSwitchCard(
                     icon = Icons.Rounded.ThermostatAuto,
                     title = stringResource(R.string.thermalcore_service),
-                    summary = stringResource(R.string.thermalcore_service_desc),
-                    checked = tweakViewModel.thermalState ?: false,
+                    summary = liveSummary?.let { "Active · $it" }
+                        ?: if (thermalChecked) "Active · ${stringResource(R.string.thermalcore_service_merged_desc)}"
+                        else "Off · ${stringResource(R.string.thermalcore_service_merged_desc)}",
+                    checked = thermalChecked,
                     onCheckedChange = { tweakViewModel.updateThermalCore(it) }
                 )
             }
@@ -864,6 +964,7 @@ private fun TweaksMainSubPane(
                 onPositioned = { onCardPositioned(TweaksSubTab.Governors) }
             )
 
+            // --- 3. Display & Rendering Subsystems ---
             TweaksSectionHeader("Display & Rendering")
 
             Column(
@@ -872,12 +973,22 @@ private fun TweaksMainSubPane(
                     .clip(RoundedCornerShape(blockLargeCorner)),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                val currentRrVal = liveRefreshHz.takeIf { it > 0 } ?: tweakViewModel.currentRefreshRate ?: refreshHz
+                val rrSummary = if (isMultiRefreshRate) {
+                    stringResource(R.string.refreshrates_desc)
+                } else {
+                    if (currentRrVal > 0) "Only $currentRrVal Hz supported on this display"
+                    else "Single refresh rate display"
+                }
                 SettingsActionCard(
                     icon = Icons.Rounded.WebStories,
                     title = stringResource(R.string.refreshrates),
-                    summary = stringResource(R.string.refreshrates_desc),
-                    trailingBadge = "${tweakViewModel.currentRefreshRate ?: refreshHz} Hz",
-                    onClick = { refreshRateDropDown.show() },
+                    summary = rrSummary,
+                    trailingBadge = "$currentRrVal Hz",
+                    isLoading = tweakViewModel.isRefreshRateLoading,
+                    enabled = isMultiRefreshRate,
+                    onClick = { if (isMultiRefreshRate) refreshRateDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(refreshRateDropDown),
                     shape = blockTopShape
                 )
@@ -885,8 +996,9 @@ private fun TweaksMainSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.SettingsSuggest,
                     title = stringResource(R.string.renderengine),
-                    summary = "HWUI 2D graphics hardware compositing pipeline",
+                    summary = stringResource(R.string.gamespace_renderer_hwui_desc),
                     trailingBadge = formatRendererLabel(context, tweakViewModel.currentRenderer ?: "default"),
+                    isLoading = tweakViewModel.isRendererLoading,
                     onClick = { rendererDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(rendererDropDown),
                     shape = blockMiddleShape
@@ -895,7 +1007,7 @@ private fun TweaksMainSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Palette,
                     title = stringResource(R.string.color_scheme),
-                    summary = "Display surface color calibration and hardware saturation",
+                    summary = stringResource(R.string.gamespace_color_calibration_desc),
                     trailingBadge = "KCAL",
                     onClick = { onNavigateToSubTab(TweaksSubTab.DisplayColor) },
                     focusRequester = subTabCardRequesters[TweaksSubTab.DisplayColor],
@@ -904,6 +1016,7 @@ private fun TweaksMainSubPane(
                 )
             }
 
+            // --- 4. Advanced Hardware Subsystems ---
             TweaksSectionHeader(stringResource(R.string.section_addons))
 
             Column(
@@ -949,7 +1062,7 @@ private fun TweaksMainSubPane(
         }
 
         val refreshRates = remember(context) { getSupportedRefreshRatesPicker(context) }
-        val currentRateStr = (tweakViewModel.currentRefreshRate ?: refreshHz).toString()
+        val currentRateStr = (liveRefreshHz.takeIf { it > 0 } ?: tweakViewModel.currentRefreshRate ?: refreshHz).toString()
         ZXDropDownMenu(
             state = refreshRateDropDown,
             options = refreshRates,
@@ -983,6 +1096,9 @@ private fun TweaksMainSubPane(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Subpane 1: Bypass Charging
+// ---------------------------------------------------------------------------
 @Composable
 private fun BypassChargingSubPane(
     firstFocusRequester: FocusRequester,
@@ -1158,6 +1274,7 @@ private fun BypassChargingSubPane(
                 onBackClick = onBackClick
             )
 
+            // Live Telemetry Card
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -1172,7 +1289,7 @@ private fun BypassChargingSubPane(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "CAPACITY",
+                            text = stringResource(R.string.gamespace_battery_capacity),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -1184,7 +1301,7 @@ private fun BypassChargingSubPane(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "TEMPERATURE",
+                            text = stringResource(R.string.livemonitor_temp_title).uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -1196,12 +1313,12 @@ private fun BypassChargingSubPane(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "POWER STATE",
+                            text = stringResource(R.string.gamespace_power_state),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
                         Text(
-                            text = if (isCharging) "Plugged In" else "Discharging",
+                            text = if (isCharging) stringResource(R.string.gamespace_power_plugged_in) else stringResource(R.string.gamespace_power_discharging),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (isCharging) scheme.primary else scheme.onSurface
                         )
@@ -1209,6 +1326,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
+            // Setup Required Banner
             if (isNeedSetup) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1229,7 +1347,7 @@ private fun BypassChargingSubPane(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Initial Hardware Setup Required",
+                                text = stringResource(R.string.gamespace_hardware_setup_required),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onTertiaryContainer
                             )
@@ -1243,6 +1361,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
+            // Unsupported Hardware Banner
             if (isUnsupported) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1263,7 +1382,7 @@ private fun BypassChargingSubPane(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Hardware Unsupported",
+                                text = stringResource(R.string.gamespace_hardware_unsupported),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onErrorContainer
                             )
@@ -1277,6 +1396,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
+            // Controls Section
             TweaksSectionHeader("Standby Charge Controls")
 
             Column(
@@ -1346,6 +1466,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
+            // Hardware Configuration Section
             TweaksSectionHeader("Hardware Node Configuration")
 
             Column(
@@ -1357,9 +1478,9 @@ private fun BypassChargingSubPane(
                 val nodePathDesc = availableNodes.find { it.first == bypassPath }?.second
                 SettingsActionCard(
                     icon = Icons.Rounded.Cable,
-                    title = "Hardware Standby Node",
+                    title = stringResource(R.string.gamespace_hardware_standby_node),
                     summary = when {
-                        isNeedSetup -> "Tap to bind from ${availableNodes.size} detected nodes or scan below"
+                        isNeedSetup -> stringResource(R.string.gamespace_standby_nodes_detected, availableNodes.size)
                         isUnsupported -> "No supported charging switch nodes detected"
                         else -> "$bypassPath${if (nodePathDesc != null) " ($nodePathDesc)" else ""}"
                     },
@@ -1379,9 +1500,9 @@ private fun BypassChargingSubPane(
                 if (isConfigured) {
                     SettingsActionCard(
                         icon = Icons.Rounded.Power,
-                        title = "Test Cutoff on [$bypassPath]",
-                        summary = activeNodeTestFeedback ?: "Execute 10-second hardware cutoff test on current node",
-                        trailingBadge = if (isTestingActiveNode) "Testing..." else "Test Node",
+                        title = stringResource(R.string.gamespace_test_cutoff_title, bypassPath),
+                        summary = activeNodeTestFeedback ?: stringResource(R.string.gamespace_test_cutoff_desc),
+                        trailingBadge = if (isTestingActiveNode) stringResource(R.string.gamespace_testing) else stringResource(R.string.gamespace_test_node),
                         enabled = isCharging && !isTestingActiveNode && !isRunningDiagnostic,
                         onClick = {
                             isTestingActiveNode = true
@@ -1423,6 +1544,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
+            // Hardware Diagnostics Section
             TweaksSectionHeader("Hardware Diagnostics")
 
             Column(
@@ -1433,13 +1555,13 @@ private fun BypassChargingSubPane(
             ) {
                 SettingsActionCard(
                     icon = Icons.AutoMirrored.Rounded.ManageSearch,
-                    title = "Run Compatibility Diagnostics",
+                    title = stringResource(R.string.gamespace_run_diagnostics),
                     summary = when {
-                        !isCharging -> "Connect charger to run diagnostic probe"
+                        !isCharging -> stringResource(R.string.gamespace_connect_charger_diagnostics)
                         isRunningDiagnostic -> "Probing charging nodes (10s per candidate)..."
                         else -> "Automatically test 78 hardware nodes to find working cutoff"
                     },
-                    trailingBadge = if (isRunningDiagnostic) "Testing..." else "Start Diagnostic",
+                    trailingBadge = if (isRunningDiagnostic) stringResource(R.string.gamespace_testing) else "Start Diagnostic",
                     enabled = isCharging && !isRunningDiagnostic && !isTestingActiveNode,
                     onClick = { runCompatibilityCheck() },
                     shape = if (diagnosticLogs.isNotEmpty() && showConsole) blockTopShape else blockSingleShape
@@ -1491,7 +1613,7 @@ private fun BypassChargingSubPane(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Close",
+                                        contentDescription = stringResource(R.string.common_close),
                                         tint = scheme.onSurface,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1533,6 +1655,7 @@ private fun BypassChargingSubPane(
             maxWidth = 460.dp
         )
 
+    // Found Working Node Confirmation Dialog
     var lastFoundWorkingNode by remember { mutableStateOf("") }
     foundWorkingNode?.let { lastFoundWorkingNode = it }
     val applyRequester = remember { FocusRequester() }
@@ -1623,6 +1746,9 @@ private fun BypassChargingSubPane(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Subpane 2: Governors & Schedulers
+// ---------------------------------------------------------------------------
 @Composable
 private fun GovernorsSubPane(
     tweakViewModel: TweakViewModel,
@@ -1658,10 +1784,11 @@ private fun GovernorsSubPane(
         ) {
             TweaksSubTabHeader(
                 title = stringResource(R.string.gov_settings),
-                subtitle = "CPU frequency scaling, I/O schedulers, and GPU driver policies",
+                subtitle = stringResource(R.string.gamespace_governor_subtitle),
                 onBackClick = onBackClick
             )
 
+            // --- CPU Scaling Section ---
             TweaksSectionHeader(stringResource(R.string.default_cpu_gov))
 
             Column(
@@ -1710,6 +1837,7 @@ private fun GovernorsSubPane(
                 )
             }
 
+            // --- I/O Schedulers Section ---
             TweaksSectionHeader(stringResource(R.string.io_settings))
 
             Column(
@@ -1721,7 +1849,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Layers,
                     title = stringResource(R.string.balanced_io_scheduler),
-                    summary = "Storage queue scheduler applied in Balanced profile",
+                    summary = stringResource(R.string.gamespace_io_balanced_desc),
                     trailingBadge = tweakViewModel.balancedIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) balancedIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(balancedIODropDown),
@@ -1731,7 +1859,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.performance_io_scheduler),
-                    summary = "Storage queue scheduler applied in Performance profile",
+                    summary = stringResource(R.string.gamespace_io_performance_desc),
                     trailingBadge = tweakViewModel.performanceIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) performanceIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(performanceIODropDown),
@@ -1741,7 +1869,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Speed,
                     title = stringResource(R.string.powersave_io_scheduler),
-                    summary = "Storage queue scheduler applied in Powersave profile",
+                    summary = stringResource(R.string.gamespace_io_powersave_desc),
                     trailingBadge = tweakViewModel.powersaveIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) powersaveIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(powersaveIODropDown),
@@ -1749,6 +1877,7 @@ private fun GovernorsSubPane(
                 )
             }
 
+            // --- Mali GPU Governors (If Available) ---
             if (tweakViewModel.isMaliGpuAvailable == true && maliGovs.isNotEmpty()) {
                 TweaksSectionHeader("Mali GPU Governors")
 
@@ -1761,7 +1890,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.DeveloperBoard,
                         title = stringResource(R.string.balanced_mali_gov),
-                        summary = "Mali driver governor applied in Balanced profile",
+                        summary = stringResource(R.string.gamespace_mali_balanced_desc),
                         trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { balancedMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
@@ -1771,7 +1900,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.Bolt,
                         title = stringResource(R.string.performance_mali_gov),
-                        summary = "Mali driver governor applied in Performance profile",
+                        summary = stringResource(R.string.gamespace_mali_performance_desc),
                         trailingBadge = tweakViewModel.performanceMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { performanceMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(performanceMaliDropDown),
@@ -1781,7 +1910,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.Speed,
                         title = stringResource(R.string.powersave_mali_gov),
-                        summary = "Mali driver governor applied in Powersave profile",
+                        summary = stringResource(R.string.gamespace_mali_powersave_desc),
                         trailingBadge = tweakViewModel.powersaveMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { powersaveMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(powersaveMaliDropDown),
@@ -1850,6 +1979,9 @@ private fun GovernorsSubPane(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Subpane 3: Preferenced Tweaks
+// ---------------------------------------------------------------------------
 @Composable
 private fun PreferencedTweaksSubPane(
     firstFocusRequester: FocusRequester,
@@ -1873,17 +2005,11 @@ private fun PreferencedTweaksSubPane(
     var disableTrace by remember { mutableStateOf(false) }
     var disableLogd by remember { mutableStateOf(false) }
     var maliSched by remember { mutableStateOf(false) }
-    var pendingRebootAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingRebootAction = apply
-        } else {
-            apply()
-        }
-    }
+    val revertVersion by RebootManager.revertVersion.collectAsState()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revertVersion) {
+        RebootManager.refreshModuleFlag()
         withContext(Dispatchers.IO) {
             isFullModeEnabled = DebugUtils.isFullModeEnabled()
             val cfg = ConfigUtils.load()
@@ -1916,15 +2042,13 @@ private fun PreferencedTweaksSubPane(
             focusRequester = firstFocusRequester,
             onPositioned = onFirstPositioned,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_schedtunes", isChecked) {
-                    schedTunes = isChecked
-                    ConfigUtils.setBool("schedtunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
-                    if (isChecked && waltTunes) {
-                        waltTunes = false
-                        ConfigUtils.setBool("walttunes", false)
-                        RebootManager.checkAgainstBaseline("pref_walttunes", false)
-                    }
+                schedTunes = isChecked
+                ConfigUtils.setBool("schedtunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
+                if (isChecked && waltTunes) {
+                    waltTunes = false
+                    ConfigUtils.setBool("walttunes", false)
+                    RebootManager.checkAgainstBaseline("pref_walttunes", false)
                 }
             },
             shape = shape
@@ -1939,15 +2063,13 @@ private fun PreferencedTweaksSubPane(
             checked = waltTunes,
             enabled = isSnapdragon,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_walttunes", isChecked) {
-                    waltTunes = isChecked
-                    ConfigUtils.setBool("walttunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
-                    if (isChecked && schedTunes) {
-                        schedTunes = false
-                        ConfigUtils.setBool("schedtunes", false)
-                        RebootManager.checkAgainstBaseline("pref_schedtunes", false)
-                    }
+                waltTunes = isChecked
+                ConfigUtils.setBool("walttunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
+                if (isChecked && schedTunes) {
+                    schedTunes = false
+                    ConfigUtils.setBool("schedtunes", false)
+                    RebootManager.checkAgainstBaseline("pref_schedtunes", false)
                 }
             },
             shape = shape
@@ -1961,11 +2083,9 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.sfl_latency_desc),
             checked = sflState,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_SFL", isChecked) {
-                    sflState = isChecked
-                    ConfigUtils.setBool("sfl", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
-                }
+                sflState = isChecked
+                ConfigUtils.setBool("sfl", isChecked)
+                RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
             },
             shape = shape
         )
@@ -1979,11 +2099,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.jit_compilation_desc),
                 checked = jitState,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_justintime", isChecked) {
-                        jitState = isChecked
-                        ConfigUtils.setBool("justintime", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
-                    }
+                    jitState = isChecked
+                    ConfigUtils.setBool("justintime", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
                 },
                 shape = shape
             )
@@ -1996,11 +2114,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_trace_desc),
                 checked = disableTrace,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_disabletrace", isChecked) {
-                        disableTrace = isChecked
-                        ConfigUtils.setBool("disable_trace", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
-                    }
+                    disableTrace = isChecked
+                    ConfigUtils.setBool("disable_trace", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
                 },
                 shape = shape
             )
@@ -2013,11 +2129,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_logging_desc),
                 checked = disableLogd,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_logd", isChecked) {
-                        disableLogd = isChecked
-                        ConfigUtils.setBool("kill_logd", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_logd", isChecked)
-                    }
+                    disableLogd = isChecked
+                    ConfigUtils.setBool("kill_logd", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_logd", isChecked)
                 },
                 shape = shape
             )
@@ -2032,11 +2146,9 @@ private fun PreferencedTweaksSubPane(
             checked = maliSched,
             enabled = isMediaTek,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_malisched", isChecked) {
-                    maliSched = isChecked
-                    ConfigUtils.setBool("mali_sched", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
-                }
+                maliSched = isChecked
+                ConfigUtils.setBool("mali_sched", isChecked)
+                RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
             },
             shape = shape
         )
@@ -2051,7 +2163,7 @@ private fun PreferencedTweaksSubPane(
     ) {
         TweaksSubTabHeader(
             title = stringResource(R.string.prefs),
-            subtitle = "Kernel energy models, latency mitigations, and runtime tunables",
+            subtitle = stringResource(R.string.gamespace_advanced_tweaks_subtitle),
             onBackClick = onBackClick
         )
 
@@ -2074,102 +2186,11 @@ private fun PreferencedTweaksSubPane(
             }
         }
     }
-
-    val noRequester = remember { FocusRequester() }
-    val confirmRequester = remember { FocusRequester() }
-    val confirmRebootAction = {
-        AudioUtil.playOk(context)
-        pendingRebootAction?.invoke()
-        pendingRebootAction = null
-    }
-    val dismissRebootAction = {
-        AudioUtil.playCancel(context)
-        pendingRebootAction = null
-    }
-
-    GameSpaceDialog(
-        visible = pendingRebootAction != null,
-        overlayTag = "PrefTweaksRebootDialog",
-        onDismiss = { pendingRebootAction = null },
-        spec = DialogSpec(
-            minWidth = 360.dp,
-            maxWidth = 480.dp,
-            cornerRadius = 24.dp,
-            contentPadding = 20.dp
-        )
-    ) {
-        LaunchedEffect(pendingRebootAction) {
-            if (pendingRebootAction != null &&
-                (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected)
-            ) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-            }
-            Text(
-                text = stringResource(R.string.reboot_required_content),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = dismissRebootAction,
-                    colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier
-                        .focusRequester(noRequester)
-                        .focusProperties { right = confirmRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = dismissRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.no), color = scheme.outline)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = confirmRebootAction,
-                    modifier = Modifier
-                        .focusRequester(confirmRequester)
-                        .focusProperties { left = noRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = confirmRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.yes))
-                }
-            }
-        }
-    }
 }
 
+// ---------------------------------------------------------------------------
+// Subpane 4: MediaTek FPSGO & GED
+// ---------------------------------------------------------------------------
 @Composable
 private fun FpsGoSubPane(
     firstFocusRequester: FocusRequester,
@@ -2199,7 +2220,7 @@ private fun FpsGoSubPane(
     ) {
         TweaksSubTabHeader(
             title = stringResource(R.string.str_fpsgo_settings),
-            subtitle = "MediaTek kernel frame rate governor and event driver",
+            subtitle = stringResource(R.string.gamespace_fpsgo_driver_desc),
             onBackClick = onBackClick
         )
 
@@ -2240,6 +2261,9 @@ private fun FpsGoSubPane(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Subpane 5: Display Color Calibration
+// ---------------------------------------------------------------------------
 @Composable
 private fun DisplayColorSubPane(
     firstFocusRequester: FocusRequester,
@@ -2265,7 +2289,9 @@ private fun DisplayColorSubPane(
 
     val isCustomMode = selectedPreset == ColorPreset.CUSTOM || matchingPreset == null
 
-    // Debounce SurfaceFlinger root shell calls while dragging so each drag forks once.
+    // Each slider frame used to fork a root `service call SurfaceFlinger`.
+    // Debounce so a drag results in one call once the value settles, instead
+    // of one shell process per recomposition.
     val applyScope = rememberCoroutineScope()
     var rgbJob by remember { mutableStateOf<Job?>(null) }
     var satJob by remember { mutableStateOf<Job?>(null) }
@@ -2476,6 +2502,9 @@ private fun DisplayColorSubPane(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Shared Components & Dialogs
+// ---------------------------------------------------------------------------
 @Composable
 private fun TweaksSectionHeader(text: String) {
     Text(
@@ -2516,7 +2545,7 @@ private fun TweaksSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2598,7 +2627,7 @@ private fun FreqOffsetSliderCard(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "CPU frequency throttling headroom offset",
+                            text = stringResource(R.string.gamespace_freq_offset_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                         )

@@ -18,6 +18,7 @@ package zr.darkniusx.ui.gamespace
 
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,6 +33,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -60,8 +65,9 @@ private const val VEIL_COLS = 72
 private const val VEIL_ROWS = 28
 
 /**
- * Pre-allocated 3D Fresnel silk mesh using analytic normals (`dP/dx x dP/dz0`) to avoid faceting.
- * Rendered in a single `drawVertices(TRIANGLES)` call with no per-frame allocations.
+ * Single high-resolution zero-allocation 3D translucent Fresnel silk sheet evaluated in one
+ * cache-friendly pass using exact analytic surface derivatives `dP/dx x dP/dz0` (no discrete
+ * neighbor faceting). Submitted in one GPU `drawVertices(TRIANGLES)` call.
  */
 private class SilkSheetLayer(
     private val cols: Int,
@@ -253,6 +259,10 @@ private class SilkSheetLayer(
     }
 }
 
+/**
+ * Dual-layer HD 3D Fresnel silk renderer (96x40 primary sheet + 72x28 counter-phase gossamer veil)
+ * with anti-aliased dithering and exact analytic normals.
+ */
 private class Ps3SilkWaveMesh {
     private val primaryLayer = SilkSheetLayer(PRIMARY_COLS, PRIMARY_ROWS)
     private val veilLayer = SilkSheetLayer(VEIL_COLS, VEIL_ROWS)
@@ -274,6 +284,7 @@ private class Ps3SilkWaveMesh {
         val hm = hubMorph.coerceIn(0f, 1f)
         val flowT = timeSec * 0.52f
 
+        // Secondary gossamer veil slightly offset in phase & depth for lush liquid-silk layering
         veilLayer.updateAndDraw(
             canvas = canvas,
             paint = paint,
@@ -291,6 +302,7 @@ private class Ps3SilkWaveMesh {
             opacityScale = 0.52f
         )
 
+        // Primary HD 96x40 silk sheet
         primaryLayer.updateAndDraw(
             canvas = canvas,
             paint = paint,
@@ -310,9 +322,221 @@ private class Ps3SilkWaveMesh {
     }
 }
 
+/**
+ * Hardware-safe 2D `Path` PS3 XMB silk ribbon fallback for Android 13 and below (API <= 33).
+ * Uses the exact same 3D silk projection & Fresnel math as [SilkSheetLayer], rendered as
+ * thin overlapping translucent `Path` ribbons instead of `Canvas.drawVertices(TRIANGLES)` so
+ * it matches the 3D mesh silhouette & silky folds without triggering native Skia/Mali crashes.
+ */
+private class LegacySilkWave2D {
+    private val cols = 56
+    private val strips = 9
+    private val stripPath = Path()
+    private val ridgePath = Path()
+    private val xRows = Array(strips + 1) { FloatArray(cols) }
+    private val yRows = Array(strips + 1) { FloatArray(cols) }
+    private val rowAlpha = FloatArray(strips + 1)
+
+    private fun drawSheet(
+        scope: DrawScope,
+        w: Float,
+        h: Float,
+        flowT: Float,
+        opacity: Float,
+        hm: Float,
+        primary: Color,
+        tertiary: Color,
+        phaseOffset: Float,
+        speedMul: Float,
+        verticalShift: Float,
+        widthScale: Float,
+        opacityScale: Float
+    ) {
+        val t = flowT * speedMul
+        val tiltSlope = 0.058f + (0.030f - 0.058f) * hm
+        val k1 = 5.67726f * 0.306001f
+        val k2 = (2.82755f + (3.20f - 2.82755f) * hm) * 1.05f
+        val g1 = k1 * 1.4f
+        val g2 = 2.82755f + (3.20f - 2.82755f) * hm
+        val gz = 2.88782f
+        val fx = 1.60f
+        val fz = 1.50f
+        val af = 0.145f * widthScale
+        val azAmp = 0.18f * widthScale
+        val perturb = 0.022f + 0.050f * hm
+        val baseVeil = (0.028f + 0.026f * hm) * opacityScale
+        val brightness = (0.80f + 0.18f * hm) * opacityScale
+
+        val phi1 = t * 0.44f + phaseOffset
+        val phi2 = -t * 0.30f - phaseOffset * 0.7f
+        val phiF = t * 0.40f + phaseOffset * 1.3f
+        val psi1 = t * 0.52f + phaseOffset
+        val psi2 = -t * 0.36f + phaseOffset * 0.5f
+        val psiZ = t * 0.42f - phaseOffset
+
+        val camZ = 2.85f
+        val halfW = w * 0.5f
+        val centerY = h * (0.58f + verticalShift)
+        val scaleX = w * 0.62f
+        val scaleY = h * 0.38f
+
+        for (r in 0..strips) {
+            val v = r / strips.toFloat()
+            val az = v * 2f - 1f
+            val env = sin(v * PI.toFloat()).coerceIn(0f, 1f)
+            val edgeFade = (env / 0.16f).coerceIn(0f, 1f)
+            val zCos = cos(az * gz + psiZ)
+            val ffdZ = 0.055f * zCos
+            val xs = xRows[r]
+            val ys = yRows[r]
+            var fresnelSum = 0f
+
+            for (c in 0 until cols) {
+                val u = c / (cols - 1f)
+                val ax = u * 2f - 1f
+                val s1 = sin(ax * k1 + phi1)
+                val s2 = sin(ax * k2 + phi2)
+                val sf = sin(ax * fx + az * fz + phiF)
+                val p1 = sin(ax * g1 + psi1)
+                val p2 = cos(ax * g2 + psi2)
+
+                val spineY = 0.14f * s1 + 0.07f * s2 + tiltSlope * ax
+                val foldY = af * env * sf
+                val ffdY = perturb * (p1 * 0.6f + p2 * 0.4f) + ffdZ
+                val py = spineY + foldY + ffdY
+
+                val pz = azAmp * az + 0.075f * env * cos(ax * fx + az * fz + phiF)
+                val invD = 1f / (camZ - pz)
+                xs[c] = halfW + ax * scaleX * invD * camZ
+                ys[c] = centerY - py * scaleY * invD * camZ
+
+                // Soft Fresnel emphasis near the fold edges (matches 3D normal grazing)
+                val tiltApprox = abs(cos(ax * fx + az * fz + phiF))
+                fresnelSum += (0.28f + 0.72f * tiltApprox)
+            }
+            val avgF = (fresnelSum / cols).coerceIn(0f, 1f)
+            // Higher density near fold edges, softer veil in center (authentic PS3 silk look)
+            val edgeBoost = 0.55f + 0.45f * (1f - env)
+            rowAlpha[r] = ((avgF * 0.34f * edgeBoost + baseVeil) * edgeFade * opacity * brightness)
+                .coerceIn(0f, 0.42f)
+        }
+
+        val leftTint = lerp(primary, Color.White, 0.58f)
+        val rightTint = lerp(tertiary, Color.White, 0.58f)
+
+        // Draw thin horizontal silk strips across the projected 3D sheet (zero hard ribbon edges)
+        for (r in 0 until strips) {
+            val a = ((rowAlpha[r] + rowAlpha[r + 1]) * 0.5f).coerceIn(0f, 0.38f)
+            if (a <= 0.004f) continue
+            val xTop = xRows[r]
+            val yTop = yRows[r]
+            val xBot = xRows[r + 1]
+            val yBot = yRows[r + 1]
+
+            stripPath.reset()
+            stripPath.moveTo(xTop[0], yTop[0])
+            for (c in 1 until cols) {
+                stripPath.lineTo(xTop[c], yTop[c])
+            }
+            for (c in cols - 1 downTo 0) {
+                stripPath.lineTo(xBot[c], yBot[c])
+            }
+            stripPath.close()
+
+            scope.drawPath(
+                path = stripPath,
+                brush = Brush.horizontalGradient(
+                    0.0f to leftTint.copy(alpha = a),
+                    1.0f to rightTint.copy(alpha = a),
+                    startX = 0f,
+                    endX = w
+                )
+            )
+        }
+
+        // Subtle luminous silk fold crests along the upper & lower grazing edges
+        val ridgeRows = intArrayOf(1, strips - 1)
+        for (rr in ridgeRows) {
+            val xs = xRows[rr]
+            val ys = yRows[rr]
+            val a = (opacity * 0.32f * opacityScale).coerceIn(0f, 0.45f)
+            ridgePath.reset()
+            ridgePath.moveTo(xs[0], ys[0])
+            for (c in 1 until cols) {
+                ridgePath.lineTo(xs[c], ys[c])
+            }
+            scope.drawPath(
+                path = ridgePath,
+                brush = Brush.horizontalGradient(
+                    0.0f to leftTint.copy(alpha = a * 0.7f),
+                    0.5f to Color.White.copy(alpha = a),
+                    1.0f to rightTint.copy(alpha = a * 0.7f),
+                    startX = 0f,
+                    endX = w
+                ),
+                style = Stroke(width = 1.6f * scope.density, cap = StrokeCap.Round)
+            )
+        }
+    }
+
+    fun draw(
+        scope: DrawScope,
+        w: Float,
+        h: Float,
+        timeSec: Float,
+        opacity: Float,
+        hubMorph: Float,
+        primary: Color,
+        tertiary: Color
+    ) {
+        val hm = hubMorph.coerceIn(0f, 1f)
+        val flowT = timeSec * 0.52f
+
+        // Counter-phase gossamer veil
+        drawSheet(
+            scope = scope,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = tertiary,
+            tertiary = primary,
+            phaseOffset = 1.85f,
+            speedMul = 0.82f,
+            verticalShift = 0.03f,
+            widthScale = 1.18f,
+            opacityScale = 0.55f
+        )
+
+        // Primary silk sheet
+        drawSheet(
+            scope = scope,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = primary,
+            tertiary = tertiary,
+            phaseOffset = 0f,
+            speedMul = 1.0f,
+            verticalShift = 0f,
+            widthScale = 1.0f,
+            opacityScale = 1.0f
+        )
+    }
+}
+
 private fun fract(v: Float): Float = v - floor(v)
 
-/** Per-particle seeds modeled on PS3 XMB `PARTICLES.mnu` distribution and counter-flow ratios. */
+/**
+ * Per-particle seed combining `PlayStation-3-XMB` (`particles.js`) with real `lines.qrc`
+ * `PARTICLES.mnu` physics:
+ * - [flowDir]: ~17.4% counter-flow (`emit neg prob = 0.1739`) vs forward drift.
+ * - [isFarBokeh]: rare soft far-plane bokeh orbs (`size far = 0.874`) vs sharp micro-sparks (`size middle`).
+ * - [seedZ]: `pow(rand, 8) + 0.1` power-law size distribution.
+ */
 private data class WaveParticle(
     val seedX: Float,
     val seedY: Float,
@@ -349,8 +573,11 @@ private fun buildWaveParticles(count: Int): List<WaveParticle> {
 }
 
 /**
- * PS3 XMB-style 3D Fresnel silk wave with optional additive particles.
- * Animation lambdas are read inside `Canvas` draw to avoid per-frame recomposition.
+ * Reusable PS3 XMB-inspired true 3D Fresnel silk mesh ribbon (`drawVertices`) with additive
+ * sparkle particles.
+ *
+ * State channels ([waveTime], [waveAlpha], [particleScatter], [hubMorph]) are read inside the
+ * `Canvas` draw lambda so callers can animate at full frame rate with zero per-frame recomposition.
  */
 @Composable
 fun ZXGameSpaceWaves(
@@ -365,7 +592,9 @@ fun ZXGameSpaceWaves(
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
 ) {
-    val mesh = remember { Ps3SilkWaveMesh() }
+    val useLegacy2dWaves = Build.VERSION.SDK_INT <= Build.VERSION_CODES.TIRAMISU
+    val mesh = remember(useLegacy2dWaves) { if (useLegacy2dWaves) null else Ps3SilkWaveMesh() }
+    val legacyWave = remember(useLegacy2dWaves) { if (useLegacy2dWaves) LegacySilkWave2D() else null }
     val particles = remember(showParticles, particleCount) {
         if (showParticles) buildWaveParticles(particleCount) else emptyList()
     }
@@ -380,20 +609,36 @@ fun ZXGameSpaceWaves(
         val t = waveTime()
 
         if (wAlpha > 0.002f) {
-            mesh.updateAndDraw(
-                canvas = drawContext.canvas.nativeCanvas,
-                w = w,
-                h = h,
-                timeSec = t,
-                opacity = wAlpha,
-                hubMorph = hubMorph(),
-                primary = primaryColor,
-                tertiary = tertiaryColor
-            )
+            if (legacyWave != null) {
+                legacyWave.draw(
+                    scope = this,
+                    w = w,
+                    h = h,
+                    timeSec = t,
+                    opacity = wAlpha,
+                    hubMorph = hubMorph(),
+                    primary = primaryColor,
+                    tertiary = tertiaryColor
+                )
+            } else {
+                mesh?.updateAndDraw(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    w = w,
+                    h = h,
+                    timeSec = t,
+                    opacity = wAlpha,
+                    hubMorph = hubMorph(),
+                    primary = primaryColor,
+                    tertiary = tertiaryColor
+                )
+            }
         }
 
         if (!showParticles || particles.isEmpty()) return@Canvas
 
+        // PS3 XMB sparkle particles (`particles.js` + `PARTICLES.mnu`):
+        // bidirectional wrap flow (17.4% counter-flow), vertical sine spread + subtle buoyancy,
+        // dual-frequency quadratic shimmer, DoF bokeh mix, and additive glow.
         val scatter = particleScatter().coerceIn(0f, 1f)
         val scatterFade = (1f - scatter).coerceIn(0f, 1f)
         val baseVis = if (scatter > 0.001f) {
@@ -492,7 +737,10 @@ fun ZXGameSpaceWaves(
 }
 
 /**
- * Smoothstep angled gradient background derived from the active Material 3 color scheme.
+ * PlayStation 3 XMB-inspired smoothstep angled Material color gradient background.
+ * Mirrors `ps3xmbwave/spline.js` (`g = u * u * (3 - 2 * u)` along an angled axis) using
+ * the active Material 3 color scheme so it adapts automatically to Dynamic Color, Light,
+ * Dark, and AMOLED themes.
  */
 @Composable
 fun ZXGameSpaceWavesGradientBackground(
@@ -553,7 +801,10 @@ fun ZXGameSpaceWavesGradientBackground(
     }
 }
 
-/** Self-animated [ZXGameSpaceWaves] driven by frame clock for use as a live backdrop. */
+/**
+ * Self-animated continuous PS3 XMB Waves stage suitable for use as a live wallpaper option
+ * in `ZXGameSpaceBackdrop`.
+ */
 @Composable
 fun ZXGameSpaceWavesWallpaper(
     modifier: Modifier = Modifier,

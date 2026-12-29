@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import zr.darkniusx.ipc.AZenithIpcClient
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.util.TapHapticState
@@ -51,6 +52,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadProps()
+        observeAutoModeBus()
+    }
+
+    private fun observeAutoModeBus() {
+        viewModelScope.launch {
+            AutoModeBus.changes.collect { state ->
+                // state "1" = auto mode active, "0" = manual. The toggle is
+                // "Disable Auto Mode", so it is checked when auto is off.
+                val disableAuto = state != "1"
+                _uiState.value = _uiState.value.copy(autoMode = disableAuto)
+            }
+        }
     }
 
     private fun loadProps() {
@@ -93,8 +106,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Fires confirm haptic manually when enabling (the window hook still sees false during the click)
-     * and sets [TapHapticState.suppressTap] when disabling so turning feedback off stays silent.
+     * The toggle owns its own feedback instead of leaning on the window hook. Turning it on pulses
+     * through the decor view, which the hook cannot do because the flag is still false while this
+     * runs; turning it off stays silent, and [TapHapticState.suppressTap] stands the hook down so
+     * switching feedback off cannot be the one action that still buzzes.
      */
     fun onTapHapticToggle(enabled: Boolean) {
         if (enabled) fireConfirmHaptic(getApplication())
@@ -121,11 +136,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setAutoMode(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(autoMode = enabled)
         val state = if (enabled) "0" else "1"
-        // Broadcast to HomeViewModel, which holds a separate instance.
+        // Home and Settings are separate ViewModel instances, so the home
+        // screen cannot see this state change on its own. Broadcast it.
         AutoModeBus.notify(state)
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.setBool("auto_mode", !enabled)
-            RootUtils.writeRootFile("/data/adb/.config/DarkniusX/API/current_modes", "$state\n")
+            if (!AZenithIpcClient.setAutoMode(if (enabled) 0 else 1)) {
+                RootUtils.writeRootFile("/data/adb/.config/DarkniusX/API/current_modes", "$state\n")
+            }
         }
     }
 

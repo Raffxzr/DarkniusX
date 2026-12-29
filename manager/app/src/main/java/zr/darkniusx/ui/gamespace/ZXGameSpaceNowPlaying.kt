@@ -47,6 +47,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +77,7 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,8 +93,10 @@ import androidx.compose.ui.input.key.type
 import zr.darkniusx.ui.component.RegisterGamepadActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -101,6 +105,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -110,6 +115,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,12 +124,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -141,6 +149,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -163,6 +172,9 @@ import zr.darkniusx.ui.util.BgmRepeatMode
 import zr.darkniusx.ui.util.BgmTrack
 import zr.darkniusx.ui.util.fireTapHaptic
 
+/**
+ * Adaptive layout modes for the NowPlaying dialog depending on available vertical height.
+ */
 private enum class NowPlayingLayoutMode {
     LARGE,
     EXPANDED,
@@ -170,6 +182,9 @@ private enum class NowPlayingLayoutMode {
     ULTRA_COMPACT
 }
 
+/**
+ * Now Playing dot indicator for the Game Space status bar.
+ */
 @Composable
 internal fun NowPlayingDot(
     visible: Boolean = true,
@@ -242,7 +257,7 @@ internal fun NowPlayingDot(
         prevVisible = visible
 
         if (visible) {
-            // Emerge from the status capsule with a droplet stretch.
+            // Emergence: morph like a fallen water drop separating from status capsule
             isPresent = true
             isExpanded = false
             dropletAlpha.snapTo(1f)
@@ -252,6 +267,7 @@ internal fun NowPlayingDot(
             slotWidthDp.snapTo(0f)
             gapWidthDp.snapTo(0f)
 
+            // Step 1: Open slot and animate droplet out of capsule
             launch {
                 gapWidthDp.animateTo(
                     targetValue = 8f,
@@ -280,6 +296,7 @@ internal fun NowPlayingDot(
                 )
             }
 
+            // Step 2: Liquid stretch & snap squash wobble
             launch {
                 dropletScaleX.animateTo(1.15f, tween(75, easing = FastOutSlowInEasing))
                 onEmergenceImpulse()
@@ -302,14 +319,16 @@ internal fun NowPlayingDot(
                 )
             }
 
+            // Always emerge cleanly as a compact dot on first opening or toggle
             isExpanded = false
         } else {
-            // Collapse back into the status capsule and trigger merge impact.
+            // Dismissal: morph like two water droplets merging into one
             if (isExpanded) {
                 isExpanded = false
                 delay(140L)
             }
 
+            // Move into capsule and collapse slot & gap
             launch {
                 gapWidthDp.animateTo(
                     targetValue = 0f,
@@ -533,7 +552,7 @@ internal fun NowPlayingDot(
                     }
                 }
         ) {
-            // Draw metaball bridge connecting the capsule and droplet during emerge/merge.
+            // Liquid bridge drawn between status capsule and emerging/merging droplet
             val bridgeAlpha = dropletAlpha.value
             if (bridgeAlpha > 0.01f && slotWidthDp.value < 37.5f) {
                 Canvas(
@@ -620,46 +639,47 @@ internal fun NowPlayingDot(
             }
         }
 
-        Surface(
-            shape = CircleShape,
-            color = scheme.surfaceContainerHigh,
-            modifier = Modifier
-                .requiredHeight(38.dp)
-                .then(
-                    if (slotWidthDp.value < 37.5f) {
-                        Modifier.requiredWidth(38.dp)
-                    } else {
-                        Modifier.wrapContentWidth()
-                    }
-                )
-                .graphicsLayer {
-                    scaleX = bounceScale.value * dropletScaleX.value
-                    scaleY = bounceScale.value * dropletScaleY.value
-                    translationX = dropletOffsetX.value
-                    translationY = bounceOffsetY.value
-                    alpha = bounceAlpha.value * dropletAlpha.value
-                    transformOrigin = if (isPanelOpen || wasPanelOpen) TransformOrigin(1f, 0.5f) else TransformOrigin(0.5f, 0.5f)
-                }
-                .clip(CircleShape)
-                .then(
-                    if (!isPanelOpen && gamepadFocusable) {
-                        Modifier
-                            .gamepadFocusOutline(shape = CircleShape, register = true)
-                            .clickable {
-                                AudioUtil.playOk(context)
-                                onOpenPanel()
-                            }
-                    } else if (!isPanelOpen) {
-                        // Use pointerInput so the top-bar chip never becomes a focus target.
-                        Modifier.pointerInput(onOpenPanel) {
-                            detectTapGestures {
-                                AudioUtil.playOk(context)
-                                onOpenPanel()
-                            }
+            Surface(
+                shape = CircleShape,
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .requiredHeight(38.dp)
+                    .then(
+                        if (slotWidthDp.value < 37.5f) {
+                            Modifier.requiredWidth(38.dp)
+                        } else {
+                            Modifier.wrapContentWidth()
                         }
-                    } else Modifier
-                )
-        ) {
+                    )
+                    .graphicsLayer {
+                        scaleX = bounceScale.value * dropletScaleX.value
+                        scaleY = bounceScale.value * dropletScaleY.value
+                        translationX = dropletOffsetX.value
+                        translationY = bounceOffsetY.value
+                        alpha = bounceAlpha.value * dropletAlpha.value
+                        transformOrigin = if (isPanelOpen || wasPanelOpen) TransformOrigin(1f, 0.5f) else TransformOrigin(0.5f, 0.5f)
+                    }
+                    .clip(CircleShape)
+                    .then(
+                        if (!isPanelOpen && gamepadFocusable) {
+                            Modifier
+                                .gamepadFocusOutline(shape = CircleShape, register = true)
+                                .clickable {
+                                    AudioUtil.playOk(context)
+                                    onOpenPanel()
+                                }
+                        } else if (!isPanelOpen) {
+                            // Top-bar now-playing chip: tap via pointerInput so it
+                            // never becomes a focus target at all.
+                            Modifier.pointerInput(onOpenPanel) {
+                                detectTapGestures {
+                                    AudioUtil.playOk(context)
+                                    onOpenPanel()
+                                }
+                            }
+                        } else Modifier
+                    )
+            ) {
             Row(
                 modifier = Modifier
                     .padding(horizontal = 4.dp)
@@ -789,6 +809,17 @@ internal fun NowPlayingDot(
                                 },
                             contentScale = ContentScale.Crop
                         )
+                    } else if (displayedTrack.isDefault) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_launcher_monochrome),
+                            contentDescription = displayedTrack.title,
+                            tint = scheme.primary,
+                            modifier = Modifier
+                                .size(17.dp)
+                                .graphicsLayer {
+                                    rotationZ = (jacketRotation.floatValue * 72f) % 360f
+                                }
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
@@ -804,13 +835,16 @@ internal fun NowPlayingDot(
                 }
             }
         }
+        }
     }
-}
 }
 }
 
 /**
- * Floating Now Playing panel anchored to the status bar dot, adapting layout to available height.
+ * Floating morphing dialog for Now Playing.
+ * Morphs smoothly from the status dot using an overshoot spring animation.
+ * Adaptively fits and re-layouts dynamically based on screen scale and height.
+ * The playlist opens UPWARDS covering controls, preserving vertical space.
  */
 @Composable
 internal fun NowPlayingPanelOverlay(
@@ -858,95 +892,102 @@ internal fun NowPlayingPanelOverlay(
         modifier = Modifier.fillMaxSize(),
         firstFocusRequester = playPauseRequester
     ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val screenWidth = maxWidth
-        val screenHeight = maxHeight
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val screenWidth = maxWidth
+            val screenHeight = maxHeight
 
-        val margin = 12.dp
-        val dotTopDp = anchor?.let { with(density) { it.bottom.toDp() } } ?: 54.dp
-        val dotCenterXDp = anchor?.let { with(density) { it.center.x.toDp() } } ?: (screenWidth - endSafePad - 19.dp)
-        val dotRightDp = anchor?.let { with(density) { it.right.toDp() } } ?: (screenWidth - endSafePad)
+            val margin = 12.dp
+            val dotTopDp = anchor?.let { with(density) { it.bottom.toDp() } } ?: 54.dp
+            val dotCenterXDp = anchor?.let { with(density) { it.center.x.toDp() } } ?: (screenWidth - endSafePad - 19.dp)
+            val dotRightDp = anchor?.let { with(density) { it.right.toDp() } } ?: (screenWidth - endSafePad)
 
-        val dialogTop = (dotTopDp + 8.dp).coerceIn(8.dp, screenHeight - 120.dp)
-        val availableHeight = (screenHeight - dialogTop - margin).coerceAtLeast(100.dp)
+            val dialogTop = (dotTopDp + 8.dp).coerceIn(8.dp, screenHeight - 120.dp)
+            val availableHeight = (screenHeight - dialogTop - margin).coerceAtLeast(100.dp)
 
-        val layoutMode = when {
-            availableHeight < 150.dp -> NowPlayingLayoutMode.ULTRA_COMPACT
-            availableHeight < 240.dp -> NowPlayingLayoutMode.COMPACT
-            availableHeight < 350.dp -> NowPlayingLayoutMode.EXPANDED
-            else -> NowPlayingLayoutMode.LARGE
-        }
+            // Select adaptive layout mode strictly based on available height in Compose DP
+            val layoutMode = when {
+                availableHeight < 150.dp -> NowPlayingLayoutMode.ULTRA_COMPACT
+                availableHeight < 240.dp -> NowPlayingLayoutMode.COMPACT
+                availableHeight < 350.dp -> NowPlayingLayoutMode.EXPANDED
+                else -> NowPlayingLayoutMode.LARGE
+            }
 
-        val dialogWidth = when (layoutMode) {
-            NowPlayingLayoutMode.LARGE -> minOf(360.dp, screenWidth - 24.dp)
-            NowPlayingLayoutMode.EXPANDED -> minOf(350.dp, screenWidth - 24.dp)
-            NowPlayingLayoutMode.COMPACT -> minOf(340.dp, screenWidth - 24.dp)
-            NowPlayingLayoutMode.ULTRA_COMPACT -> minOf(320.dp, screenWidth - 24.dp)
-        }
+            val dialogWidth = when (layoutMode) {
+                NowPlayingLayoutMode.LARGE -> minOf(360.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.EXPANDED -> minOf(350.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.COMPACT -> minOf(340.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.ULTRA_COMPACT -> minOf(320.dp, screenWidth - 24.dp)
+            }
 
-        val idealRight = dotRightDp
-        val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
-        val dialogLeft = clampedRight - dialogWidth
+            val idealRight = dotRightDp
+            val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
+            val dialogLeft = clampedRight - dialogWidth
 
-        val tipFractionX = ((dotCenterXDp - dialogLeft) / dialogWidth).coerceIn(0.1f, 0.9f)
-        val scale = (0.15f + 0.85f * progress).coerceAtLeast(0.01f)
-        val translationY = (1f - progress) * -20f * density.density
-        val contentAlpha = (progress / 0.25f).coerceIn(0f, 1f)
+            // Morphing scale and translation origin pivoted at dot
+            val tipFractionX = ((dotCenterXDp - dialogLeft) / dialogWidth).coerceIn(0.1f, 0.9f)
+            val scale = (0.15f + 0.85f * progress).coerceAtLeast(0.01f)
+            val translationY = (1f - progress) * -20f * density.density
+            val contentAlpha = (progress / 0.25f).coerceIn(0f, 1f)
 
-        // Transparent dismiss backdrop so outside taps close the panel without dimming.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .focusProperties { canFocus = false }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClose
-                )
-        ) {
+            // Fully transparent dismiss layer: Outside click closes the modal without darkening the screen
             Box(
                 modifier = Modifier
-                    .offset(x = dialogLeft, y = dialogTop)
+                    .fillMaxSize()
                     .focusProperties { canFocus = false }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {}
+                        onClick = onClose
                     )
             ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = scheme.surfaceContainerHigh,
-                    shadowElevation = 10.dp,
+                Box(
                     modifier = Modifier
-                        .width(dialogWidth)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = contentAlpha
-                            transformOrigin = TransformOrigin(tipFractionX, 0f)
-                            this.translationY = translationY
-                        }
+                        .offset(x = dialogLeft, y = dialogTop)
+                        .focusProperties { canFocus = false }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
                 ) {
-                    NowPlayingDialogWindow(
-                        layoutMode = layoutMode,
-                        dialogWidth = dialogWidth,
-                        availableHeight = availableHeight,
-                        playPauseRequester = playPauseRequester
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = scheme.surfaceContainerHigh,
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .width(dialogWidth)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = contentAlpha
+                                transformOrigin = TransformOrigin(tipFractionX, 0f)
+                                this.translationY = translationY
+                            }
+                    ) {
+                        NowPlayingDialogWindow(
+                            layoutMode = layoutMode,
+                            dialogWidth = dialogWidth,
+                            availableHeight = availableHeight,
+                            playPauseRequester = playPauseRequester,
+                            onNavigateToAudioSettings = onNavigateToAudioSettings
+                        )
+                    }
                 }
             }
         }
     }
-    }
 }
 
+/**
+ * Manages the player content and the pull-up playlist sheet that opens UPWARDS.
+ */
 @Composable
 private fun NowPlayingDialogWindow(
     layoutMode: NowPlayingLayoutMode,
     dialogWidth: Dp,
     availableHeight: Dp,
-    playPauseRequester: FocusRequester
+    playPauseRequester: FocusRequester,
+    onNavigateToAudioSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -966,7 +1007,7 @@ private fun NowPlayingDialogWindow(
     val durationMs = track.durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
 
-    // 0f = collapsed at bottom, 1f = expanded over the player controls.
+    // Pull-up playlist progress (0f = collapsed at bottom, 1f = fully covering dialog)
     val playlistProgress = remember { Animatable(0f) }
 
     val collapsedHeight = when (layoutMode) {
@@ -994,6 +1035,7 @@ private fun NowPlayingDialogWindow(
             .height(currentCardHeight)
             .clip(RoundedCornerShape(28.dp))
     ) {
+        // LAYER 1: Player controls underneath
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1045,8 +1087,47 @@ private fun NowPlayingDialogWindow(
                     )
                 }
             }
+
+            if (onNavigateToAudioSettings != null && layoutMode == NowPlayingLayoutMode.LARGE) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest,
+                    contentColor = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 12.dp)
+                        .size(32.dp)
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            onActivate = {
+                                AudioUtil.playOk(context)
+                                onNavigateToAudioSettings()
+                            }
+                        )
+                        .clip(CircleShape)
+                        .focusProperties { canFocus = false }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                AudioUtil.playOk(context)
+                                onNavigateToAudioSettings()
+                            }
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.cd_audio_settings),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
         }
 
+        // LAYER 2: Draggable pull-up Playlist Sheet (opens UPWARDS, covering seekbar & controls)
         val currentSheetOffsetY = (totalTravelPx * (1f - playlistProgress.value)).roundToInt()
         val togglePlaylist: () -> Unit = {
             coroutineScope.launch {
@@ -1081,7 +1162,8 @@ private fun NowPlayingDialogWindow(
                 .offset { IntOffset(0, currentSheetOffsetY) }
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
+                // Header & Drag Handle (44 dp) — Box keeps the center drag pill dead-center
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(triggerBarHeight)
@@ -1123,10 +1205,10 @@ private fun NowPlayingDialogWindow(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = togglePlaylist
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        )
                 ) {
                     Row(
+                        modifier = Modifier.align(Alignment.CenterStart),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1145,19 +1227,19 @@ private fun NowPlayingDialogWindow(
                         )
                     }
 
-                    Spacer(Modifier.weight(1f))
-
+                    // Dead-center drag handle pill
                     Box(
                         modifier = Modifier
-                            .width(36.dp)
+                            .align(Alignment.Center)
+                            .width(34.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(scheme.onSurfaceVariant.copy(alpha = 0.45f))
+                            .background(scheme.onSurfaceVariant.copy(alpha = 0.42f))
                     )
 
-                    Spacer(Modifier.weight(1f))
-
+                    // Right trigger action indicator with continuous chevron rotation
                     Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1174,117 +1256,259 @@ private fun NowPlayingDialogWindow(
                             color = scheme.onSurfaceVariant
                         )
                         Icon(
-                            imageVector = if (playlistProgress.value > 0.5f) {
-                                Icons.Rounded.KeyboardArrowDown
-                            } else {
-                                Icons.Rounded.KeyboardArrowUp
-                            },
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
                             contentDescription = null,
                             tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    rotationZ = playlistProgress.value * 180f
+                                }
                         )
                     }
                 }
 
+                // Playlist Track List (visible as sheet is pulled up)
                 if (playlistProgress.value > 0.05f) {
                     val listAlpha = ((playlistProgress.value - 0.1f) / 0.9f).coerceIn(0f, 1f)
-                    LazyColumn(
-                        state = playlistListState,
+                    val showTopFade by remember(playlistListState) {
+                        derivedStateOf { playlistListState.canScrollBackward }
+                    }
+                    val showBottomFade by remember(playlistListState) {
+                        derivedStateOf { playlistListState.canScrollForward }
+                    }
+                    val topFadeAlpha by animateFloatAsState(
+                        targetValue = if (showTopFade) 1f else 0f,
+                        animationSpec = tween(160),
+                        label = "PlaylistTopFade"
+                    )
+                    val bottomFadeAlpha by animateFloatAsState(
+                        targetValue = if (showBottomFade) 1f else 0f,
+                        animationSpec = tween(160),
+                        label = "PlaylistBottomFade"
+                    )
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(horizontal = 12.dp, vertical = 2.dp)
-                            .graphicsLayer { alpha = listAlpha },
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .graphicsLayer { alpha = listAlpha }
                     ) {
-                        items(playlist.size, key = { index -> playlist[index].id }) { index ->
-                            val item = playlist[index]
-                            val isCurrent = item.id == track.id
-                            val itemBg = if (isCurrent) scheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent
-                            val selectTrack: () -> Unit = {
-                                AudioUtil.playOk(context)
-                                BgmManager.selectTrack(context, item)
-                                coroutineScope.launch {
-                                    playlistProgress.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
+                        LazyColumn(
+                            state = playlistListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(playlist.size, key = { index -> playlist[index].id }) { index ->
+                                val item = playlist[index]
+                                val isCurrent = item.id == track.id
+                                val itemBg = if (isCurrent) scheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent
+                                val selectTrack: () -> Unit = {
+                                    AudioUtil.playOk(context)
+                                    BgmManager.selectTrack(context, item)
+                                    // Collapse sheet back down to reveal player controls
+                                    coroutineScope.launch {
+                                        playlistProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
                                         )
-                                    )
+                                    }
                                 }
-                            }
 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = itemBg,
-                                contentColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .gamepadFocusOutline(
-                                        shape = RoundedCornerShape(12.dp),
-                                        register = true,
-                                        onActivate = selectTrack
-                                    )
-                                    .focusProperties { canFocus = false }
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = selectTrack
-                                    )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = itemBg,
+                                    contentColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .gamepadFocusOutline(
+                                            shape = RoundedCornerShape(14.dp),
+                                            register = true,
+                                            onActivate = selectTrack
+                                        )
+                                        .focusProperties { canFocus = false }
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = selectTrack
+                                        )
                                 ) {
-                                    if (isCurrent && isPlaying) {
-                                        NowPlayingBars(color = scheme.primary, modifier = Modifier.size(15.dp))
-                                    } else {
-                                        Icon(
-                                            imageVector = if (item.isDefault) Icons.Rounded.AutoAwesome else Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = when {
-                                                isCurrent -> scheme.primary
-                                                item.isDefault -> scheme.primary.copy(alpha = 0.8f)
-                                                else -> scheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                            },
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isCurrent) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (isCurrent && isPlaying) {
+                                                    NowPlayingBars(color = scheme.onPrimaryContainer, modifier = Modifier.size(14.dp))
+                                                } else if (item.isDefault) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_launcher_monochrome),
+                                                        contentDescription = null,
+                                                        tint = if (isCurrent) scheme.onPrimaryContainer else scheme.primary,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.MusicNote,
+                                                        contentDescription = null,
+                                                        tint = if (isCurrent) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
 
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                fontSize = 11.5.sp,
-                                                lineHeight = 14.sp
-                                            ),
-                                            color = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = item.displayArtist,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
-                                            color = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.8f)
-                                            else scheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 14.sp
+                                                ),
+                                                color = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = item.displayArtist,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                                                color = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                                else scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
 
-                                    if (item.formattedDuration.isNotEmpty()) {
-                                        Text(
-                                            text = item.formattedDuration,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                            color = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.9f)
-                                            else scheme.onSurfaceVariant.copy(alpha = 0.75f)
-                                        )
+                                        if (item.formattedDuration.isNotEmpty()) {
+                                            Text(
+                                                text = item.formattedDuration,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.5.sp,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.9f)
+                                                else scheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                            )
+                                        }
                                     }
                                 }
                             }
+
+                            if (onNavigateToAudioSettings != null && playlist.size <= 1) {
+                                item(key = "add_music_cta") {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = scheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp)
+                                            .gamepadFocusOutline(
+                                                shape = RoundedCornerShape(16.dp),
+                                                register = true,
+                                                onActivate = {
+                                                    AudioUtil.playOk(context)
+                                                    onNavigateToAudioSettings()
+                                                }
+                                            )
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .focusProperties { canFocus = false }
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {
+                                                    AudioUtil.playOk(context)
+                                                    onNavigateToAudioSettings()
+                                                }
+                                            )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = scheme.primaryContainer,
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.LibraryMusic,
+                                                        contentDescription = null,
+                                                        tint = scheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.gamespace_manage_playlist),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.gamespace_manage_playlist_desc),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (topFadeAlpha > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .graphicsLayer { alpha = topFadeAlpha }
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to scheme.surfaceContainerHighest,
+                                            1f to Color.Transparent
+                                        )
+                                    )
+                            )
+                        }
+                        if (bottomFadeAlpha > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(16.dp)
+                                    .graphicsLayer { alpha = bottomFadeAlpha }
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            1f to scheme.surfaceContainerHighest
+                                        )
+                                    )
+                            )
                         }
                     }
                 }
@@ -1292,6 +1516,10 @@ private fun NowPlayingDialogWindow(
         }
     }
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Player Contents (Large, Expanded, Compact, Ultra-Compact)
+// ──────────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun LargePlayerContent(
@@ -1315,9 +1543,10 @@ private fun LargePlayerContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Hero Album Cover Art
         ExpressiveJacket(
             art = albumArt,
             track = track,
@@ -1328,44 +1557,56 @@ private fun LargePlayerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 17.5.sp,
-                    lineHeight = 21.sp,
-                    letterSpacing = (-0.3).sp
-                ),
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    repeatDelayMillis = 1000,
-                    initialDelayMillis = 600,
-                    velocity = 40.dp
+        // Title & Artist with smooth track-change transition
+        AnimatedContent(
+            targetState = track,
+            contentKey = { it.id },
+            transitionSpec = {
+                (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 4 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+            },
+            label = "LargeTrackMetaTransition"
+        ) { targetTrack ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = targetTrack.title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.5.sp,
+                        lineHeight = 21.sp,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        repeatDelayMillis = 1000,
+                        initialDelayMillis = 600,
+                        velocity = 40.dp
+                    )
                 )
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = track.displayArtist,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp
-                ),
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = targetTrack.displayArtist,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp
+                    ),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Spacer(Modifier.height(6.dp))
 
+        // Squiggly seekbar with timestamps
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1413,6 +1654,7 @@ private fun LargePlayerContent(
 
         Spacer(Modifier.height(6.dp))
 
+        // 5-button transport controls
         val repeatIcon = if (repeatMode == BgmRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
         Row(
             modifier = Modifier
@@ -1525,6 +1767,7 @@ private fun ExpandedPlayerContent(
             .fillMaxSize()
             .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 4.dp)
     ) {
+        // Header: Album cover + title + artist (NO X close button)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1538,42 +1781,54 @@ private fun ExpandedPlayerContent(
 
             Spacer(Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        lineHeight = 21.sp,
-                        letterSpacing = (-0.3).sp
-                    ),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        repeatDelayMillis = 1000,
-                        initialDelayMillis = 600,
-                        velocity = 40.dp
+            AnimatedContent(
+                targetState = track,
+                contentKey = { it.id },
+                transitionSpec = {
+                    (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 4 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+                },
+                modifier = Modifier.weight(1f),
+                label = "ExpandedTrackMetaTransition"
+            ) { targetTrack ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = targetTrack.title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            lineHeight = 21.sp,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            repeatDelayMillis = 1000,
+                            initialDelayMillis = 600,
+                            velocity = 40.dp
+                        )
                     )
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = track.displayArtist,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp
-                    ),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = targetTrack.displayArtist,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp
+                        ),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(8.dp))
 
+        // Squiggly seekbar with timestamps
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1621,6 +1876,7 @@ private fun ExpandedPlayerContent(
 
         Spacer(Modifier.height(6.dp))
 
+        // 5-button transport controls
         val repeatIcon = if (repeatMode == BgmRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
         Row(
             modifier = Modifier
@@ -1730,6 +1986,7 @@ private fun CompactPlayerContent(
             .fillMaxSize()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
     ) {
+        // One-line title + artist on left, huge Pause + Next on right (NO X close button)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -1767,6 +2024,7 @@ private fun CompactPlayerContent(
 
             Spacer(Modifier.width(10.dp))
 
+            // Pause button on the right
             ExpressivePlayPauseButton(
                 isPlaying = isPlaying,
                 tint = scheme.onPrimary,
@@ -1783,6 +2041,7 @@ private fun CompactPlayerContent(
 
             Spacer(Modifier.width(6.dp))
 
+            // Next button
             ExpressiveNudgeButton(
                 icon = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.bgm_now_playing_next),
@@ -1802,6 +2061,7 @@ private fun CompactPlayerContent(
 
         Spacer(Modifier.height(5.dp))
 
+        // Seekbar below this one-line layout
         var scrubFraction by remember { mutableStateOf<Float?>(null) }
         val shownFraction = scrubFraction ?: progress
 
@@ -1926,6 +2186,10 @@ private fun UltraCompactPlayerContent(
     }
 }
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Expressive Atoms
+// ──────────────────────────────────────────────────────────────────────────────
+
 @Composable
 private fun ExpressiveJacket(
     art: Bitmap?,
@@ -1953,9 +2217,38 @@ private fun ExpressiveJacket(
         label = "JacketPress"
     )
 
+    val bitmap = art?.let { remember(it) { it.asImageBitmap() } }
+
+    if (bitmap == null && track.isDefault) {
+        MorphBadge(
+            shape = BentoShapes.Cookie12,
+            pressedShape = BentoShapes.SoftBurst,
+            color = scheme.primaryContainer,
+            size = size,
+            engaged = { if (isPressed) 1f else 0f },
+            modifier = Modifier
+                .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                .focusProperties { canFocus = false }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_launcher_monochrome),
+                contentDescription = track.title,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size(if (isLarge) size * 0.56f else size * 0.58f)
+            )
+        }
+        return
+    }
+
     Surface(
         shape = RoundedCornerShape(jacketCorner),
-        color = scheme.surfaceContainerHighest,
+        color = if (bitmap != null) scheme.surfaceContainerHighest else scheme.secondaryContainer,
+        border = if (bitmap != null) BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.25f)) else null,
         shadowElevation = if (isLarge) 6.dp else 0.dp,
         modifier = Modifier
             .size(size)
@@ -1967,7 +2260,6 @@ private fun ExpressiveJacket(
                 onClick = onClick
             )
     ) {
-        val bitmap = art?.let { remember(it) { it.asImageBitmap() } }
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
@@ -1978,10 +2270,10 @@ private fun ExpressiveJacket(
         } else {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = if (track.isDefault) Icons.Rounded.AutoAwesome else Icons.Rounded.MusicNote,
+                    imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
-                    tint = if (track.isDefault) scheme.tertiary else scheme.primary,
-                    modifier = Modifier.size(if (isLarge) size * 0.40f else 24.dp)
+                    tint = scheme.onSecondaryContainer,
+                    modifier = Modifier.size(if (isLarge) size * 0.42f else 24.dp)
                 )
             }
         }
@@ -2099,6 +2391,7 @@ private fun ExpressiveSquigglySeekbar(
         val usableWidth = (size.width - thumbWidthPx).coerceAtLeast(1f)
         val thumbCenterX = (thumbWidthPx / 2f) + (usableWidth * currentFraction)
 
+        // Active squiggly wave (left of vertical-bar thumb)
         val activeEndX = (thumbCenterX - thumbWidthPx / 2f - gapPx).coerceAtLeast(0f)
         if (activeEndX > 0f) {
             val wavePath = Path()
@@ -2117,6 +2410,7 @@ private fun ExpressiveSquigglySeekbar(
             )
         }
 
+        // Inactive flat track + end-stop dot (right of vertical-bar thumb)
         val inactiveStartX = (thumbCenterX + thumbWidthPx / 2f + gapPx).coerceAtMost(size.width)
         val trackEndX = size.width - (strokeWidthPx / 2f)
         if (inactiveStartX < trackEndX) {
@@ -2134,6 +2428,7 @@ private fun ExpressiveSquigglySeekbar(
             )
         }
 
+        // Vertical bar thumb
         drawRect(
             color = activeColor,
             topLeft = Offset(

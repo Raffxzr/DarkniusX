@@ -52,8 +52,9 @@ import zr.darkniusx.ui.component.GamepadStickScroll
 import zr.darkniusx.ui.component.LocalGamepadFocusEnabled
 
 /**
- * Tracks whether the last input was gamepad or touch/keyboard so Search opens
- * the IME for touch/keyboard and keeps it hidden for gamepad.
+ * Tracks the last input source in GameSpace (Gamepad vs Touch/Keyboard) from
+ * real [KeyEvent] / [MotionEvent] source flags so the Search IME opens on touch
+ * or physical keyboard input and stays hidden when Search is opened by gamepad.
  */
 internal object GameSpaceInputSource {
     enum class Source {
@@ -114,8 +115,12 @@ internal object GameSpaceInputSource {
 }
 
 /**
- * Pair [acquire]/[release] in a [DisposableEffect] so cancelled popup animations cannot leak.
- * While [overlayCount] > 0, the base screen disables its focus targets and gamepad shortcuts.
+ * Shared observable overlay registry and focus confinement for all GameSpace popups.
+ *
+ * Every GameSpace popup registers an entry via [acquire] / [release] inside a
+ * [DisposableEffect] pair so a cancelled animation cannot leak. While
+ * [overlayCount] > 0, the base GameSpace screen disables its own focus targets
+ * and suppresses base gamepad shortcuts (ribbon movement, L1/R1, X/Y/Start).
  */
 internal object GameSpaceOverlayState {
     private data class Entry(val token: Any, val name: String)
@@ -128,6 +133,15 @@ internal object GameSpaceOverlayState {
     val isAnyOpen: Boolean
         get() = stack.isNotEmpty()
 
+    /** True when a real popup/dialog overlay is open (ignoring inline Settings subtabs). */
+    val isNonSubtabOverlayOpen: Boolean
+        get() = stack.any { entry ->
+            !entry.name.startsWith("Tweaks:") &&
+                !entry.name.startsWith("Audio:") &&
+                !entry.name.startsWith("Sidepanel:")
+        }
+
+    /** Last focused requester on the base GameSpace screen before any popup opened. */
     var lastBaseRequester: FocusRequester? = null
         private set
 
@@ -175,8 +189,14 @@ internal object GameSpaceOverlayState {
 }
 
 /**
- * Confines gamepad focus to a GameSpace popup while visible, seeding initial focus
- * on open and restoring the base screen's focus when the last overlay closes.
+ * Shared popup focus-confinement container for GameSpace overlays.
+ *
+ * - Increments/decrements [GameSpaceOverlayState] in a [DisposableEffect] pair.
+ * - Enables [LocalGamepadFocusEnabled] inside the popup so [gamepadFocusOutline]
+ *   and `ZenithSlider` (`slider = true`) are active.
+ * - Traps D-pad focus exits with `onExit = { cancelFocusChange() }`.
+ * - Seeds focus on the first control when opened (~500 ms cap) and restores the
+ *   previously focused base element when the last popup closes.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -272,7 +292,12 @@ internal fun GameSpacePopupContainer(
     }
 }
 
-/** Routes right-stick vertical motion to stick scroll and hat/left-stick axes to D-pad repeat. */
+/**
+ * Shared gamepad generic motion handler for GameSpace windows (Activity and Dialog windows).
+ *
+ * Translates right-stick vertical movement ([MotionEvent.AXIS_RZ] / [MotionEvent.AXIS_RY]) into
+ * [GamepadStickScroll.onAxisY] and hat/left-stick axes into [GamepadDirectionRepeat] D-pad events.
+ */
 internal object GameSpaceGamepadMotion {
     const val TRIGGER_THRESHOLD = 0.5f
 
@@ -284,6 +309,7 @@ internal object GameSpaceGamepadMotion {
             return false
         }
 
+        // Right stick vertical scroll (drives registered scroll state in Settings / overlays / dialogs).
         val rz = event.getAxisValue(MotionEvent.AXIS_RZ)
         val ry = event.getAxisValue(MotionEvent.AXIS_RY)
         val vertical = if (kotlin.math.abs(rz) >= kotlin.math.abs(ry)) rz else ry
@@ -293,6 +319,7 @@ internal object GameSpaceGamepadMotion {
             GamepadInput.onDpadKey()
         }
 
+        // Hat takes priority, then the left stick.
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         val stickX = event.getAxisValue(MotionEvent.AXIS_X)
@@ -318,8 +345,12 @@ internal object GameSpaceGamepadMotion {
 }
 
 /**
- * Binds stick/hat motion and synthesized D-pad keys to a [Dialog]'s own root view,
- * since separate dialog windows do not deliver events to [ZXGameSpaceActivity].
+ * Attaches [GameSpaceGamepadMotion.handleStickAndHatMotion] and redirects
+ * [GamepadDirectionRepeat.sendKey] to the current [Dialog] window's root view while composed.
+ *
+ * Separate [Dialog] windows have their own `Window`/`DecorView`, so generic motion events
+ * (left stick, hat switch, right stick) and synthesized D-pad key events never reach
+ * [ZXGameSpaceActivity.dispatchGenericMotionEvent] unless bound to the dialog's view.
  */
 @Composable
 internal fun BindGameSpaceDialogGamepad() {

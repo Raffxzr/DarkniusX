@@ -205,12 +205,13 @@ internal fun SettingsAboutPane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Project information, credits, open-source licenses, and community links",
+                text = stringResource(R.string.gamespace_about_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
         }
 
+        // 1. Hero App Info & Community Links Bento Card
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -277,11 +278,11 @@ internal fun SettingsAboutPane(
                     }
                     val openSupportGroup = {
                         AudioUtil.playOk(context)
-                        uriHandler.openUri("https://github.com/Raffxzr/DarkniusX/issues")
+                        uriHandler.openUri("https://t.me/ArchHavenDisc")
                     }
                     val openUpdateChannel = {
                         AudioUtil.playOk(context)
-                        uriHandler.openUri("https://github.com/Raffxzr/DarkniusX/releases")
+                        uriHandler.openUri("https://t.me/ZeshArch")
                     }
                     if (maxWidth >= 600.dp) {
                         Row(
@@ -350,7 +351,7 @@ internal fun SettingsAboutPane(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_github),
+                                        painter = painterResource(id = R.drawable.ic_telegram),
                                         contentDescription = null,
                                         tint = scheme.primary,
                                         modifier = Modifier.size(18.dp)
@@ -388,7 +389,7 @@ internal fun SettingsAboutPane(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.ic_github),
+                                        painter = painterResource(id = R.drawable.ic_telegram),
                                         contentDescription = null,
                                         tint = scheme.primary,
                                         modifier = Modifier.size(18.dp)
@@ -474,7 +475,7 @@ internal fun SettingsAboutPane(
                                         horizontalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.ic_github),
+                                            painter = painterResource(id = R.drawable.ic_telegram),
                                             contentDescription = null,
                                             tint = scheme.primary,
                                             modifier = Modifier.size(16.dp)
@@ -512,7 +513,7 @@ internal fun SettingsAboutPane(
                                         horizontalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.ic_github),
+                                            painter = painterResource(id = R.drawable.ic_telegram),
                                             contentDescription = null,
                                             tint = scheme.primary,
                                             modifier = Modifier.size(16.dp)
@@ -533,6 +534,7 @@ internal fun SettingsAboutPane(
             }
         }
 
+        // 2. Adaptive Content Split (Stacked on < 800.dp, Two-Column on >= 800.dp)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             if (maxWidth >= 800.dp) {
                 Row(
@@ -540,6 +542,7 @@ internal fun SettingsAboutPane(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Top
                 ) {
+                    // Left Column: Open Source (1 header + 3 cards)
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -585,6 +588,7 @@ internal fun SettingsAboutPane(
                         )
                     }
 
+                    // Right Column: Maintainer & Collaborators (1 header + 3 cards - perfectly matching left)
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -611,7 +615,7 @@ internal fun SettingsAboutPane(
                         DeveloperCreditCard(
                             avatarRes = R.drawable.avatar_liliya,
                             name = stringResource(R.string.str_liliya),
-                            role = stringResource(R.string.str_azenith_creator),
+                            role = stringResource(R.string.str_co_maintainer),
                             githubUrl = "https://github.com/Liliya2727",
                             telegramUrl = "https://t.me/Zexshia",
                             onOpenUrl = { uriHandler.openUri(it) }
@@ -641,6 +645,7 @@ internal fun SettingsAboutPane(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    // Open Source Section (1 header + 3 cards)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = stringResource(R.string.str_open_source).uppercase(),
@@ -683,6 +688,7 @@ internal fun SettingsAboutPane(
                         )
                     }
 
+                    // Maintainer & Collaborators Section (1 header + 3 cards)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${stringResource(R.string.str_maintainer)} & ${stringResource(R.string.str_collaborators)}".uppercase(),
@@ -706,7 +712,7 @@ internal fun SettingsAboutPane(
                         DeveloperCreditCard(
                             avatarRes = R.drawable.avatar_liliya,
                             name = stringResource(R.string.str_liliya),
-                            role = stringResource(R.string.str_azenith_creator),
+                            role = stringResource(R.string.str_co_maintainer),
                             githubUrl = "https://github.com/Liliya2727",
                             telegramUrl = "https://t.me/Zexshia",
                             onOpenUrl = { uriHandler.openUri(it) }
@@ -1270,11 +1276,11 @@ internal fun SettingsAboutPane(
 
 @Composable
 private fun DeveloperCreditCard(
-    avatarRes: Int?,
+    avatarRes: Int,
     name: String,
     role: String,
     githubUrl: String,
-    telegramUrl: String?,
+    telegramUrl: String,
     onOpenUrl: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1296,13 +1302,8 @@ private fun DeveloperCreditCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val avatarPainter = if (avatarRes != null) {
-                painterResource(avatarRes)
-            } else {
-                rememberDrawablePainter(context.applicationInfo.loadIcon(context.packageManager))
-            }
             Image(
-                painter = avatarPainter,
+                painter = painterResource(avatarRes),
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1342,6 +1343,10 @@ private fun DeveloperCreditCard(
                     AudioUtil.playOk(context)
                     onOpenUrl(githubUrl)
                 }
+                val openTelegram = {
+                    AudioUtil.playOk(context)
+                    onOpenUrl(telegramUrl)
+                }
                 Surface(
                     shape = iconBtnShape,
                     color = scheme.surfaceContainerHighest,
@@ -1367,34 +1372,28 @@ private fun DeveloperCreditCard(
                     }
                 }
 
-                if (telegramUrl != null) {
-                    val openTelegram = {
-                        AudioUtil.playOk(context)
-                        onOpenUrl(telegramUrl)
-                    }
-                    Surface(
-                        shape = iconBtnShape,
-                        color = scheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .springPressBounce()
-                            .gamepadFocusOutline(
-                                shape = iconBtnShape,
-                                register = true,
-                                onActivate = openTelegram
-                            )
-                            .clip(iconBtnShape)
-                            .focusProperties { canFocus = false }
-                            .clickable(onClick = openTelegram)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_telegram),
-                                contentDescription = stringResource(R.string.cd_telegram),
-                                modifier = Modifier.size(18.dp),
-                                tint = scheme.primary
-                            )
-                        }
+                Surface(
+                    shape = iconBtnShape,
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .springPressBounce()
+                        .gamepadFocusOutline(
+                            shape = iconBtnShape,
+                            register = true,
+                            onActivate = openTelegram
+                        )
+                        .clip(iconBtnShape)
+                        .focusProperties { canFocus = false }
+                        .clickable(onClick = openTelegram)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_telegram),
+                            contentDescription = stringResource(R.string.cd_telegram),
+                            modifier = Modifier.size(18.dp),
+                            tint = scheme.primary
+                        )
                     }
                 }
             }

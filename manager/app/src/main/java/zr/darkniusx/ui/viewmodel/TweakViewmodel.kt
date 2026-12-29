@@ -66,7 +66,7 @@ class TweakViewModel : ViewModel() {
     var powersaveGovIndex by mutableStateOf<Int?>(null)
     var performanceGovIndex by mutableStateOf<Int?>(null)
     var freqOffsetIndex by mutableStateOf<Float?>(null)
-    val offsetLabels = listOf("Disabled", "90%", "80%", "70%", "60%", "50%", "40%") // Persisted as config values; do not localize.
+    val offsetLabels = listOf("Disabled", "90%", "80%", "70%", "60%", "50%", "40%") // These are used as values for PropertyUtils, so we should keep them as is or map them
 
 
     var availableIOSchedulers by mutableStateOf<List<String>?>(null)
@@ -78,7 +78,14 @@ class TweakViewModel : ViewModel() {
     var isMaliGpuAvailable by mutableStateOf<Boolean?>(null)
     var availableMaliGovernors by mutableStateOf<List<String>?>(null)
 
-    /** Whitelist kernel node tokens before interpolating them into Shell.cmd arguments. */
+    /**
+     * These three lists are interpolated into `Shell.cmd` argument strings for the
+     * module's own CLI, so an entry that is not a bare token would be able to
+     * break out of the argument. The kernel writes them, but they are still file
+     * contents: filter at the point of parsing rather than trusting the source.
+     * Only [A-Za-z0-9._+-] is allowed, which covers every governor, I/O
+     * scheduler and Mali governor name in use.
+     */
     private val SAFE_NODE_TOKEN = Regex("[A-Za-z0-9._+-]+")
 
     private fun parseNodeTokens(raw: String): List<String> =
@@ -142,6 +149,7 @@ class TweakViewModel : ViewModel() {
     
     
     private val APPLIST_BACKUP_KEY = "__DARKNIUSX_APPLIST_DATA__"
+    private val LEGACY_APPLIST_BACKUP_KEY = "__AZENITH_APPLIST_DATA__"
     private val APPLIST_PATH = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json"
     private val TOOLS_BACKUP_KEY = "__DARKNIUSX_TOOLS_DATA__"
     private val TOOLS_DIR_PATH = "/data/adb/.config/DarkniusX/tools"
@@ -150,6 +158,8 @@ class TweakViewModel : ViewModel() {
         "flush_whitelist.json",
         "cleaner.json",
         "doze.json",
+        "doze_overlays.json",
+        "debloat.json",
         "experimental.json",
         "spoof.json",
         "thermal.json"
@@ -212,10 +222,11 @@ class TweakViewModel : ViewModel() {
                 return@withContext ValidationResult(false, context.getString(R.string.err_invalid_backup), false, false, false, null, null)
             }
             val backupSocType = backupData["soc_type"]
-                ?: backupData["persist.sys.darkniusx.soctype"]
+                ?: backupData["persist.sys.darkniusx.soctype"] 
                 ?: backupData["persist.sys.darkniusxdebug.soctype"]
                 
-            val hasApplist = backupData.containsKey(APPLIST_BACKUP_KEY)
+            val hasApplist = backupData.containsKey(APPLIST_BACKUP_KEY) ||
+                backupData.containsKey(LEGACY_APPLIST_BACKUP_KEY)
             val hasTools = backupData[TOOLS_BACKUP_KEY]?.let { raw ->
                 runCatching {
                     val obj = JSONObject(raw)
@@ -225,6 +236,7 @@ class TweakViewModel : ViewModel() {
             
             val hasTweaks = backupData.keys.any { key ->
                 key != APPLIST_BACKUP_KEY &&
+                    key != LEGACY_APPLIST_BACKUP_KEY &&
                     key != TOOLS_BACKUP_KEY &&
                     ConfigUtils.mapLegacyOrNewKey(key).let { canonical ->
                         canonical != null && canonical != "soc_type"
@@ -250,6 +262,7 @@ class TweakViewModel : ViewModel() {
                     if (canonical != null &&
                         canonical != "soc_type" &&
                         key != APPLIST_BACKUP_KEY &&
+                        key != LEGACY_APPLIST_BACKUP_KEY &&
                         key != TOOLS_BACKUP_KEY &&
                         value.isNotEmpty()
                     ) {
@@ -259,14 +272,18 @@ class TweakViewModel : ViewModel() {
                 ConfigUtils.setMany(updates)
             }
 
-            if (restoreApplist && backupData.containsKey(APPLIST_BACKUP_KEY)) {
-                val applistContent = backupData[APPLIST_BACKUP_KEY]!!
-                RootUtils.writeRootFile(APPLIST_PATH, applistContent)
+            if (restoreApplist) {
+                val applistContent = backupData[APPLIST_BACKUP_KEY]
+                    ?: backupData[LEGACY_APPLIST_BACKUP_KEY]
+                if (!applistContent.isNullOrBlank()) {
+                    RootUtils.writeRootFile(APPLIST_PATH, applistContent)
+                }
             }
 
             if (restoreTools && backupData.containsKey(TOOLS_BACKUP_KEY)) {
                 var restoredLod = false
                 var restoredDoze = false
+                var restoredDebloat = false
                 runCatching {
                     val toolsJson = JSONObject(backupData[TOOLS_BACKUP_KEY]!!)
                     TOOLS_BACKUP_FILES.forEach { fileName ->
@@ -275,8 +292,11 @@ class TweakViewModel : ViewModel() {
                             if (raw.isNotBlank()) {
                                 val normalized = if (raw.endsWith("\n")) raw else "$raw\n"
                                 RootUtils.writeRootFile("$TOOLS_DIR_PATH/$fileName", normalized)
-                                if (fileName == "lod.json") restoredLod = true
-                                if (fileName == "doze.json") restoredDoze = true
+                                when (fileName) {
+                                    "lod.json" -> restoredLod = true
+                                    "doze.json", "doze_overlays.json" -> restoredDoze = true
+                                    "debloat.json" -> restoredDebloat = true
+                                }
                             }
                         }
                     }
@@ -286,6 +306,9 @@ class TweakViewModel : ViewModel() {
                 }
                 if (restoredDoze) {
                     DarkniusToolsRepository.dozeReplayOverlay()
+                }
+                if (restoredDebloat) {
+                    Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service tool apps replay-overlay").exec()
                 }
             }
             
@@ -297,32 +320,40 @@ class TweakViewModel : ViewModel() {
         }
     }
     
-    /** Lightweight poll for renderer and refresh-rate tiles; updates state only on change. */
+    /**
+     * Re-reads only the values the renderer and refresh-rate tiles show.
+     *
+     * [loadAllConfiguration] does a full sweep: it also reads governor files and touches
+     * every tweak property, so running it just to notice a prop change made by the module
+     * or another app is wasteful. This lighter read is safe to call repeatedly, and it only
+     * writes when a value actually changed so a poll does not recompose the tiles for
+     * nothing.
+     */
     suspend fun refreshDisplayState(context: Context) = withContext(Dispatchers.IO) {
         val rawRenderer = PropertyUtils.get("debug.hwui.renderer")
-        val configuredRenderer = ConfigUtils.load().renderer
+        val azenithRenderer = ConfigUtils.load().renderer
 
         val renderer = when {
-            rawRenderer.isEmpty() && (configuredRenderer.isEmpty() || configuredRenderer.equals("default", ignoreCase = true)) -> "Default"
+            rawRenderer.isEmpty() && (azenithRenderer.isEmpty() || azenithRenderer.equals("default", ignoreCase = true)) -> "Default"
 
-            configuredRenderer.isEmpty() -> if (rawRenderer.equals("default", ignoreCase = true)) "Default" else rawRenderer
+            azenithRenderer.isEmpty() -> if (rawRenderer.equals("default", ignoreCase = true)) "Default" else rawRenderer
 
-            rawRenderer.isEmpty() -> if (configuredRenderer.equals("default", ignoreCase = true)) "Default" else configuredRenderer
+            rawRenderer.isEmpty() -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
 
             else -> {
-                val expectedHwui = when (configuredRenderer.lowercase()) {
+                val expectedHwui = when (azenithRenderer.lowercase()) {
                     "skiavk", "skiavkthreaded", "vulkan" -> "skiavk"
                     "skiagl", "skiaglthreaded", "gles", "opengl", "openglthreaded" -> "skiagl"
-                    else -> configuredRenderer.lowercase()
+                    else -> azenithRenderer.lowercase()
                 }
-                val isSameValue = rawRenderer.equals(configuredRenderer, ignoreCase = true) ||
+                val isSameValue = rawRenderer.equals(azenithRenderer, ignoreCase = true) ||
                     rawRenderer.equals(expectedHwui, ignoreCase = true)
-                val isDefaultRenderer = configuredRenderer.equals("default", ignoreCase = true)
+                val isAzenithDefault = azenithRenderer.equals("default", ignoreCase = true)
 
                 when {
-                    isSameValue -> if (configuredRenderer.equals("default", ignoreCase = true)) "Default" else configuredRenderer
-                    isDefaultRenderer -> "Default ($rawRenderer)"
-                    else -> "$configuredRenderer ($rawRenderer)"
+                    isSameValue -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
+                    isAzenithDefault -> "Default ($rawRenderer)"
+                    else -> "$azenithRenderer ($rawRenderer)"
                 }
             }
         }
@@ -426,13 +457,18 @@ class TweakViewModel : ViewModel() {
 
     private fun loadMaliGovernorsInternal() {
 
-        val checkResult = Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings checkmalipath").exec()
+        val checkResult = Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --check-mali-path").exec()
         val hasMali = checkResult.out.joinToString("").trim() == "true"
 
         if (hasMali) {
             isMaliGpuAvailable = true
 
-            // Use readRootFile instead of SuFile.readText(), which inherits an unprivileged FileInputStream.
+            // The node is behind a glob (`*.mali`). Was `cat /sys/class/devfreq/
+            // *.mali/available_governors` through a shell for the expansion.
+            // `SuFile.listFiles()` goes through the root shell, so the matching
+            // no longer needs a process; the read goes through readRootFile
+            // rather than File.readText, which is inherited from java.io.File
+            // and would open an unprivileged FileInputStream.
             val maliGovs = try {
                 SuFile("/sys/class/devfreq").listFiles()
                     ?.firstOrNull { it.name.endsWith(".mali") }
@@ -464,6 +500,15 @@ class TweakViewModel : ViewModel() {
 
     
 
+    fun refreshDisableTweak() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val latest = ConfigUtils.load().disableTweak
+            withContext(Dispatchers.Main) {
+                disableTweakState = latest
+            }
+        }
+    }
+
     fun updateDisableTweak(checked: Boolean) {
         disableTweakState = checked
         viewModelScope.launch(Dispatchers.IO) {
@@ -483,9 +528,9 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsgov $selectedGov").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-governor $selectedGov").exec()
             }
         }
     }
@@ -495,9 +540,9 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsgov $selectedGov").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-governor $selectedGov").exec()
             }
         }
     }
@@ -507,9 +552,9 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
-            if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsgov $selectedGov").exec()
+            val currentProfile = RootUtils.getCurrentProfileValue()
+            if (currentProfile == "1") {
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-governor $selectedGov").exec()
             }
         }
     }
@@ -528,9 +573,9 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsIO $selectedIO").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-io-scheduler $selectedIO").exec()
             }
         }
     }
@@ -540,9 +585,9 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsIO $selectedIO").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-io-scheduler $selectedIO").exec()
             }
         }
     }
@@ -552,9 +597,9 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsIO $selectedIO").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-io-scheduler $selectedIO").exec()
             }
         }
     }
@@ -565,9 +610,9 @@ class TweakViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_mali_gov", selectedGov)
 
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsMaliGov $selectedGov").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-mali-governor $selectedGov").exec()
             }
         }
     }
@@ -577,9 +622,9 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableMaliGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_mali_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsMaliGov $selectedGov").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-mali-governor $selectedGov").exec()
             }
         }
     }
@@ -589,9 +634,9 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableMaliGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_mali_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/DarkniusX/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setsMaliGov $selectedGov").exec()
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-mali-governor $selectedGov").exec()
             }
         }
     }
@@ -635,15 +680,17 @@ class TweakViewModel : ViewModel() {
         thermalState = checked
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.setBool("thermalcore", checked)
-            Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setthermalcore ${if (checked) "1" else "0"}").exec()
+            Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-thermalcore ${if (checked) "1" else "0"}").exec()
         }
     }
 
     fun executeSetRenderer(reason: String, context: Context) {
         isRendererLoading = true
-        ConfigUtils.set("renderer", reason)
-        Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings setrender $reason").submit {
+        Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --set-render $reason").submit { result ->
             viewModelScope.launch {
+                if (result.isSuccess) {
+                    ConfigUtils.set("renderer", reason)
+                }
                 delay(1000)
                 loadAllConfiguration(context)
                 isRendererLoading = false

@@ -86,7 +86,11 @@ import zr.darkniusx.ui.util.RebootManager
 import zr.darkniusx.ui.util.getChipsetVendor
 
 
-// Positional LazyColumn item indices for search jumps; rows are inline and carry no keys.
+/**
+ * Which LazyColumn item holds each searchable row, so a search result can scroll
+ * to it. Positional: the list is built inline inside the screen and the rows
+ * carry no keys of their own.
+ */
 private val PREFS_ROW_ITEMS: Map<String, Int> = mapOf(
     "prefs.gpu_mali" to 2,
     "prefs.jit" to 2,
@@ -111,6 +115,8 @@ fun PreferenceTweakScreen(navController: NavController) {
         scrollState = listState,
     )
 
+    // Search results land here: entry id -> the LazyColumn item
+    // holding that row.
     val jumpPulse = listState.searchJumpTarget(
         owns = { it.startsWith("prefs.") },
         indexOf = { id -> PREFS_ROW_ITEMS[id] }
@@ -128,7 +134,11 @@ fun PreferenceTweakScreen(navController: NavController) {
     var DTraces by remember { mutableStateOf<Boolean?>(null) }
     var dlogcat by remember { mutableStateOf<Boolean?>(null) }
 
-    LaunchedEffect(Unit) {
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+
+    // Load all properties asynchronously - skeleton shows immediately while loading
+    LaunchedEffect(revertVersion) {
+        RebootManager.refreshModuleFlag()
         isFullModeEnabled = DebugUtils.isFullModeEnabled()
         val (loadedVendor, cfg) = withContext(Dispatchers.IO) {
             getChipsetVendor(context) to ConfigUtils.load()
@@ -142,6 +152,7 @@ fun PreferenceTweakScreen(navController: NavController) {
         DTraces = cfg.disableTrace
         dlogcat = cfg.killLogd
 
+        // Capture baselines after all values are loaded
         if (socType != null && schedTunes != null && sflstate != null && jitstate != null && 
             malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null) {
             RebootManager.captureBaselineOnce("pref_schedtunes", schedTunes!!)
@@ -151,29 +162,6 @@ fun PreferenceTweakScreen(navController: NavController) {
             RebootManager.captureBaselineOnce("pref_walttunes", waltTunes!!)
             RebootManager.captureBaselineOnce("pref_disabletrace", DTraces!!)
             RebootManager.captureBaselineOnce("pref_logd", dlogcat!!)
-        }
-    }
-
-    var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val rebootDialog = rememberConfirmDialog(
-        onConfirm = {
-            pendingToggle?.invoke()
-            pendingToggle = null
-        },
-        onDismiss = { pendingToggle = null }
-    )
-
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingToggle = apply
-            rebootDialog.showConfirm(
-                title = context.getString(R.string.dialog_reboot_required_title),
-                content = context.getString(R.string.reboot_required_content),
-                confirm = context.getString(R.string.yes),
-                dismiss = context.getString(R.string.no)
-            )
-        } else {
-            apply()
         }
     }
 
@@ -234,16 +222,14 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                         summary = stringResource(R.string.sched_tunes_desc),
                                                                         checked = schedTunes!!,
                                                                         onCheckedChange = { isChecked ->
-                                                                            toggleWithRebootCheck("pref_schedtunes", isChecked) {
-                                                                                schedTunes = isChecked
-                                                                                ConfigUtils.setBool("schedtunes", isChecked)
-                                                                                RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
-                                    
-                                                                                if (isChecked && waltTunes == true) {
-                                                                                    waltTunes = false
-                                                                                    ConfigUtils.setBool("walttunes", false)
-                                                                                    RebootManager.checkAgainstBaseline("pref_walttunes", false)
-                                                                                }
+                                                                            schedTunes = isChecked
+                                                                            ConfigUtils.setBool("schedtunes", isChecked)
+                                                                            RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
+
+                                                                            if (isChecked && waltTunes == true) {
+                                                                                waltTunes = false
+                                                                                ConfigUtils.setBool("walttunes", false)
+                                                                                RebootManager.checkAgainstBaseline("pref_walttunes", false)
                                                                             }
                                                                         }
                                                                     )
@@ -259,16 +245,14 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 checked = waltTunes!!,
                                                                                 enabled = isSnapdragon,
                                                                                 onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("pref_walttunes", isChecked) {
-                                                                                        waltTunes = isChecked
-                                                                                        ConfigUtils.setBool("walttunes", isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
-                                        
-                                                                                        if (isChecked && schedTunes == true) {
-                                                                                            schedTunes = false
-                                                                                            ConfigUtils.setBool("schedtunes", false)
-                                                                                            RebootManager.checkAgainstBaseline("pref_schedtunes", false)
-                                                                                        }
+                                                                                    waltTunes = isChecked
+                                                                                    ConfigUtils.setBool("walttunes", isChecked)
+                                                                                    RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
+
+                                                                                    if (isChecked && schedTunes == true) {
+                                                                                        schedTunes = false
+                                                                                        ConfigUtils.setBool("schedtunes", false)
+                                                                                        RebootManager.checkAgainstBaseline("pref_schedtunes", false)
                                                                                     }
                                                                                 }
                                                                             )
@@ -283,11 +267,9 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                         summary = stringResource(R.string.sfl_latency_desc),
                                                                         checked = sflstate!!,
                                                                         onCheckedChange = { isChecked ->
-                                                                            toggleWithRebootCheck("pref_SFL", isChecked) {
-                                                                                sflstate = isChecked
-                                                                                ConfigUtils.setBool("sfl", isChecked)
-                                                                                RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
-                                                                            }
+                                                                            sflstate = isChecked
+                                                                            ConfigUtils.setBool("sfl", isChecked)
+                                                                            RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
                                                                         }
                                                                     )
                                 }
@@ -301,11 +283,9 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 summary = stringResource(R.string.jit_compilation_desc),
                                                                                 checked = jitstate!!,
                                                                                 onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("pref_justintime", isChecked) {
-                                                                                        jitstate = isChecked
-                                                                                        ConfigUtils.setBool("justintime", isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
-                                                                                    }
+                                                                                    jitstate = isChecked
+                                                                                    ConfigUtils.setBool("justintime", isChecked)
+                                                                                    RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
                                                                                 }
                                                                             )
                                     }
@@ -320,11 +300,9 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 summary = stringResource(R.string.disable_trace_desc),
                                                                                 checked = DTraces!!,
                                                                                 onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("pref_disabletrace", isChecked) {
-                                                                                        DTraces = isChecked
-                                                                                        ConfigUtils.setBool("disable_trace", isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
-                                                                                    }
+                                                                                    DTraces = isChecked
+                                                                                    ConfigUtils.setBool("disable_trace", isChecked)
+                                                                                    RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
                                                                                 }
                                                                             )
                                     }
@@ -337,11 +315,9 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 summary = stringResource(R.string.disable_logging_desc),
                                                                                 checked = dlogcat!!,
                                                                                 onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("pref_logd", isChecked) {
-                                                                                        dlogcat = isChecked
-                                                                                        ConfigUtils.setBool("kill_logd", isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("pref_logd", isChecked)
-                                                                                    }
+                                                                                    dlogcat = isChecked
+                                                                                    ConfigUtils.setBool("kill_logd", isChecked)
+                                                                                    RebootManager.checkAgainstBaseline("pref_logd", isChecked)
                                                                                 }
                                                                             )
                                     }
@@ -358,11 +334,9 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 checked = malischedstate!!,
                                                                                 enabled = isMediaTek,
                                                                                 onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("pref_malisched", isChecked) {
-                                                                                        malischedstate = isChecked
-                                                                                        ConfigUtils.setBool("mali_sched", isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
-                                                                                    }
+                                                                                    malischedstate = isChecked
+                                                                                    ConfigUtils.setBool("mali_sched", isChecked)
+                                                                                    RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
                                                                                 }
                                                                             )
                                     }
@@ -376,8 +350,6 @@ fun PreferenceTweakScreen(navController: NavController) {
             }
         }
     }
-
-    ConfirmDialogHost(handle = rebootDialog)
 }
 
 @Composable

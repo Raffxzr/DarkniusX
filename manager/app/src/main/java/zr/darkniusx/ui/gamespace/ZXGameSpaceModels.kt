@@ -204,7 +204,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
     ),
     SettingsSearchItem(
         titleRes = R.string.show_icon,
-        summaryText = "Show the DarkniusX launcher icon on the home screen",
+        summaryText = "Show the AZenith launcher icon on the home screen",
         tab = SettingsSidebarTab.General,
         icon = Icons.Rounded.AddHome
     ),
@@ -268,7 +268,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
     // Sidepanel
     SettingsSearchItem(
         titleRes = R.string.sidepanels_title,
-        summaryText = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
+        summaryText = "Customize Side Panel dock position and edge bar length",
         tab = SettingsSidebarTab.Sidepanel,
         icon = Icons.AutoMirrored.Rounded.ViewSidebar
     ),
@@ -619,7 +619,7 @@ internal suspend fun loadBondedBluetoothDevices(
 ): List<BondedBtDevice> = withContext(Dispatchers.IO) {
     val byMac = LinkedHashMap<String, BondedBtDevice>()
 
-    // Parse bt_config.conf first so offline devices work without runtime Bluetooth permission.
+    // 1. Parse Bluedroid bt_config.conf (works without runtime BT permission; includes offline devices).
     for (path in BT_CONFIG_PATHS) {
         val parsed = runCatching {
             SuFileInputStream.open(path).bufferedReader().useLines { lines ->
@@ -679,7 +679,7 @@ internal suspend fun loadBondedBluetoothDevices(
         }
     }
 
-    // Enrich custom aliases from BluetoothAdapter.bondedDevices (API 30+ alias).
+    // 2. Enrich custom aliases from Android BluetoothAdapter.bondedDevices (API 30+ device.alias).
     runCatching {
         bluetoothManager?.adapter?.bondedDevices?.forEach { dev ->
             val mac = dev.address?.uppercase(Locale.US) ?: return@forEach
@@ -701,7 +701,7 @@ internal suspend fun loadBondedBluetoothDevices(
         }
     }
 
-    // Fall back to dumpsys bluetooth_manager for missing bonded entries or aliases.
+    // 3. Enrich / fallback from `dumpsys bluetooth_manager` (Bonded devices + Alias lines).
     val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
     val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
     val aliasLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}).*?(?:alias|Alias)\\s*[:=]\\s*\"?([^\",}\\]]+)\"?")
@@ -805,7 +805,7 @@ internal fun rememberQuickConnectedBluetoothNames(
         if (!isBtOn) return@remember emptyList()
         val resolved = LinkedHashSet<String>()
 
-        // Active Bluetooth audio endpoints first; API 30+ productName carries custom aliases.
+        // 1. Active Bluetooth audio endpoints first (Android API 30+ productName carries custom alias).
         for (ep in audioEndpoints) {
             val rawName = ep.name.trim()
             if (rawName.isBlank() || rawName == "Bluetooth Audio") continue
@@ -813,7 +813,7 @@ internal fun rememberQuickConnectedBluetoothNames(
             resolved.add(matched?.customAlias?.takeIf { it.isNotBlank() } ?: rawName)
         }
 
-        // Add connected dumpsys MACs without duplicating entries already reported by audio.
+        // 2. Connected MACs from dumpsys -> prefer custom alias; avoid duplicating an audio endpoint.
         for (dev in bondedDevices) {
             if (connectedMacs.contains(dev.mac)) {
                 val alreadyAddedByAudio = audioEndpoints.any { dev.matchesName(it.name) }
@@ -823,7 +823,7 @@ internal fun rememberQuickConnectedBluetoothNames(
             }
         }
 
-        // Include connected HID devices (gamepads, keyboards, mice) that match a bonded entry.
+        // 3. Connected input devices (e.g. Bluetooth gamepads/keyboards/mice) that match a bonded BT device.
         for (input in inputDevices) {
             val matched = bondedDevices.firstOrNull { it.matchesName(input.name) }
             if (matched != null) {

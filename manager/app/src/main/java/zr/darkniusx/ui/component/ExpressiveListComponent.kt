@@ -105,7 +105,8 @@ import zr.darkniusx.ui.theme.currentPersonalization
 private val largeCorner = 26.dp
 private val smallCorner = 4.dp
 
-// Computed per composition so the roundness multiplier updates outer and inner group corners together.
+// Group outlines are built per composition so the single roundness dial moves
+// the first/last rows together instead of leaving hard-coded group corners.
 internal fun topShape(m: Float) = RoundedCornerShape(
     topStart = largeCorner * m,
     topEnd = largeCorner * m,
@@ -126,6 +127,7 @@ fun ExpressiveList(
     modifier: Modifier = Modifier,
     title: String = "",
     content: List<@Composable () -> Unit>,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     if (content.isEmpty()) return
     val m = currentPersonalization().cornerMultiplier
@@ -139,25 +141,27 @@ fun ExpressiveList(
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
             )
         }
-        Column(
-            modifier = Modifier.clip(
-                singleShape(m)
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            content.forEachIndexed { index, itemContent ->
-                val shape = when {
-                    content.size == 1 -> singleShape(m)
-                    index == 0 -> topShape(m)
-                    index == content.size - 1 -> bottomShape(m)
-                    else -> middleShape(m)
-                }
-                Column(
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
-                ) {
-                    ProvideRowShape(shape) { itemContent() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = Modifier.clip(
+                    singleShape(m)
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                content.forEachIndexed { index, itemContent ->
+                    val shape = when {
+                        content.size == 1 -> singleShape(m)
+                        index == 0 -> topShape(m)
+                        index == content.size - 1 -> bottomShape(m)
+                        else -> middleShape(m)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(containerColor, shape)
+                    ) {
+                        ProvideRowShape(shape) { itemContent() }
+                    }
                 }
             }
         }
@@ -245,24 +249,39 @@ fun ExpressiveListItem(
     trailingContent: @Composable (() -> Unit)? = null,
     focusKey: String? = null,
     focusIndex: Int? = null,
+    enabled: Boolean = true,
 ) {
+    val animatedItemAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "ExpressiveListItemAlpha"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .gamepadFocusOutline(
-                register = true,
-                focusKey = focusKey,
-                focusIndex = focusIndex,
-                onActivate = onClick ?: onLongClick
+            .then(
+                if (enabled) {
+                    Modifier.gamepadFocusOutline(
+                        register = true,
+                        focusKey = focusKey,
+                        focusIndex = focusIndex,
+                        onActivate = onClick ?: onLongClick
+                    )
+                } else Modifier
             )
             .let {
-                if (onClick != null || onLongClick != null) {
-                    it.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+                if (enabled && (onClick != null || onLongClick != null)) {
+                    it.combinedClickable(
+                        enabled = true,
+                        onClick = onClick ?: {},
+                        onLongClick = onLongClick
+                    )
                 } else {
                     it
                 }
             }
             .then(modifier)
+            .alpha(animatedItemAlpha)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -460,7 +479,8 @@ fun ExpressiveSwitchItem(
     summary: String? = null,
     checked: Boolean,
     enabled: Boolean = true,
-    // Keeps the row clickable when disabled without triggering onCheckedChange.
+    // A disabled switch still has to explain itself, so the row stays clickable
+    // when this is set and the tap does not reach onCheckedChange.
     onDisabledClick: (() -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit,
     focusKey: String? = null,
@@ -525,9 +545,17 @@ fun ExpressiveSwitchItem(
                 interactionSource = interactionSource
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
+
+/**
+ * How [ExpressiveDropdownItem] presents its options.
+ *
+ * [Sheet] suits the longer option lists (governors, schedulers, refresh rates)
+ * where an anchored popup either scrolls off-screen or gets clipped by the row.
+ */
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -544,7 +572,8 @@ fun ExpressiveDropdownItem(
     focusKey: String? = null,
     focusIndex: Int? = null,
 ) {
-    // External state lets callers host the menu outside lazy containers that clip overlays.
+    // With an external state the caller renders the menu outside whatever scrolls this row,
+    // because an in-window overlay inside a lazy item is clipped to the list viewport.
     val ownState = remember { ZXDropDownState() }
     val menuState = externalMenuState ?: ownState
 
@@ -575,7 +604,8 @@ fun ExpressiveDropdownItem(
         }
         Log.d("PAD", "dropdown popup ${if (menuState.expanded) "opened" else "closed"} title=$title")
         if (!menuState.expanded && externalMenuState == null) {
-            // External ZXDropDownMenu restores focus itself after releasing its focus trap.
+            // Return focus to the dropdown row after the sheet/popup closes.
+            // External ZXDropDownMenu handles its own focus restoration after releasing its focus trap.
             menuState.restoreReturnFocus()
             Log.d("PAD", "dropdown focus restore requested title=$title focusKey=$focusKey")
         }
@@ -621,7 +651,8 @@ fun ExpressiveDropdownItem(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
+        },
+        enabled = enabled
     )
 
     if (hasItems && externalMenuState == null) {
@@ -707,7 +738,8 @@ fun ExpressiveRadioItem(
                 enabled = enabled
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
 
@@ -745,7 +777,8 @@ fun ExpressiveCheckboxItem(
                 modifier = Modifier.size(24.dp)
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
 
@@ -767,25 +800,27 @@ fun ExpressiveColumn(
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
             )
         }
-        Column(
-            modifier = Modifier.clip(
-                singleShape(m)
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            content.forEachIndexed { index, itemContent ->
-                val shape = when {
-                    content.size == 1 -> singleShape(m)
-                    index == 0 -> topShape(m)
-                    index == content.size - 1 -> bottomShape(m)
-                    else -> middleShape(m)
-                }
-                Column(
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
-                ) {
-                    ProvideRowShape(shape) { itemContent() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = Modifier.clip(
+                    singleShape(m)
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                content.forEachIndexed { index, itemContent ->
+                    val shape = when {
+                        content.size == 1 -> singleShape(m)
+                        index == 0 -> topShape(m)
+                        index == content.size - 1 -> bottomShape(m)
+                        else -> middleShape(m)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+                    ) {
+                        ProvideRowShape(shape) { itemContent() }
+                    }
                 }
             }
         }
@@ -834,7 +869,14 @@ fun SmallLeadingIcon(icon: ImageVector) {
     }
 }
 
-/** Reads [progress] inside [drawBehind] so dragging updates the track in the draw phase without recomposing the row. */
+/**
+ * Renders the gradient progress track behind a [Slider].
+ *
+ * The animated progress is read inside [drawBehind] rather than in the
+ * composable body: the track is the only thing that changes while dragging, so
+ * reading the animation in the draw phase keeps the row's title, subtitle and
+ * badge out of the per-frame recomposition.
+ */
 @Composable
 fun SliderTrack(
     progress: () -> Float,

@@ -93,7 +93,11 @@ import zr.darkniusx.ui.component.ZenithSlider
 import zr.darkniusx.ui.component.gamepadFocusOutline
 import zr.darkniusx.ui.viewmodel.ApplistViewmodel
 
-/** First-launch dialog for choosing the in-game side panel edge and swipe sensitivity. */
+/**
+ * Interactive Side Panel Setup Dialog shown on first game launch to configure whether to pin the
+ * floating Game Panel pull-out bar to the Left Side or Right Side and how sensitive it
+ * responds to swipe-in gestures.
+ */
 @Composable
 internal fun ZXGameSpaceSidePanelOnboardingOverlay(
     visible: Boolean,
@@ -109,12 +113,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
 
     var selectedSide by remember(visible) {
         mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
-    }
-    var committedSensitivity by remember(visible) {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100))
-    }
-    var sliderSensitivity by remember(committedSensitivity) {
-        mutableIntStateOf(committedSensitivity)
     }
     var isConfirmed by remember(visible) { mutableStateOf(false) }
 
@@ -212,6 +210,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // Header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +241,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                 }
                                 Column {
                                     Text(
-                                        text = "Configure In-Game Side Panel",
+                                        text = stringResource(R.string.gamespace_onboarding_title),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.ExtraBold
                                         ),
@@ -250,9 +249,9 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                     )
                                     Text(
                                         text = if (pendingApp != null) {
-                                            "Launching ${pendingApp.label} · Pin position & swipe sensitivity"
+                                            stringResource(R.string.gamespace_onboarding_launching, pendingApp.label)
                                         } else {
-                                            "Choose floating Game Panel position & swipe sensitivity"
+                                            stringResource(R.string.gamespace_onboarding_choose_position)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurfaceVariant,
@@ -270,13 +269,14 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             )
                         }
 
+                        // 1. Left Side vs Right Side Selection
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val sideChoices = listOf(
-                                "left" to "Left Side",
-                                "right" to "Right Side"
+                                "left" to stringResource(R.string.sidepanel_side_left),
+                                "right" to stringResource(R.string.sidepanel_side_right)
                             )
                             sideChoices.forEach { (key, title) ->
                                 val selected = selectedSide == key
@@ -307,7 +307,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        // Edge bar and swipe-in preview.
+                                        // Visual landscape frame showing pinned floating bar & pull-out gesture
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = scheme.surfaceContainerLowest,
@@ -363,7 +363,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                                         }
                                                     ) {
                                                         Text(
-                                                            text = "Swipe In",
+                                                            text = stringResource(R.string.gamespace_onboarding_swipe_in),
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 fontWeight = FontWeight.Bold
                                                             ),
@@ -420,122 +420,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = scheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Swipe-In Response Sensitivity",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = scheme.onSurface
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = scheme.secondaryContainer
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                sliderSensitivity <= 45 -> "Less Sensitive · ${sliderSensitivity}%"
-                                                sliderSensitivity >= 80 -> "More Sensitive · ${sliderSensitivity}%"
-                                                else -> "Balanced · ${sliderSensitivity}%"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = scheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val presets = listOf(
-                                        "Less Sensitive" to 35,
-                                        "Balanced" to 65,
-                                        "More Sensitive" to 90
-                                    )
-                                    presets.forEach { (label, targetVal) ->
-                                        val selected = when (targetVal) {
-                                            35 -> sliderSensitivity <= 45
-                                            90 -> sliderSensitivity >= 80
-                                            else -> sliderSensitivity in 46..79
-                                        }
-                                        val pillRadius by animateIntAsState(
-                                            targetValue = if (selected) 50 else 24,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            ),
-                                            label = "OnboardingSensPillRadius"
-                                        )
-                                        val pillShape = RoundedCornerShape(percent = pillRadius)
-                                        Surface(
-                                            shape = pillShape,
-                                            color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-                                            contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .gamepadFocusOutline(
-                                                    shape = pillShape,
-                                                    register = true,
-                                                    onActivate = {
-                                                        sliderSensitivity = targetVal
-                                                        committedSensitivity = targetVal
-                                                    }
-                                                )
-                                                .clip(pillShape)
-                                                .clickable {
-                                                    sliderSensitivity = targetVal
-                                                    committedSensitivity = targetVal
-                                                }
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                ZenithSlider(
-                                    value = sliderSensitivity.toFloat(),
-                                    onValueChange = { raw ->
-                                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                        if (snapped != sliderSensitivity) {
-                                            sliderSensitivity = snapped
-                                        }
-                                    },
-                                    onValueChangeFinished = {
-                                        committedSensitivity = sliderSensitivity
-                                    },
-                                    valueRange = 20f..100f,
-                                    steps = 15,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(24.dp)
-                                )
-                            }
-                        }
-
+                        // 2. Action Buttons
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -561,7 +446,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Cancel",
+                                        text = stringResource(R.string.common_cancel),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
@@ -572,7 +457,6 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                 isConfirmed = true
                                 prefs.edit()
                                     .putString("gamespace_sidepanel_side", selectedSide)
-                                    .putInt("gamespace_sidepanel_sensitivity", sliderSensitivity)
                                     .putBoolean("gamespace_sidepanel_setup_done", true)
                                     .apply()
                                 onConfirm()

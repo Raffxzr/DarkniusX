@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -53,7 +55,15 @@ import androidx.compose.ui.semantics.contentDescription
 import zr.darkniusx.ui.theme.AccentIntensity
 import zr.darkniusx.ui.theme.withAccentIntensity
 
-/** Mutually exclusive joined toggle row; labels ellipsize so long translations are not cut mid-glyph. */
+/**
+ * A row of mutually exclusive toggle buttons that read as one control.
+ *
+ * This is Material's radio group: the leading/middle/trailing shape ladder is
+ * what makes the buttons look joined rather than like N separate buttons, so any
+ * screen picking one option out of a fixed set uses it instead of re-deriving
+ * the ladder. Labels are clipped with an ellipsis because the buttons are
+ * weight-equal and a long translated label would otherwise be cut mid-glyph.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun <T> ConnectedToggleRow(
@@ -63,30 +73,41 @@ internal fun <T> ConnectedToggleRow(
     onSelect: (T) -> Unit,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     focusKeyPrefix: String? = null,
+    enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
         options.forEachIndexed { index, option ->
             ToggleButton(
                 checked = selected == option,
-                onCheckedChange = { checked -> if (checked) onSelect(option) },
-                // ToggleButton does not publish gamepad activation; apply outline before its own clickable/focusable node.
+                onCheckedChange = { checked -> if (enabled && checked) onSelect(option) },
+                enabled = enabled,
+                // Plain ToggleButtons never publish activation, so Cross did
+                // nothing on the personalization option rows. The outline is
+                // applied before the button's own clickable/focusable node.
                 modifier = Modifier
                     .weight(1f)
                     .semantics { role = Role.RadioButton }
-                    .gamepadFocusOutline(
-                        shape = RoundedCornerShape(percent = 50),
-                        focusKey = focusKeyPrefix?.let { "$it.$option" },
-                        onActivate = { onSelect(option) }
+                    .then(
+                        if (enabled) {
+                            Modifier.gamepadFocusOutline(
+                                shape = RoundedCornerShape(percent = 50),
+                                focusKey = focusKeyPrefix?.let { "$it.$option" },
+                                onActivate = { onSelect(option) }
+                            )
+                        } else Modifier
                     ),
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = ToggleButtonDefaults.colors(containerColor = containerColor)
+                colors = ToggleButtonDefaults.colors(containerColor = containerColor),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 Text(text = label(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -94,7 +115,11 @@ internal fun <T> ConnectedToggleRow(
     }
 }
 
-/** Preview tile for corner/surface settings; hairline border keeps zero-radius shapes visible. */
+/**
+ * One tile in a settings specimen row: the surface fill, the corner treatment
+ * under test, and a hairline border so a zero radius is still visible rather
+ * than looking like no setting was applied.
+ */
 @Composable
 internal fun SpecimenTile(
     color: Color,
@@ -140,6 +165,10 @@ internal fun SectionCaption(res: Int) {
     )
 }
 
+/**
+ * Icon + label header sitting directly above a control: the name of the thing
+ * being changed, so a picker inside a group card does not read as anonymous.
+ */
 @Composable
 internal fun LabeledControl(
     icon: androidx.compose.ui.graphics.vector.ImageVector,

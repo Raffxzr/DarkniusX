@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -69,11 +70,13 @@ import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Water
@@ -159,7 +162,11 @@ internal object BentoShapes {
 /** True while the Bento wall is open; gates tile hover and Cross activation. */
 private val LocalBentoActive = compositionLocalOf { true }
 
-/** Passes [engaged] as a lambda so child badges animate in the draw phase without recomposing. */
+/**
+ * Bento container: staggered spring entrance, squish + corner morph on press, lift on d-pad focus.
+ * [content] receives the live engagement fraction as a lambda so children animate in the draw
+ * phase instead of recomposing every frame.
+ */
 @Composable
 internal fun BentoTile(
     order: Int,
@@ -167,6 +174,7 @@ internal fun BentoTile(
     contentColor: Color,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     restCorner: Dp = 28.dp,
     engagedCorner: Dp = 14.dp,
     content: @Composable BoxScope.(engaged: () -> Float) -> Unit
@@ -179,9 +187,11 @@ internal fun BentoTile(
     val requester = remember { FocusRequester() }
     val bentoActive = LocalBentoActive.current
     val onClickState = rememberUpdatedState(onClick)
+    val onLongClickState = rememberUpdatedState(onLongClick)
 
+    val gamepadHoldPressed = focused && bentoActive && onLongClick != null && GamepadShortcuts.isConfirmHolding
     val press = animateFloatAsState(
-        targetValue = if (clickPressed || touchPressed) 1f else 0f,
+        targetValue = if (clickPressed || touchPressed || gamepadHoldPressed) 1f else 0f,
         animationSpec = motion.fastSpatialSpec(),
         label = "BentoPress"
     )
@@ -191,12 +201,17 @@ internal fun BentoTile(
         label = "BentoLift"
     )
 
-    // Drop focus state and Cross activation on collapse so a hidden tile cannot stay lifted or reopen the wall.
+    // When the wall collapses the tile can stay focused, so drop the hover and
+    // unpublish its Cross activation. Without this the profile tile keeps hovering
+    // and a status/link tile's stale activation can reopen the wall on the next Cross.
     LaunchedEffect(bentoActive) {
         if (!bentoActive) {
             focused = false
             GamepadShortcuts.clearActivation(requester)
-            // Also forget the stored callback so restoreFocus() cannot reassert activation for a collapsed tile.
+            GamepadShortcuts.clearHoldActivation(requester)
+            // Drop the remembered callback too: restoreFocus() would otherwise
+            // reassert the old activation on a tile that no longer belongs to
+            // the open wall, which can reopen it from a lower card.
             GamepadShortcuts.forgetActivation(requester)
         }
     }
@@ -211,7 +226,7 @@ internal fun BentoTile(
 
     val engaged = { maxOf(press.value, lift.value) }
 
-    val interactive = if (onClick != null) {
+    val interactive = if (onClick != null || onLongClick != null) {
         DisposableEffect(requester) {
             onDispose {
                 GameSpaceHintState.clearFocus(requester)
@@ -224,20 +239,40 @@ internal fun BentoTile(
                 if (it.isFocused && bentoActive) {
                     GamepadFocusNav.publishLastFocused(requester)
                     GameSpaceOverlayState.recordBaseFocus(requester)
-                    // Read onClick via updated state so recomposition cannot leave a stale Cross handler.
+                    // Cross activates the focused card; no outline ring is drawn
+                    // in GameSpace, the slight lift above is the focus cue. Read the
+                    // click through updated state so a recomposition can't leave a stale one.
                     GamepadShortcuts.publishActivation(requester) { onClickState.value?.invoke() }
+                    // Held Cross runs the long action, same contract as touch hold.
+                    GamepadShortcuts.publishHoldActivation(requester) { onLongClickState.value?.invoke() }
                     GameSpaceHintState.setFocus(requester, GameSpaceFocusKind.BentoTile)
                 } else {
                     GamepadShortcuts.clearActivation(requester)
+                    GamepadShortcuts.clearHoldActivation(requester)
                     GameSpaceHintState.clearFocus(requester)
                 }
             }
             .focusRequester(requester)
-            .clickable(
-                interactionSource = interaction,
-                // Suppress ripple/focus highlight; press squish and focus lift provide the feedback.
-                indication = null,
-                onClick = onClick
+            .then(
+                if (onLongClick != null) {
+                    // The shared interaction source keeps the press squish and
+                    // corner morph engaged for the whole hold, so the bento
+                    // press animation doubles as hold progress feedback.
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onClickState.value?.invoke() },
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        // No ripple: the press squish below is the only feedback, and a
+                        // ripple/focus indication would be the unwanted highlight.
+                        indication = null,
+                        onClick = onClick ?: {}
+                    )
+                }
             )
     } else {
         // Read-only tiles still answer a touch with the squish, without becoming focus targets.
@@ -285,6 +320,7 @@ internal fun MorphBadge(
     pressedShape: RoundedPolygon? = null,
     engaged: () -> Float = { 0f },
     spin: Float = 0f,
+    spinTrigger: Any? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val motion = MaterialTheme.motionScheme
@@ -304,6 +340,14 @@ internal fun MorphBadge(
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 160f),
         label = "BadgeTurn"
     )
+
+    var lastSpinTrigger by remember { mutableStateOf(spinTrigger) }
+    LaunchedEffect(spinTrigger) {
+        if (spinTrigger != lastSpinTrigger) {
+            lastSpinTrigger = spinTrigger
+            turns++
+        }
+    }
 
     LaunchedEffect(shape) {
         if (shape === current) return@LaunchedEffect
@@ -368,6 +412,7 @@ private fun NudgeChevron(engaged: () -> Float, tint: Color, modifier: Modifier =
     )
 }
 
+/** Rolls a number in from zero every time the stage is entered. */
 @Composable
 private fun RollingCount(count: Int, color: Color, modifier: Modifier = Modifier) {
     val shown = remember { Animatable(0f) }
@@ -385,7 +430,7 @@ private fun RollingCount(count: Int, color: Color, modifier: Modifier = Modifier
 
 private fun lerpInt(a: Int, b: Int, t: Float): Int = (a + (b - a) * t).roundToInt()
 
-// Morphs children 0..2 from a compact top row into the bento deck and reveals rows 2..3.
+// Morphs the three primary widgets between compact 1-line top row and full bento deck.
 @Composable
 private fun BentoMorphLayout(
     progress: Float,
@@ -524,6 +569,7 @@ private fun BentoMorphLayout(
     }
 }
 
+// Bento wall morphing and transforming between a compact 72dp top row and the full deck.
 @Composable
 internal fun HubBentoGrid(
     expandProgress: Float,
@@ -539,6 +585,7 @@ internal fun HubBentoGrid(
     isManualMode: Boolean,
     isProfileApplying: Boolean,
     onProfileClick: (() -> Unit)?,
+    onProfileLongClick: (() -> Unit)? = null,
     profileDropDownState: ZXDropDownState? = null,
     deviceName: String,
     chipsetName: String,
@@ -552,6 +599,19 @@ internal fun HubBentoGrid(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val introReveal = LocalIntroRevealState.current
+
+    fun bentoIntroModifier(start: Float, span: Float): Modifier = Modifier.graphicsLayer {
+        val p = introReveal?.chromeProgress?.value ?: 1f
+        if (p < 1f) {
+            val eased = staggeredReveal(p, start = start, span = span)
+            alpha = eased
+            val s = 0.94f + 0.06f * eased
+            scaleX = s
+            scaleY = s
+            translationY = (1f - eased) * 22.dp.toPx()
+        }
+    }
 
     CompositionLocalProvider(LocalBentoActive provides (expandProgress > 0.5f)) {
     BentoMorphLayout(
@@ -559,7 +619,9 @@ internal fun HubBentoGrid(
         compactHeight = compactHeight,
         modifier = modifier
             .fillMaxWidth()
-            // Trap D-pad focus inside the open bento grid so Up/Down cannot escape to chrome above.
+            // While the wall is open, keep d-pad focus inside the cards: Up on the
+            // top row and Down on the bottom row must stay put instead of jumping
+            // out to the wordmark pen above. Same group-exit guard the dialog uses.
             .focusGroup()
             .focusProperties {
                 if (expandProgress > 0.5f) onExit = { cancelFocusChange() }
@@ -573,8 +635,10 @@ internal fun HubBentoGrid(
             isManualMode = isManualMode,
             isApplying = isProfileApplying,
             onClick = onProfileClick,
+            onLongClick = onProfileLongClick,
             onExpandClick = onExpandRequest,
-            modifier = profileDropDownState?.let { Modifier.zxDropDownAnchor(it) } ?: Modifier
+            modifier = (profileDropDownState?.let { Modifier.zxDropDownAnchor(it) } ?: Modifier)
+                .then(bentoIntroModifier(start = 0.19f, span = 0.62f))
         )
 
         val moduleMissing = moduleInstalled == false
@@ -593,7 +657,8 @@ internal fun HubBentoGrid(
             badgeColor = if (moduleMissing) scheme.error else scheme.secondary,
             onBadge = if (moduleMissing) scheme.onError else scheme.onSecondary,
             spin = 60f,
-            onExpandClick = onExpandRequest
+            onExpandClick = onExpandRequest,
+            modifier = bentoIntroModifier(start = 0.28f, span = 0.62f)
         )
 
         val rootDenied = rootGranted == false
@@ -612,7 +677,8 @@ internal fun HubBentoGrid(
             badgeColor = if (rootDenied) scheme.error else scheme.tertiary,
             onBadge = if (rootDenied) scheme.onError else scheme.onTertiary,
             spin = -45f,
-            onExpandClick = onExpandRequest
+            onExpandClick = onExpandRequest,
+            modifier = bentoIntroModifier(start = 0.37f, span = 0.63f)
         )
 
         LibraryTile(
@@ -668,6 +734,7 @@ private fun MorphedProfileTile(
     isManualMode: Boolean,
     isApplying: Boolean,
     onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
     onExpandClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -692,11 +759,25 @@ private fun MorphedProfileTile(
     val padV = lerp(restPadV, 16.dp, p)
     val gap = lerp(10.dp, 18.dp, p)
 
+    var showHoldTip by remember { mutableStateOf(false) }
+    LaunchedEffect(showHoldTip) {
+        if (showHoldTip) {
+            delay(1400L)
+            showHoldTip = false
+        }
+    }
+    LaunchedEffect(isManualMode) {
+        if (isManualMode) showHoldTip = false
+    }
+
     val effectiveClick = if (p < 0.35f) {
         if (isManualMode && onClick != null) onClick else onExpandClick
     } else {
-        // Keep a no-op click in auto mode so the tile remains D-pad focusable without opening a menu.
-        onClick ?: {}
+        // In auto mode there is no profile dropdown; keep the tile focusable
+        // and briefly show the "Hold" hint in ModePill when tapped.
+        onClick ?: {
+            if (!isManualMode && onLongClick != null) showHoldTip = true
+        }
     }
 
     BentoTile(
@@ -705,6 +786,7 @@ private fun MorphedProfileTile(
         contentColor = scheme.onPrimaryContainer,
         modifier = modifier,
         onClick = effectiveClick,
+        onLongClick = onLongClick,
         restCorner = restCorner,
         engagedCorner = engagedCorner
     ) { engaged ->
@@ -721,7 +803,8 @@ private fun MorphedProfileTile(
                 size = badgeSize,
                 pressedShape = BentoShapes.Sunny,
                 engaged = engaged,
-                spin = 25f
+                spin = 25f,
+                spinTrigger = isManualMode
             ) {
                 AnimatedContent(
                     targetState = if (isApplying) null else icon,
@@ -756,25 +839,40 @@ private fun MorphedProfileTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                AnimatedContent(
-                    targetState = profile,
-                    transitionSpec = {
-                        (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(effects))
-                            .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(effects))
-                    },
-                    label = "MorphedProfileName"
-                ) { name ->
-                    Text(
-                        text = name,
-                        style = if (p < 0.4f) {
-                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        } else {
-                            MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = profile,
+                        modifier = Modifier.weight(1f, fill = false),
+                        transitionSpec = {
+                            (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(effects))
+                                .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(effects))
                         },
-                        color = scheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        label = "MorphedProfileName"
+                    ) { name ->
+                        Text(
+                            text = name,
+                            style = if (p < 0.4f) {
+                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            } else {
+                                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            },
+                            color = scheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (p < 0.35f) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                alpha = (1f - p * 2.8f).coerceIn(0f, 1f)
+                            }
+                        ) {
+                            CompactModeChip(isManualMode = isManualMode)
+                        }
+                    }
                 }
 
                 if (p > 0.15f) {
@@ -785,15 +883,24 @@ private fun MorphedProfileTile(
                             translationY = (1f - p) * 14.dp.toPx()
                         }
                     ) {
-                        ModePill(isManualMode = isManualMode, engaged = engaged)
+                        ModePill(
+                            isManualMode = isManualMode,
+                            engaged = engaged,
+                            showHoldHint = onLongClick != null,
+                            showHoldTip = showHoldTip
+                        )
                     }
                 }
             }
 
             if (p < 0.35f && isManualMode) {
-                NudgeChevron(
-                    engaged = engaged,
-                    tint = scheme.onPrimaryContainer.copy(alpha = (1f - p * 2.8f).coerceIn(0f, 0.75f))
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = null,
+                    tint = scheme.onPrimaryContainer.copy(alpha = (1f - p * 2.8f).coerceIn(0f, 0.75f)),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { translationX = engaged() * 4.dp.toPx() }
                 )
             }
         }
@@ -801,19 +908,75 @@ private fun MorphedProfileTile(
 }
 
 @Composable
-private fun ModePill(isManualMode: Boolean, engaged: () -> Float) {
+private fun CompactModeChip(isManualMode: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val fill by animateColorAsState(
-        targetValue = if (isManualMode) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.10f),
+        targetValue = if (isManualMode) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.14f),
         animationSpec = motion.defaultEffectsSpec(),
-        label = "ModePillFill"
+        label = "CompactModeChipFill"
     )
     val ink by animateColorAsState(
         targetValue = if (isManualMode) scheme.onPrimary else scheme.onPrimaryContainer,
         animationSpec = motion.defaultEffectsSpec(),
+        label = "CompactModeChipInk"
+    )
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(11.dp)
+        )
+        AnimatedContent(
+            targetState = if (isManualMode) "M" else "A",
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "CompactModeChipLabel"
+        ) { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = ink,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModePill(
+    isManualMode: Boolean,
+    engaged: () -> Float,
+    showHoldHint: Boolean = false,
+    showHoldTip: Boolean = false
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val fill by animateColorAsState(
+        targetValue = if (isManualMode || showHoldTip) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.10f),
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "ModePillFill"
+    )
+    val ink by animateColorAsState(
+        targetValue = if (isManualMode || showHoldTip) scheme.onPrimary else scheme.onPrimaryContainer,
+        animationSpec = motion.defaultEffectsSpec(),
         label = "ModePillInk"
     )
+    val labelText = when {
+        showHoldTip -> stringResource(R.string.hold_hint)
+        isManualMode -> stringResource(R.string.gamespace_mode_manual)
+        else -> stringResource(R.string.str_auto_mode)
+    }
     Row(
         modifier = Modifier
             .clip(CircleShape)
@@ -829,12 +992,30 @@ private fun ModePill(isManualMode: Boolean, engaged: () -> Float) {
             tint = ink,
             modifier = Modifier.size(16.dp)
         )
-        Text(
-            text = if (isManualMode) stringResource(R.string.gamespace_mode_manual) else stringResource(R.string.str_auto_mode),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = ink,
-            maxLines = 1
-        )
+        AnimatedContent(
+            targetState = labelText,
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "ModePillLabel"
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = ink,
+                maxLines = 1
+            )
+        }
+        // Subtle hold affordance: restrained alpha so it signals long-press without noise.
+        if (showHoldHint) {
+            Icon(
+                imageVector = Icons.Rounded.TouchApp,
+                contentDescription = null,
+                tint = ink.copy(alpha = 0.5f),
+                modifier = Modifier.size(13.dp)
+            )
+        }
         AnimatedVisibility(visible = isManualMode) {
             NudgeChevron(engaged = engaged, tint = ink, modifier = Modifier.size(18.dp))
         }
@@ -877,7 +1058,9 @@ private fun MorphedStatusTile(
         container = container,
         contentColor = onContainer,
         modifier = modifier,
-        // Keep status tiles clickable while open so D-pad focus traverses them instead of escaping the group.
+        // Status tiles have no detail action, but when the wall is open they must
+        // still be focus targets so d-pad can traverse the whole set instead of
+        // escaping the group (which read-only, non-focusable tiles used to do).
         onClick = onExpandClick,
         restCorner = restCorner,
         engagedCorner = engagedCorner

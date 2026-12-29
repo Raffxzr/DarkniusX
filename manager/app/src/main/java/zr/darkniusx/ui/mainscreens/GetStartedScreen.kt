@@ -74,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zr.darkniusx.R
+import zr.darkniusx.ipc.AZenithIpcClient
 import zr.darkniusx.ui.component.ExpressiveList
 import zr.darkniusx.ui.component.ExpressiveSwitchItem
 import zr.darkniusx.ui.component.HorizontalNav
@@ -86,7 +87,10 @@ import zr.darkniusx.ui.gamespace.setGameSpaceLauncherEnabled
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.util.ConfigUtils
 
-// Berada di layer terbawah agar tidak terpotong saat transisi AnimatedContent.
+/**
+ * Background dinamis yang posisinya pindah dengan mulus antar halaman.
+ * Berada di layer terbawah agar tidak terpotong saat transisi AnimatedContent.
+ */
 @Composable
 private fun ExpressiveSystemBackground(
     currentPage: Int,
@@ -145,6 +149,9 @@ private fun ExpressiveSystemBackground(
     }
 }
 
+/**
+ * Draw-on status glyph untuk root check dan status selesai.
+ */
 @Composable
 private fun StatusGlyph(
     success: Boolean,
@@ -429,8 +436,10 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
             }
         }
     ) { innerPadding ->
+        // Lapis utama: Background di bawah, Konten di atas
         Box(modifier = Modifier.fillMaxSize()) {
             
+            // Background Dinamis Persisten
             ExpressiveSystemBackground(
                 currentPage = currentPage,
                 modifier = Modifier.fillMaxSize()
@@ -458,6 +467,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                 label = "GetStartedSlideAnimation"
             ) { page ->
                 
+                // Animasi masuk yang mulus untuk elemen dalam halaman
                 val enterTransition = remember { Animatable(0f) }
                 LaunchedEffect(Unit) {
                     enterTransition.animateTo(
@@ -692,10 +702,15 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         autoMode = isChecked
                                                         val state = if (isChecked) "0" else "1"
-                                                        ConfigUtils.setBool("auto_mode", !isChecked)
-                                                        Shell.cmd(
-                                                            "su -c \"echo $state > /data/adb/.config/DarkniusX/API/current_modes\""
-                                                        ).submit()
+                                                        coroutineScope.launch(Dispatchers.IO) {
+                                                            ConfigUtils.setBool("auto_mode", !isChecked)
+                                                            if (!AZenithIpcClient.setAutoMode(if (isChecked) 0 else 1)) {
+                                                                RootUtils.writeRootFile(
+                                                                    "/data/adb/.config/DarkniusX/API/current_modes",
+                                                                    "$state\n"
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 )
                                             }

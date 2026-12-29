@@ -20,40 +20,53 @@ package zr.darkniusx.ui.component
 
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.system.Os
+import android.util.LruCache
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.animateColor
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +82,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -77,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -104,10 +119,15 @@ import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zr.darkniusx.R
+import zr.darkniusx.ui.gamespace.BentoShapes
+import zr.darkniusx.ui.gamespace.MorphBadge
+import zr.darkniusx.ui.gamespace.springPressBounce
 import zr.darkniusx.ui.util.MediaBannerProcessor
 import zr.darkniusx.ui.util.MediaBannerTransform
 import zr.darkniusx.ui.util.getAppVersion
 import zr.darkniusx.ui.util.getBannerGradientAlpha
+import zr.darkniusx.ui.util.getCachedChipsetName
+import zr.darkniusx.ui.util.getCachedDeviceName
 import zr.darkniusx.ui.util.getChipsetName
 import zr.darkniusx.ui.util.getHeaderImage
 import zr.darkniusx.ui.util.getMediaTransform
@@ -115,6 +135,92 @@ import zr.darkniusx.ui.util.getRealDeviceName
 import zr.darkniusx.ui.util.getSELinuxStatus
 import zr.darkniusx.ui.theme.currentPersonalization
 
+
+private data class CachedVideoBannerFrame(
+    val bitmap: ImageBitmap,
+    val isPreTransformed: Boolean,
+    val positionMs: Long
+)
+
+private object VideoBannerFrameCache {
+    private val memory = LruCache<String, CachedVideoBannerFrame>(6)
+
+    fun get(key: String): CachedVideoBannerFrame? = synchronized(memory) { memory.get(key) }
+
+    fun put(key: String, frame: CachedVideoBannerFrame) {
+        synchronized(memory) { memory.put(key, frame) }
+    }
+
+    fun diskFile(context: android.content.Context, key: String): File {
+        val hash = key.hashCode().toUInt().toString(16)
+        return File(context.cacheDir, "video_banner_poster_$hash.jpg")
+    }
+}
+
+@Composable
+private fun TransformedVideoPoster(
+    frame: CachedVideoBannerFrame,
+    transform: MediaBannerTransform,
+    modifier: Modifier = Modifier
+) {
+    if (frame.isPreTransformed || transform.isIdentity) {
+        Image(
+            bitmap = frame.bitmap,
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+        return
+    }
+
+    val density = LocalDensity.current
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val mw = frame.bitmap.width.toFloat()
+    val mh = frame.bitmap.height.toFloat()
+    val hasDims = boxSize.width > 0 && boxSize.height > 0 && mw > 0f && mh > 0f
+    val rot = ((transform.rotationDeg % 360) + 360) % 360
+    val s = transform.scale.coerceIn(1f, 5f)
+
+    val imageModifier = if (hasDims) {
+        val bw = boxSize.width.toFloat()
+        val bh = boxSize.height.toFloat()
+        val effW = if (rot % 180 == 0) mw else mh
+        val effH = if (rot % 180 == 0) mh else mw
+        val baseScale = maxOf(bw / effW, bh / effH)
+        val imgBaseW = with(density) { (mw * baseScale).toDp() }
+        val imgBaseH = with(density) { (mh * baseScale).toDp() }
+        val maxOffX = maxOf(0f, (effW * baseScale * s - bw) / 2f)
+        val maxOffY = maxOf(0f, (effH * baseScale * s - bh) / 2f)
+        val tx = (transform.offsetXNorm * bw).coerceIn(-maxOffX, maxOffX)
+        val ty = (transform.offsetYNorm * bh).coerceIn(-maxOffY, maxOffY)
+
+        Modifier
+            .requiredSize(imgBaseW, imgBaseH)
+            .graphicsLayer {
+                scaleX = s * if (transform.flipX) -1f else 1f
+                scaleY = s * if (transform.flipY) -1f else 1f
+                rotationZ = rot.toFloat()
+                translationX = tx
+                translationY = ty
+            }
+    } else {
+        Modifier.fillMaxSize()
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { boxSize = it },
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            bitmap = frame.bitmap,
+            contentDescription = null,
+            modifier = imageModifier,
+            contentScale = ContentScale.FillBounds
+        )
+    }
+}
 
 @Composable
 fun MediaBannerRenderer(
@@ -144,19 +250,86 @@ fun MediaBannerRenderer(
     val transform = remember(uriString) { context.getMediaTransform(uriString) }
 
     if (isVideo) {
-        key(uriString) {
+        val cacheKey = remember(uriString, transform) {
+            "$uriString|${transform.scale}|${transform.offsetXNorm}|${transform.offsetYNorm}|" +
+                "${transform.rotationDeg}|${transform.flipX}|${transform.flipY}|" +
+                "${transform.trimStartMs}|${transform.trimEndMs}"
+        }
+        key(cacheKey) {
             var isVideoReady by remember { mutableStateOf(false) }
             var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+            var posterFrame by remember { mutableStateOf(VideoBannerFrameCache.get(cacheKey)) }
+
+            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
+            val trimEndMs = transform.trimEndMs
+            val resumePosMs = remember {
+                val saved = VideoBannerFrameCache.get(cacheKey)?.positionMs ?: 0L
+                if (trimEndMs > trimStartMs) {
+                    saved.coerceIn(trimStartMs, (trimEndMs - 200L).coerceAtLeast(trimStartMs))
+                } else {
+                    saved.coerceAtLeast(trimStartMs)
+                }
+            }
+
+            // Populate first-frame poster from disk cache or MediaMetadataRetriever once per video
+            LaunchedEffect(cacheKey) {
+                if (posterFrame != null) return@LaunchedEffect
+                val extracted = withContext(Dispatchers.IO) {
+                    val file = VideoBannerFrameCache.diskFile(context, cacheKey)
+                    val diskBmp = if (file.exists()) {
+                        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                    } else null
+                    val rawBmp = diskBmp ?: runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            val timeUs = trimStartMs * 1000L
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                retriever.getScaledFrameAtTime(
+                                    timeUs,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                    720,
+                                    720
+                                )
+                            } else {
+                                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            }
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }.getOrNull()?.also { bmp ->
+                        runCatching {
+                            FileOutputStream(file).use { out ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                            }
+                        }
+                    }
+                    rawBmp?.let {
+                        CachedVideoBannerFrame(
+                            bitmap = it.asImageBitmap(),
+                            isPreTransformed = false,
+                            positionMs = trimStartMs
+                        )
+                    }
+                }
+                if (extracted != null) {
+                    if (VideoBannerFrameCache.get(cacheKey) == null) {
+                        VideoBannerFrameCache.put(cacheKey, extracted)
+                    }
+                    if (posterFrame == null) {
+                        posterFrame = extracted
+                    }
+                }
+            }
 
             val videoAlpha by animateFloatAsState(
                 targetValue = if (isVideoReady) 1f else 0f,
-                animationSpec = tween(500),
+                animationSpec = tween(if (posterFrame != null) 150 else 280),
                 label = "videoFade"
             )
 
-            // Fallback loop guard for videos saved with playback trim bounds when muxer trim was skipped.
-            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
-            val trimEndMs = transform.trimEndMs
+            // Fallback loop guard when a video was saved with playback trim bounds
+            // (e.g. if lossless muxer trim could not handle an uncommon container).
             LaunchedEffect(activePlayer, trimStartMs, trimEndMs) {
                 val player = activePlayer ?: return@LaunchedEffect
                 if (trimEndMs > trimStartMs) {
@@ -177,10 +350,17 @@ fun MediaBannerRenderer(
             }
 
             Box(modifier = modifier.clipToBounds()) {
-                if (!isVideoReady) {
+                val currentPoster = posterFrame
+                if (currentPoster != null && videoAlpha < 0.99f) {
+                    TransformedVideoPoster(
+                        frame = currentPoster,
+                        transform = transform,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isVideoReady) {
                     CircularWavyProgressIndicator(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .align(Alignment.Center),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -206,9 +386,11 @@ fun MediaBannerRenderer(
 
                         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             var mediaPlayer: MediaPlayer? = null
+                            var renderSurface: Surface? = null
 
                             override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
                                 val surface = Surface(surfaceTexture)
+                                renderSurface = surface
                                 mediaPlayer = MediaPlayer().apply {
                                     try {
                                         setDataSource(ctx, uri)
@@ -232,9 +414,13 @@ fun MediaBannerRenderer(
                                         }
 
                                         setOnPreparedListener { mp ->
-                                            if (trimStartMs > 0L) {
+                                            if (resumePosMs > 0L) {
                                                 try {
-                                                    mp.seekTo(trimStartMs.toInt())
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                                        mp.seekTo(resumePosMs, MediaPlayer.SEEK_CLOSEST_SYNC)
+                                                    } else {
+                                                        mp.seekTo(resumePosMs.toInt())
+                                                    }
                                                 } catch (_: Exception) {
                                                 }
                                             }
@@ -254,12 +440,36 @@ fun MediaBannerRenderer(
                             }
 
                             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                val mp = mediaPlayer
+                                if (isVideoReady && textureView.width > 0 && textureView.height > 0) {
+                                    val posMs = runCatching { mp?.currentPosition?.toLong() ?: resumePosMs }
+                                        .getOrDefault(resumePosMs)
+                                    val maxEdge = maxOf(textureView.width, textureView.height).toFloat()
+                                    val scale = (540f / maxEdge).coerceAtMost(1f)
+                                    val capW = (textureView.width * scale).toInt().coerceAtLeast(1)
+                                    val capH = (textureView.height * scale).toInt().coerceAtLeast(1)
+                                    runCatching { textureView.getBitmap(capW, capH) }.getOrNull()?.let { snap ->
+                                        VideoBannerFrameCache.put(
+                                            cacheKey,
+                                            CachedVideoBannerFrame(
+                                                bitmap = snap.asImageBitmap(),
+                                                isPreTransformed = true,
+                                                positionMs = posMs
+                                            )
+                                        )
+                                    }
+                                }
                                 activePlayer = null
                                 try {
-                                    mediaPlayer?.release()
+                                    mp?.release()
                                 } catch (_: Exception) {
                                 }
                                 mediaPlayer = null
+                                try {
+                                    renderSurface?.release()
+                                } catch (_: Exception) {
+                                }
+                                renderSurface = null
                                 return true
                             }
 
@@ -437,7 +647,9 @@ fun BannerCard(
     val gradientAlpha = remember { context.getBannerGradientAlpha() }
     
     val bannerHazeState = remember { HazeState() }
-    // Uses the banner's own corner dial in both layouts so corner radius stays steady when toggling the image.
+    // The banner's own dial, not a fraction of its height: the 20:9 image
+    // layout is taller than the 100dp status row, and a height fraction made
+    // the default corner grow with it while the cards stayed at 26dp.
     val bannerShape = shape
 
     val statusBgColor = when (tone) {
@@ -508,23 +720,19 @@ fun BannerCard(
                             .weight(1f)
                             .animateContentSize(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isBlurEnabled) 6.dp else 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             color = if (isBlurEnabled) Color.Transparent else statusBgColor,
                             shape = CircleShape,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .then(
-                                    if (isBlurEnabled) {
-                                        Modifier.bannerFrostedGlass(
-                                            hazeState = bannerHazeState,
-                                            tintColor = frostedStatusTint
-                                        )
-                                    } else {
-                                        Modifier.clip(CircleShape)
-                                    }
+                            modifier = if (isBlurEnabled) {
+                                Modifier.bannerFrostedGlass(
+                                    hazeState = bannerHazeState,
+                                    tintColor = frostedStatusTint
                                 )
+                            } else {
+                                Modifier.clip(CircleShape)
+                            }
                         ) {
                             AnimatedContent(
                                 targetState = status,
@@ -536,7 +744,6 @@ fun BannerCard(
                                 Text(
                                     text = targetStatus,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -587,6 +794,9 @@ fun BannerCard(
         }
     } else {
 
+        // The banner carries its own corner control, so the widget ramp does not
+        // touch it. Using the same dial in both layouts keeps the corner steady
+        // when the banner image is toggled on or off.
         Surface(
             modifier = modifier
                 .clip(bannerShape)
@@ -660,7 +870,11 @@ fun BannerCard(
 /** Status semantics for [InfoTile]; Neutral keeps the pre-existing highlight behaviour. */
 enum class InfoTileTone { Neutral, Good, Bad }
 
-/** Frosted pill backdrop over banner media: blur, theme tint for artwork contrast, and top sheen. */
+/**
+ * Frosted glass treatment for pills floating over the banner media: live backdrop
+ * blur, card-colored translucent tint for theme-matched contrast across bright or
+ * dark artwork, and a subtle top specular sheen.
+ */
 fun Modifier.bannerFrostedGlass(
     hazeState: HazeState,
     tintColor: Color,
@@ -686,13 +900,16 @@ fun Modifier.bannerFrostedGlass(
 /** Banner status semantics: Good reads as alive, Bad as a failure, Neutral as work in progress. */
 enum class BannerTone { Neutral, Good, Bad }
 
-// Fixed green stays off-scheme so "granted" reads consistently regardless of dynamic theme seed.
-private val RootGrantedLight = Color(0xFF1B5E20)
-private val RootGrantedLightContainer = Color(0xFFB7F0B0)
-private val RootGrantedOnContainerLight = Color(0xFF002204)
-private val RootGrantedDark = Color(0xFF7FDB8B)
-private val RootGrantedDarkContainer = Color(0xFF14521B)
-private val RootGrantedOnContainerDark = Color(0xFFB7F0B0)
+/**
+ * Granted is deliberately off-scheme: a fixed green reads as "authorised"
+ * regardless of which seed colour the user picked, which a tonal role cannot.
+ */
+private val RootGrantedLight = Color(0xFF2F6440)
+private val RootGrantedLightContainer = Color(0xFFD1ECD6)
+private val RootGrantedOnContainerLight = Color(0xFF163822)
+private val RootGrantedDark = Color(0xFF9AD0A6)
+private val RootGrantedDarkContainer = Color(0xFF284632)
+private val RootGrantedOnContainerDark = Color(0xFFB9E6C2)
 
 data class GrantedPalette(val container: Color, val onContainer: Color, val label: Color)
 
@@ -719,14 +936,19 @@ fun InfoTile(
     iconOverride: ImageVector? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     expandIconBox: Boolean = false,
+    bentoProfileValue: String? = null,
+    isManualMode: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val granted = grantedPalette()
 
     val cardBgColor = colorScheme.surfaceContainerLow
 
-    // Shared transition keeps container, icon, and value colors crossfading in lockstep.
+    // One spring drives every colour, so the container, icon and value label
+    // cross-fade as a single change instead of three staggered tweens.
     val toneTransition = updateTransition(targetState = tone, label = "tileTone")
     val iconBoxBgColor by toneTransition.animateColor(label = "iconBoxBg") { target ->
         when {
@@ -756,16 +978,72 @@ fun InfoTile(
 
     val pers = currentPersonalization()
     val cardShape = pers.widgetCorner(26.dp)
+    val useBento = bentoProfileValue != null
+    val interactionSource = remember { MutableInteractionSource() }
+    val isTouchPressed by interactionSource.collectIsPressedAsState()
+    var isFocused by remember { mutableStateOf(false) }
+    val isGamepadHolding = isFocused && onLongClick != null && GamepadShortcuts.isConfirmHolding
+    val bentoPress by animateFloatAsState(
+        targetValue = if (isTouchPressed || isGamepadHolding) 1f else 0f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "InfoTileBentoPress"
+    )
+
+    // Thin progress bar along the bottom edge of the icon box while holding.
+    val holdProgress = remember { Animatable(0f) }
+    val isHoldingNow = (isTouchPressed || isGamepadHolding) && onLongClick != null
+    LaunchedEffect(isHoldingNow) {
+        if (isHoldingNow) {
+            holdProgress.snapTo(0f)
+            holdProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 420, easing = LinearEasing)
+            )
+        } else {
+            holdProgress.animateTo(0f, animationSpec = tween(durationMillis = 140))
+        }
+    }
+
     Surface(
         modifier = modifier
+            .then(
+                if (useBento) {
+                    Modifier.graphicsLayer {
+                        val s = 1f - 0.04f * bentoPress
+                        scaleX = s
+                        scaleY = s
+                    }
+                } else if (onLongClick != null) {
+                    Modifier.springPressBounce(pressedScale = 0.96f)
+                } else {
+                    Modifier
+                }
+            )
             .clip(cardShape)
+            .onFocusChanged { isFocused = it.isFocused }
             .gamepadFocusOutline(
                 shape = cardShape,
                 onActivate = onClick,
+                onHoldActivate = onLongClick,
                 register = true,
                 horizontalNav = horizontalNav
             )
-            .clickable { onClick() },
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = onClick
+                    )
+                }
+            ),
         color = cardBgColor,
         shape = cardShape
     ) {
@@ -785,50 +1063,116 @@ fun InfoTile(
                     .background(iconBoxBgColor),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(
-                    targetState = isLoading,
-                    transitionSpec = {
-                        fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
-                    },
-                    label = "TileIconLoadingAnim"
-                ) { loading ->
-                    if (loading) {
-                        ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
-                    } else {
+                if (useBento) {
+                    val (bentoShape, bentoIcon) = when (bentoProfileValue) {
+                        "1" -> BentoShapes.SoftBurst to Icons.Rounded.OfflineBolt
+                        "3" -> BentoShapes.Clover4 to Icons.Rounded.EnergySavingsLeaf
+                        else -> BentoShapes.Cookie9 to Icons.Rounded.Water
+                    }
+                    MorphBadge(
+                        shape = bentoShape,
+                        color = colorScheme.primary,
+                        size = 44.dp,
+                        pressedShape = BentoShapes.Sunny,
+                        engaged = { bentoPress },
+                        spin = 25f,
+                        spinTrigger = isManualMode
+                    ) {
                         AnimatedContent(
-                            targetState = iconOverride ?: icon,
+                            targetState = if (isLoading) null else bentoIcon,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(260)) +
-                                        scaleIn(initialScale = 0.7f, animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )))
-                                    .togetherWith(
-                                        fadeOut(animationSpec = tween(120)) +
-                                                scaleOut(targetScale = 1.25f, animationSpec = tween(120))
-                                    )
+                                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.4f))
+                                    .togetherWith(fadeOut(motion.defaultEffectsSpec()) + scaleOut(motion.defaultSpatialSpec(), targetScale = 0.4f))
                             },
-                            label = "TileIconSwap"
-                        ) { targetIcon ->
-                            Icon(
-                                imageVector = targetIcon,
-                                contentDescription = null,
-                                tint = iconColor,
-                                modifier = Modifier.size(36.dp)
-                            )
+                            label = "TileBentoBadgeContent"
+                        ) { glyph ->
+                            if (glyph == null) {
+                                LoadingIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = glyph,
+                                    contentDescription = null,
+                                    tint = colorScheme.onPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = isLoading,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
+                        },
+                        label = "TileIconLoadingAnim"
+                    ) { loading ->
+                        if (loading) {
+                            ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
+                        } else {
+                            AnimatedContent(
+                                targetState = iconOverride ?: icon,
+                                transitionSpec = {
+                                    (fadeIn(animationSpec = tween(260)) +
+                                            scaleIn(initialScale = 0.7f, animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )))
+                                        .togetherWith(
+                                            fadeOut(animationSpec = tween(120)) +
+                                                    scaleOut(targetScale = 1.25f, animationSpec = tween(120))
+                                        )
+                                },
+                                label = "TileIconSwap"
+                            ) { targetIcon ->
+                                Icon(
+                                    imageVector = targetIcon,
+                                    contentDescription = null,
+                                    tint = iconColor,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                if (showArrow) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight, 
-                        contentDescription = null,
+                if (isManualMode != null) {
+                    HomeModeTag(
+                        isManualMode = isManualMode,
+                        tint = iconColor.copy(alpha = 0.78f),
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
+                            .align(Alignment.BottomStart)
                             .padding(8.dp)
-                            .size(20.dp), 
+                    )
+                }
+
+                // Strip-3 indicator at bottom-end when Manual mode can open the profile dialog.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isManualMode == true,
+                    enter = fadeIn(motion.defaultEffectsSpec()),
+                    exit = fadeOut(motion.defaultEffectsSpec()),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                         tint = iconColor.copy(alpha = 0.6f)
+                    )
+                }
+
+                // Thin progress strip along the bottom edge while holding.
+                if (onLongClick != null && holdProgress.value > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth(holdProgress.value.coerceIn(0f, 1f))
+                            .height(2.5.dp)
+                            .background(colorScheme.primary.copy(alpha = 0.75f))
                     )
                 }
             }
@@ -854,9 +1198,44 @@ fun InfoTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-
             }
             Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun HomeModeTag(
+    isManualMode: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val motion = MaterialTheme.motionScheme
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(12.dp)
+        )
+        AnimatedContent(
+            targetState = if (isManualMode) "M" else "A",
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "HomeModeTagLabel"
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = tint,
+                maxLines = 1
+            )
         }
     }
 }
@@ -871,9 +1250,9 @@ fun DeviceInfoCard() {
     val kernelVer = remember { uname.release }
     var selinux by remember { mutableStateOf("") }
     val appVer = remember { getAppVersion(context) }
-    var chipsetName by remember { mutableStateOf("") }
+    var chipsetName by remember { mutableStateOf(getCachedChipsetName().orEmpty()) }
 
-    var realDeviceName by remember { mutableStateOf("${Build.MANUFACTURER} ${Build.MODEL}") }
+    var realDeviceName by remember { mutableStateOf(getCachedDeviceName() ?: "${Build.MANUFACTURER} ${Build.MODEL}") }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

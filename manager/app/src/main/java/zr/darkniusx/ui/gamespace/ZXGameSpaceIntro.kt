@@ -28,7 +28,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -73,10 +72,13 @@ import kotlin.math.sin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import zr.darkniusx.R
+import zr.darkniusx.ui.util.FixedMotionDurationScale
 import zr.darkniusx.ui.util.SoundEffectsState
+import zr.darkniusx.ui.util.TapHapticState
 
-/** Pre-morph intro duration before the hub handoff starts. */
+/** Total pre-morph intro duration (7000ms). */
 const val GAME_SPACE_INTRO_MS = 7000
 
 /** Bundled Roboto Bold font so the AZenith wordmark looks identical across all ROMs and devices. */
@@ -104,17 +106,34 @@ private val WordmarkFluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 private const val WORDMARK_MORPH_MS = 520
 private const val BACKDROP_REVEAL_MS = 680
 private const val PARTICLE_SCATTER_MS = 760
-private const val RIBBON_DELAY_MS = 120L
-private const val CHROME_DELAY_MS = 340L
-private const val CHROME_REVEAL_MS = 380
+private const val RIBBON_DELAY_MS = 100L
+private const val RIBBON_REVEAL_MS = 780
+private const val CHROME_DELAY_MS = 260L
+private const val CHROME_REVEAL_MS = 620
+
+/** Expressive PS5-style deceleration curve for staggered hub element entrances. */
+internal val Ps5EntranceEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 
 /**
- * Shared reveal state between [ZXGameSpaceIntro] and the Hub underneath.
- * Channels are [Animatable]s read inside `graphicsLayer` to avoid per-frame recomposition.
+ * Evaluates a staggered sub-window `[start, start + span]` inside a normalized `[0f, 1f]`
+ * linear master timeline, applying [Ps5EntranceEasing] to the clamped local progress.
+ */
+internal fun staggeredReveal(progress: Float, start: Float, span: Float): Float {
+    if (progress <= start) return 0f
+    if (progress >= start + span) return 1f
+    val raw = ((progress - start) / span).coerceIn(0f, 1f)
+    return Ps5EntranceEasing.transform(raw)
+}
+
+/**
+ * Shared choreography state between [ZXGameSpaceIntro] and the Hub underneath.
+ *
+ * All animated channels are [Animatable]s read inside `graphicsLayer` lambdas so the
+ * layered reveal runs at full frame rate with zero per-frame recomposition.
  */
 @Stable
 internal class IntroRevealState {
-    /** Window bounds of `HomeWordmark` used as the morph target. */
+    /** Exact window bounds of `HomeWordmark`'s "DarkniusX" text for pixel-accurate morphing. */
     var homeWordmarkBounds: Rect? by mutableStateOf(null)
 
     /** Hides `HomeWordmark`'s text while the intro overlay owns the morphing wordmark. */
@@ -152,7 +171,14 @@ internal class IntroRevealState {
 internal val LocalIntroRevealState = staticCompositionLocalOf<IntroRevealState?> { null }
 
 /**
- * Boot intro overlay with wave backdrop, startup audio, and wordmark morph into `HomeWordmark`.
+ * Revamped PS3-XMB-inspired Game Space Intro:
+ * 1. `0s..3s`: "DarkniusX" wordmark fades in slowly at center on a pitch-black screen while
+ *    `R.raw.startup` plays.
+ * 2. `0s..5s`: Silky PS3 XMB wave ribbon fades in slowly up to 85% opacity with gentle drifting
+ *    particles, while the dark backdrop slowly eases from 100% down to 85% opacity.
+ * 3. `5s`: The wordmark morphs directly into `HomeWordmark`'s exact position/size, the dark
+ *    backdrop & wave fade out quickly, the particles scatter outward, the wallpaper un-zooms
+ *    from blur (`1.03x -> 1.00x`), the Game Ribbon rises from center, and the Hub UI spawns.
  */
 @Composable
 fun ZXGameSpaceIntro(
@@ -170,7 +196,8 @@ fun ZXGameSpaceIntro(
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
     val introCompletedNormally = remember { BooleanArray(1) }
 
-    // Let startup.ogg finish playing past normal unmount; onDispose only stops it on early exit.
+    // Start startup.ogg immediately at 0ms and let it play through its full 9s duration
+    // even after ZXGameSpaceIntro unmounts at ~5.76s; onDispose only stops it on early exit.
     val startupPlayer = remember {
         if (SoundEffectsState.enabled.value) {
             runCatching {
@@ -227,135 +254,155 @@ fun ZXGameSpaceIntro(
     val morphProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        val activeDarkVeil = if (dynamicWavesOnly && reveal != null) reveal.darkVeilAlpha else darkBgAlpha
-        val activeWaveAlpha = if (dynamicWavesOnly && reveal != null) reveal.sharedWaveAlpha else waveAlpha
+        // FixedMotionDurationScale pins every tween/spring below (incl. reveal.*) to 1x:
+        // without it the Recomposer's system MotionDurationScale stretches/shrinks them
+        // with "Animator duration scale" while delay()s stay real-time, desyncing phases.
+        withContext(FixedMotionDurationScale) {
+            val activeDarkVeil = if (dynamicWavesOnly && reveal != null) reveal.darkVeilAlpha else darkBgAlpha
+            val activeWaveAlpha = if (dynamicWavesOnly && reveal != null) reveal.sharedWaveAlpha else waveAlpha
 
-        // Run scrim fade-in and veil handoff in parallel so it overlaps Phase 1 without delaying Phase 2.
-        launch {
-            delay(SCRIM_REVEAL_START_MS)
+            // Schedule the UI scrim fade-in + final veil handoff at t = 4800ms so it begins
+            // smoothly 200ms before Phase 2 without delaying Phase 2's 5000ms start.
             launch {
-                activeDarkVeil.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = DARK_VEIL_HANDOFF_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            if (reveal != null) {
+                delay(SCRIM_REVEAL_START_MS)
                 launch {
-                    reveal.scrimProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = SCRIM_REVEAL_MS, easing = FastOutSlowInEasing)
+                    activeDarkVeil.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = DARK_VEIL_HANDOFF_MS, easing = FastOutSlowInEasing)
                     )
                 }
-            }
-        }
-
-        coroutineScope {
-            launch {
-                delay(INITIAL_BLACK_HOLD_MS)
-                launch {
-                    activeWaveAlpha.animateTo(
-                        targetValue = WAVE_MAX_OPACITY,
-                        animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                if (!dynamicWavesOnly) {
+                if (reveal != null) {
                     launch {
-                        val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
-                        waveTime.animateTo(
-                            targetValue = activeMs / 1000f,
-                            animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                        reveal.scrimProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = SCRIM_REVEAL_MS, easing = FastOutSlowInEasing)
                         )
                     }
                 }
             }
-            launch {
-                delay(DARK_VEIL_START_DELAY_MS)
-                activeDarkVeil.animateTo(
-                    targetValue = DARK_VEIL_HOLD_OPACITY,
-                    animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
-                )
-            }
-            launch {
-                delay(WORDMARK_START_DELAY_MS)
-                wordmarkReveal.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = WORDMARK_REVEAL_MS, easing = WordmarkFluidEasing)
-                )
-            }
-            if (dynamicWavesOnly) {
-                // Hold Phase 1 for GAME_SPACE_INTRO_MS since the backdrop drives waveTime in this mode.
-                launch { delay(GAME_SPACE_INTRO_MS.toLong()) }
-            }
-        }
 
-        // Phase 2 handoff: keep the shared wave running in Dynamic Waves Only mode, otherwise fade and scatter it.
-        onTransitionStart()
-        coroutineScope {
-            if (dynamicWavesOnly) {
+            // Phase 1 (0ms..5000ms):
+            // - 0..700ms: full pitch-black hold before any animation starts
+            // - 700..1200ms: wave fades in smoothly (500ms) while black screen holds at 100% until 1100ms
+            // - 1100ms: dark veil begins fading 100% -> 30% (until 4500ms) and wordmark starts
+            //   overlapping staggered typewriter reveal (next char begins at 50% of previous fade)
+            // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
+            coroutineScope {
                 launch {
-                    activeWaveAlpha.animateTo(
-                        targetValue = WAVE_RESTING_OPACITY,
-                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-            } else {
-                launch {
-                    waveTime.animateTo(
-                        targetValue = waveTime.value + 0.8f,
-                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
-                    )
-                }
-                launch {
-                    activeWaveAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    particleScatter.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-            }
-            launch {
-                morphProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = WORDMARK_MORPH_MS, easing = FastOutSlowInEasing)
-                )
-                reveal?.hideHomeWordmarkText = false
-                wordmarkAlpha.snapTo(0f)
-            }
-            if (reveal != null) {
-                launch {
-                    reveal.backdropProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    delay(RIBBON_DELAY_MS)
-                    reveal.ribbonProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = 240f
+                    delay(INITIAL_BLACK_HOLD_MS)
+                    launch {
+                        activeWaveAlpha.animateTo(
+                            targetValue = WAVE_MAX_OPACITY,
+                            animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
                         )
-                    )
+                    }
+                    if (!dynamicWavesOnly) {
+                        launch {
+                            val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
+                            waveTime.animateTo(
+                                targetValue = activeMs / 1000f,
+                                animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                            )
+                        }
+                    }
                 }
                 launch {
-                    delay(CHROME_DELAY_MS)
-                    reveal.chromeProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = CHROME_REVEAL_MS, easing = FastOutSlowInEasing)
+                    delay(DARK_VEIL_START_DELAY_MS)
+                    activeDarkVeil.animateTo(
+                        targetValue = DARK_VEIL_HOLD_OPACITY,
+                        animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                     )
                 }
+                // Single fluid wordmark reveal (2000..4200ms): unified light-glide, focus-pull,
+                // and sine-bell bloom halo moving together as one continuous breath.
+                launch {
+                    delay(WORDMARK_START_DELAY_MS)
+                    wordmarkReveal.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = WORDMARK_REVEAL_MS, easing = WordmarkFluidEasing)
+                    )
+                }
+                if (dynamicWavesOnly) {
+                    // Keep Phase 1 anchored to exactly GAME_SPACE_INTRO_MS when backdrop drives waveTime
+                    launch { delay(GAME_SPACE_INTRO_MS.toLong()) }
+                }
             }
-        }
 
-        reveal?.snapCompleted()
-        introCompletedNormally[0] = true
-        onFinished()
+            // Phase 2 (t = 5s):
+            // - Normal mode: morph wordmark + scatter particles + fade wave out + un-zoom/un-blur wallpaper
+            // - Dynamic Waves Only mode: keep the single continuous wave alive and gently pull it back
+            //   via backdropProgress while settling its opacity from 0.85 -> 0.72.
+            onTransitionStart()
+            coroutineScope {
+                if (dynamicWavesOnly) {
+                    launch {
+                        activeWaveAlpha.animateTo(
+                            targetValue = WAVE_RESTING_OPACITY,
+                            animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                } else {
+                    launch {
+                        waveTime.animateTo(
+                            targetValue = waveTime.value + 0.8f,
+                            animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
+                        )
+                    }
+                    launch {
+                        activeWaveAlpha.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    launch {
+                        particleScatter.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+                launch {
+                    morphProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = WORDMARK_MORPH_MS, easing = FastOutSlowInEasing)
+                    )
+                    reveal?.hideHomeWordmarkText = false
+                    wordmarkAlpha.snapTo(0f)
+                }
+                if (reveal != null) {
+                    launch {
+                        reveal.backdropProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    launch {
+                        delay(RIBBON_DELAY_MS)
+                        reveal.ribbonProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = RIBBON_REVEAL_MS,
+                                easing = LinearEasing
+                            )
+                        )
+                    }
+                    launch {
+                        delay(CHROME_DELAY_MS)
+                        reveal.chromeProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = CHROME_REVEAL_MS,
+                                easing = LinearEasing
+                            )
+                        )
+                    }
+                }
+            }
+
+            reveal?.snapCompleted()
+            introCompletedNormally[0] = true
+            onFinished()
+        }
     }
 
     val primaryGlow = scheme.primary
@@ -365,10 +412,12 @@ fun ZXGameSpaceIntro(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                // Consume all touches while the intro runs so tapping cannot skip or leak through.
+                // Consume all touches while the intro runs and suppress global tap haptic/sound.
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        TapHapticState.suppressTap = true
+                        TapHapticState.suppressSound = true
                         event.changes.forEach { it.consume() }
                     }
                 }
@@ -376,6 +425,7 @@ fun ZXGameSpaceIntro(
         contentAlignment = Alignment.Center
     ) {
         if (!dynamicWavesOnly) {
+            // Dark veil: eases from 100% down to 30% during intro, then hands off to UI scrim at 4800ms.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -383,6 +433,7 @@ fun ZXGameSpaceIntro(
                     .background(Color.Black)
             )
 
+            // PS3 XMB silky wave ribbon (`coldboot1` preset) + additive sparkle particles that scatter at 7s.
             ZXGameSpaceWaves(
                 waveTime = { waveTime.value },
                 modifier = Modifier.fillMaxSize(),
@@ -395,6 +446,9 @@ fun ZXGameSpaceIntro(
             )
         }
 
+        // Centered "DarkniusX" wordmark: single continuous fluid reveal (2000..4200ms) combining
+        // soft focus-pull (1.06x -> 1.00x, 7dp -> 0dp blur, +6dp -> 0dp drift), wide left-to-right
+        // light glide, and gentle sine-bell bloom halo; then morphs at 7s into HomeWordmark.
         val m = morphProgress.value
         val textColor = lerp(Color.White, scheme.onSurface, m)
         val wordmarkStyle = MaterialTheme.typography.displayLarge.copy(
@@ -428,10 +482,11 @@ fun ZXGameSpaceIntro(
                         tx = (target.center.x - start.center.x) * progress
                         ty = (target.center.y - start.center.y) * progress
                     } else if (progress > 0f) {
-                        // Fallback when target bounds are not measured yet.
+                        // Graceful fallback if target bounds aren't measured yet.
                         morphScale = 1f - 0.22f * progress
                         alpha = wordmarkAlpha.value * (1f - progress)
                     }
+                    // Organic focus-pull settle (1.06x -> 1.00x) + gentle 6dp upward float
                     val focusScale = 1f + 0.06f * (1f - rev)
                     val driftY = 6.dp.toPx() * (1f - rev) * (1f - progress)
                     val totalScale = morphScale * focusScale
@@ -444,6 +499,7 @@ fun ZXGameSpaceIntro(
                     }
                 }
         ) {
+            // Primary wordmark: focus-pull blur (7dp -> 0dp) + wide smooth left-to-right light glide
             Text(
                 text = wordmark,
                 style = wordmarkStyle,
@@ -496,7 +552,7 @@ fun ZXGameSpaceIntro(
                     }
             )
 
-            // Blurred bloom halo layered over the wordmark during reveal.
+            // Gentle sine-bell bloom halo rising & dissolving smoothly with the focus-pull
             Text(
                 text = wordmark,
                 style = wordmarkStyle,

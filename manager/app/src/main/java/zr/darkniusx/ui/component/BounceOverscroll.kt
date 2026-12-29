@@ -40,10 +40,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import zr.darkniusx.ui.util.FixedMotionDurationScale
 
 /**
- * Keeps Android's native fling glide between list ends while adding Flutter-style edge overscroll.
- * Edge pulls use quadratic viewport friction and release on a single critically-damped spring to avoid two-stage kinks.
+ * Remembers a [BounceOverscrollFactory] modelled on iOS / Flutter
+ * `BouncingScrollPhysics` + `AndroidGlideScrollPhysics`:
+ *
+ * - Normal scrolling keeps Android's native fling glide between list ends.
+ * - Dragging past an edge applies viewport-proportional quadratic friction
+ *   (`0.52 * (1 - fraction)^2`) directly to the visual offset.
+ * - Releasing a pull or flinging into an edge runs a single critically-damped
+ *   spring (`dampingRatio = 1f`, `stiffness = 200f`) with continuous
+ *   `initialVelocity`, eliminating the pause/kink of two-stage bounce animations.
  */
 @Composable
 fun rememberBounceOverscrollFactory(): OverscrollFactory {
@@ -69,7 +78,12 @@ private class BounceOverscrollFactory(
     override fun hashCode(): Int = scope.hashCode()
 }
 
-/** Stores visual pixel translation directly so the spring runs undistorted in screen space on the graphics layer. */
+/**
+ * Dual-axis fluid bounce [OverscrollEffect].
+ *
+ * Stores the visual pixel translation directly in [overscrollX] / [overscrollY]
+ * so the spring simulation runs undistorted in screen space on the graphics layer.
+ */
 private class BounceOverscrollEffect(
     private val scope: CoroutineScope
 ) : OverscrollEffect {
@@ -108,7 +122,8 @@ private class BounceOverscrollEffect(
         source: NestedScrollSource,
         performScroll: (Offset) -> Offset
     ): Offset {
-        // Dragging back from overscroll unwinds 1:1 to 0 before scrolling so content stays under the finger.
+        // 1. If pulled into overscroll and dragging back toward rest, move 1:1
+        //    back to 0 before letting the list scroll so content stays glued to the finger.
         var preConsumedX = 0f
         var preConsumedY = 0f
 
@@ -131,9 +146,11 @@ private class BounceOverscrollEffect(
         val preConsumed = Offset(preConsumedX, preConsumedY)
         val remainingForScroll = delta - preConsumed
 
+        // 2. Let the scrollable (and nested scrollables like TopAppBar) consume normally.
         val consumedByScroll = performScroll(remainingForScroll)
         val leftover = remainingForScroll - consumedByScroll
 
+        // 3. Apply quadratic viewport friction to any unconsumed user drag.
         if (source == NestedScrollSource.UserInput && (leftover.x != 0f || leftover.y != 0f)) {
             if (leftover.x != 0f) {
                 val curX = overscrollX.value
@@ -163,9 +180,52 @@ private class BounceOverscrollEffect(
         val hadPullY = abs(curY) > 0.5f
 
         if (hadPullX || hadPullY) {
+            // Released from an active overscroll pull: spring back to 0 while
+            // preserving release velocity for seamless continuity.
+            // FixedMotionDurationScale keeps the spring at 1x under any system animator
+            // scale; applyToFling inherits the scrollable's context, which carries the
+            // system MotionDurationScale and would stretch/skip the bounce.
+            withContext(FixedMotionDurationScale) {
+                coroutineScope {
+                    if (hadPullX) {
+                        val vX = releaseVelocity(velocity.x, curX, viewportWidth)
+                        launch {
+                            overscrollX.animateTo(
+                                targetValue = 0f,
+                                initialVelocity = vX,
+                                animationSpec = bounceSpring
+                            )
+                        }
+                    }
+                    if (hadPullY) {
+                        val vY = releaseVelocity(velocity.y, curY, viewportHeight)
+                        launch {
+                            overscrollY.animateTo(
+                                targetValue = 0f,
+                                initialVelocity = vY,
+                                animationSpec = bounceSpring
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // Normal Android glide first, then single critically-damped spring bounce
+        // on whatever velocity remains when hitting the end of the list.
+        val consumed = performFling(velocity)
+        val remaining = velocity - consumed
+
+        val bounceX = abs(remaining.x) > FLING_VELOCITY_THRESHOLD
+        val bounceY = abs(remaining.y) > FLING_VELOCITY_THRESHOLD
+        if (!bounceX && !bounceY) return
+
+        withContext(FixedMotionDurationScale) {
             coroutineScope {
-                if (hadPullX) {
-                    val vX = releaseVelocity(velocity.x, curX, viewportWidth)
+                if (bounceX) {
+                    val vX = (remaining.x * FLING_VELOCITY_SCALE)
+                        .coerceIn(-viewportWidth * MAX_FLING_VELOCITY_FACTOR, viewportWidth * MAX_FLING_VELOCITY_FACTOR)
                     launch {
                         overscrollX.animateTo(
                             targetValue = 0f,
@@ -174,8 +234,9 @@ private class BounceOverscrollEffect(
                         )
                     }
                 }
-                if (hadPullY) {
-                    val vY = releaseVelocity(velocity.y, curY, viewportHeight)
+                if (bounceY) {
+                    val vY = (remaining.y * FLING_VELOCITY_SCALE)
+                        .coerceIn(-viewportHeight * MAX_FLING_VELOCITY_FACTOR, viewportHeight * MAX_FLING_VELOCITY_FACTOR)
                     launch {
                         overscrollY.animateTo(
                             targetValue = 0f,
@@ -183,39 +244,6 @@ private class BounceOverscrollEffect(
                             animationSpec = bounceSpring
                         )
                     }
-                }
-            }
-            return
-        }
-
-        val consumed = performFling(velocity)
-        val remaining = velocity - consumed
-
-        val bounceX = abs(remaining.x) > FLING_VELOCITY_THRESHOLD
-        val bounceY = abs(remaining.y) > FLING_VELOCITY_THRESHOLD
-        if (!bounceX && !bounceY) return
-
-        coroutineScope {
-            if (bounceX) {
-                val vX = (remaining.x * FLING_VELOCITY_SCALE)
-                    .coerceIn(-viewportWidth * MAX_FLING_VELOCITY_FACTOR, viewportWidth * MAX_FLING_VELOCITY_FACTOR)
-                launch {
-                    overscrollX.animateTo(
-                        targetValue = 0f,
-                        initialVelocity = vX,
-                        animationSpec = bounceSpring
-                    )
-                }
-            }
-            if (bounceY) {
-                val vY = (remaining.y * FLING_VELOCITY_SCALE)
-                    .coerceIn(-viewportHeight * MAX_FLING_VELOCITY_FACTOR, viewportHeight * MAX_FLING_VELOCITY_FACTOR)
-                launch {
-                    overscrollY.animateTo(
-                        targetValue = 0f,
-                        initialVelocity = vY,
-                        animationSpec = bounceSpring
-                    )
                 }
             }
         }
@@ -243,14 +271,17 @@ private class BounceOverscrollEffect(
         private const val MAX_OVERSCROLL_FRACTION = 0.5f
         private const val MAX_FLING_VELOCITY_FACTOR = 8f
 
-        // Flutter BouncingScrollPhysics (mass 0.5, stiffness 100) normalized to Compose's unit mass (stiffness 200).
+        // Matches Flutter BouncingScrollPhysics (mass = 0.5, stiffness = 100, ratio = 1.0)
+        // normalized to Compose's unit-mass spring (stiffness = 200, ratio = 1.0).
         private val bounceSpring = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = 200f,
             visibilityThreshold = 0.5f
         )
 
-        /** Flutter BouncingScrollPhysics friction curve. */
+        /**
+         * Flutter BouncingScrollPhysics friction curve: 0.52 * (1 - fraction)^2.
+         */
         private fun frictionFactor(overscrollFraction: Float): Float {
             val remaining = (1f - overscrollFraction).coerceIn(0f, 1f)
             return 0.52f * remaining * remaining

@@ -101,8 +101,8 @@ import zr.darkniusx.ui.component.RegisterGamepadActions
 import zr.darkniusx.ui.component.appBarFade
 import zr.darkniusx.ui.component.gamepadScreenEntry
 import zr.darkniusx.ui.component.hazePageSource
-import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.data.DarkniusToolsRepository
+import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.util.DebugUtils
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.getChipsetVendor
@@ -112,9 +112,16 @@ import zr.darkniusx.ui.viewmodel.SearchIndex
 import zr.darkniusx.ui.viewmodel.SearchTab
 import zr.darkniusx.ui.viewmodel.SearchTarget
 
+/** The three shapes the body takes; each enters with the motion its meaning wants. */
 private enum class SearchPhase { Prompt, NotFound, Results }
 
-/** Searches only within [tab] and groups results by destination screen. */
+/**
+ * Search inside one tab, pushed from that tab's top bar.
+ *
+ * [tab] is the whole scope: a Tweaks search never offers a Settings row and the
+ * other way round. Results are grouped by the screen each hit lives on, so a
+ * hit on a sub-screen is one tap from the tab that owns it.
+ */
 @Composable
 fun SearchScreen(
     navController: NavController,
@@ -131,12 +138,14 @@ fun SearchScreen(
     val motionScheme = MaterialTheme.motionScheme
     var query by rememberSaveable { mutableStateOf("") }
 
+    // Probed once, on IO: getChipsetVendor reads props, full mode goes through a
+    // root shell, and the Mali check is the same helper command GovSettings uses.
     var capabilities by remember { mutableStateOf(SearchCapabilities()) }
     LaunchedEffect(Unit) {
         capabilities = withContext(Dispatchers.IO) {
             val bypassPath = ConfigUtils.load().standbyPath
             val maliCheck = Shell.cmd(
-                "/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings checkmalipath"
+                "/data/adb/modules/DarkniusX/system/bin/darkniusx-service --check-mali-path"
             ).exec().out.joinToString("").trim()
             val expStatus = DarkniusToolsRepository.experimentalStatus().getOrNull()
             SearchCapabilities(
@@ -157,13 +166,19 @@ fun SearchScreen(
             .sortedBy { it.first.ordinal }
     }
 
+    // The whole body swaps on this, so one enum beats several booleans: each
+    // branch needs its own entered motion and only one can be on screen.
     val phase = when {
         query.isBlank() -> SearchPhase.Prompt
         groupedEntries.isEmpty() -> SearchPhase.NotFound
         else -> SearchPhase.Results
     }
 
-    // Clear focus and hide IME before popping so the keyboard does not linger over the screen behind.
+    // The field takes focus on open, so leaving has to give it back. A focused
+    // TextField the pop disposes keeps the IME targeted at a window that no
+    // longer has an editor, and the keyboard then sits over the screen behind
+    // with nothing drawn under it. Every exit path -- the arrow, the system
+    // back gesture and a result tap -- goes through here or the onDispose below.
     val dismissEditor = {
         keyboard?.hide()
         focusManager.clearFocus()
@@ -189,17 +204,20 @@ fun SearchScreen(
     )
 
     LaunchedEffect(Unit) {
-        // Wait one frame for the TextField to attach during nav transition; requesting focus earlier throws.
+        // Requesting focus before the field is attached throws, and on the first
+        // frame of a nav transition it is not attached yet.
         withFrameNanos { }
         focusRequester.requestFocus()
     }
 
     val openEntry: (SearchEntry) -> Unit = { entry ->
         dismissEditor()
-        // Record jump target before leaving so the destination underneath can scroll to it.
+        // A row result has to survive the pop: the destination is still composed
+        // underneath, so it is told which row to land on before we leave.
         SearchJump.request(entry.id)
         when (val target = entry.target) {
-            // Pager targets pop back to the tab underneath rather than pushing a route.
+            // The pager page is the tab already underneath, so this one is a
+            // pop, not a push.
             is SearchTarget.Pager -> onOpenPagerPage(target.route)
             is SearchTarget.Route -> navController.navigate(target.route)
             is SearchTarget.Nested -> {
@@ -291,16 +309,23 @@ fun SearchScreen(
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(colorScheme.surface)
     ) { innerPadding ->
+        // One region, three trees, so AnimatedContent is what fits. The key is
+        // the branch, which keeps typing inside a phase from restarting the swap.
         AnimatedContent(
             targetState = phase,
             transitionSpec = {
                 when (targetState) {
+                    // Results rise into place from under the field and land on the
+                    // expressive spatial spring, so the group cards settle with a
+                    // small overshoot instead of stopping dead.
                     SearchPhase.Results ->
                         (fadeIn(motionScheme.defaultEffectsSpec()) + slideInVertically(
                             animationSpec = motionScheme.defaultSpatialSpec(),
                             initialOffsetY = { it / 6 }
                         )) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
 
+                    // "Nothing found" pops rather than slides, so it reads as a
+                    // verdict on the query and not as more content still arriving.
                     SearchPhase.NotFound ->
                         (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(
                             animationSpec = motionScheme.defaultSpatialSpec(),
@@ -345,6 +370,9 @@ fun SearchScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    // Refining the query adds and drops whole
+                                    // groups; the placements spring so the rows
+                                    // below slide rather than jump.
                                     .animateItem(
                                         fadeInSpec = motionScheme.defaultEffectsSpec(),
                                         fadeOutSpec = motionScheme.defaultEffectsSpec(),
@@ -361,6 +389,8 @@ fun SearchScreen(
                                         bottom = 8.dp
                                     )
                                 )
+                                // Same joined rounded container as the Settings
+                                // tab, so hits read as one grouped card per screen.
                                 ExpressiveList(
                                     content = entries.map { entry ->
                                         { SearchResultRow(entry = entry, onOpen = { openEntry(entry) }) }
@@ -377,7 +407,10 @@ fun SearchScreen(
 
 @Composable
 private fun SearchResultRow(entry: SearchEntry, onOpen: () -> Unit) {
-    // Explicit types required because @Composable lambda types do not infer cleanly through if/let.
+    // Only a row that pushes a screen gets the chevron; one that just lands back
+    // on the tab underneath has nowhere to point. Both types are written out
+    // because a @Composable function type does not survive inference through a
+    // plain `let` or `if`.
     val chevron: (@Composable () -> Unit)? =
         if (entry.target is SearchTarget.Route || entry.target is SearchTarget.Nested) {
             { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }

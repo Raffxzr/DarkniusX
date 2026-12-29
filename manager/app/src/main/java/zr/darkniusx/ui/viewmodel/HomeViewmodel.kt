@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zr.darkniusx.R
+import zr.darkniusx.ipc.AZenithIpcClient
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.RootUtils
 import zr.darkniusx.ui.util.isBannerImageEnabled
@@ -82,7 +83,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isBannerEnabled = context.isBannerImageEnabled()) }
         
         observeRootUtils()
+        observeAutoModeBus()
         fetchInitialSystemData()
+    }
+
+    private fun observeAutoModeBus() {
+        viewModelScope.launch {
+            AutoModeBus.changes.collect { state ->
+                _uiState.update { it.copy(autoMode = state) }
+            }
+        }
     }
 
     private fun observeRootUtils() {
@@ -103,7 +113,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     if (doneApplying) profileApplyTimeoutJob?.cancel()
                     state.copy(
                         currentProfileValue = value,
-                        // Clear applying state once the daemon emits the target profile; applyProfile returns asynchronously.
+                        // The daemon has confirmed the switch, so the spinner has done its job.
+                        // Resolving on value rather than on the call returning is what keeps it
+                        // honest: applyProfile returns before the profile actually changes.
                         isProfileApplying = if (doneApplying) false else state.isProfileApplying
                     )
                 }
@@ -135,7 +147,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun fetchInitialSystemData() {
         viewModelScope.launch(Dispatchers.IO) {
-            // Wait for requestRootAccess() before probing the module; reading earlier falsely reports uninstalled.
+            // One ordered handshake. requestRootAccess() blocks on the su prompt, so the
+            // module check and the property read must not run before it returns -- reading
+            // them first is what produced a bogus "module not installed" on a rooted device.
             val isRooted = RootUtils.requestRootAccess()
             delay(STARTUP_STAGE_DWELL_MS)
 
@@ -215,7 +229,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service -p $profileReason").submit()
+            val modeInt = profileReason.toIntOrNull()
+            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service -p $profileReason").submit()
+            }
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
         }
     }
@@ -243,6 +260,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val mode = if (ConfigUtils.load().autoMode) "1" else "0"
             _uiState.update { it.copy(autoMode = mode) }
+        }
+    }
+
+    /**
+     * Hold action on the home profile tile: flip between auto and manual mode
+     * through the same writes Settings uses, so every observer (home state,
+     * sidepanel, gamespace) converges via AutoModeBus / the modes file.
+     */
+    fun toggleAutoMode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextAuto = !ConfigUtils.load().autoMode
+            val state = if (nextAuto) "1" else "0"
+            ConfigUtils.setBool("auto_mode", nextAuto)
+            AutoModeBus.notify(state)
+            if (!AZenithIpcClient.setAutoMode(if (nextAuto) 1 else 0)) {
+                RootUtils.writeRootFile("/data/adb/.config/DarkniusX/API/current_modes", "$state\n")
+            }
+            _uiState.update { it.copy(autoMode = state) }
         }
     }
 

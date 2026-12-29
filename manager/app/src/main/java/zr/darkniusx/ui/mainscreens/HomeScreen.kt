@@ -22,6 +22,7 @@
 
 package zr.darkniusx.ui.mainscreens
 
+import androidx.compose.ui.res.pluralStringResource
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -58,8 +60,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,6 +79,8 @@ import kotlinx.coroutines.launch
 import zr.darkniusx.R
 import zr.darkniusx.ui.component.*
 import zr.darkniusx.ui.gamespace.launchGameSpaceSeamless
+import zr.darkniusx.ui.util.FixedMotion
+import zr.darkniusx.ui.util.RebootManager
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.currentPersonalization
 import zr.darkniusx.ui.viewmodel.HomeViewModel
@@ -80,13 +88,18 @@ import zr.darkniusx.ui.viewmodel.RootStatusState
 import zr.darkniusx.ui.viewmodel.StartupStage
 
 
-private const val LAUNCH_SPACE_SHARED_KEY = "home_launch_darkniusx_space_shared"
+private const val LAUNCH_SPACE_SHARED_KEY = "home_launch_azenith_space_shared"
+private const val PROFILE_DIALOG_SHARED_KEY = "home_profile_dialog_shared"
+private const val REBOOT_DIALOG_SHARED_KEY = "home_pending_reboot_dialog_shared"
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val uiState by viewModel.uiState.collectAsState()
+    val pendingReboot by RebootManager.pendingReboot.collectAsState()
+    val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
+    var showPendingRebootDialog by remember { mutableStateOf(false) }
 
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
@@ -95,6 +108,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
 
     var showRebootSheet by remember { mutableStateOf(false) }
     var requestHideRebootSheet by remember { mutableStateOf(false) }
@@ -102,6 +116,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     var enteringGameSpace by remember { mutableStateOf(false) }
     val profileDialogOrigin = rememberDialogOrigin()
     val profileTileModifier = profileDialogOrigin.trackedModifier()
+    val rebootDialogOrigin = rememberDialogOrigin()
+    val rebootBannerModifier = rebootDialogOrigin.trackedModifier()
     val sharedScope = LocalSharedTransitionScope.current
 
     val configuration = LocalConfiguration.current
@@ -112,11 +128,13 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     }
     
     LaunchedEffect(Unit) {
+        RebootManager.attachContext(context)
         viewModel.refreshAiMode()
         isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
     }
 
-    // Triangle toggles the reboot sheet; Square is unused because Home has no search.
+    // Gamepad: Home has no search, so Square does nothing. Triangle toggles the
+    // power action (the reboot sheet) that sits beside search.
     val isCurrentPage = LocalIsCurrentPagerPage.current
     val isPagerActive = LocalMainPagerActive.current
     val pageIndex = LocalPagerPageIndex.current
@@ -130,6 +148,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             when {
                 enteringGameSpace -> { enteringGameSpace = false; true }
                 showRebootSheet && !requestHideRebootSheet -> { requestHideRebootSheet = true; true }
+                showPendingRebootDialog -> { showPendingRebootDialog = false; true }
                 showProfileDialog -> { showProfileDialog = false; true }
                 else -> false
             }
@@ -142,7 +161,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         }
     )
 
-    // Close the manual profile dialog if auto mode turns back on.
+    // Turning auto mode back on takes manual switching away, so a dialog left
+    // open across that change would keep offering a choice that no longer applies.
     LaunchedEffect(uiState.autoMode) {
         if (uiState.autoMode != "0") showProfileDialog = false
     }
@@ -160,7 +180,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         Scaffold(
             modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         topBar = {
-            // Hide the top bar in landscape; the dock carries the page title and reboot action.
+            // Landscape drops the bar: the dock names the page and carries the reboot
+            // action at its bottom, and the height goes to the page.
             if (!isLandscapeNav()) {
                 HomeTopAppBar(
                     scrollBehavior = scrollBehavior,
@@ -202,7 +223,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                // Report root handshake progress until the shell is up and module status can be checked.
+                // The handshake gates the status text: the module cannot be judged until the
+                // shell is up, so anything earlier reports root progress rather than a verdict.
                 val bannerStatus = when (uiState.startupStage) {
                     StartupStage.WaitingForRoot -> stringResource(R.string.status_waiting_for_root)
                     StartupStage.RootGranted -> stringResource(R.string.root_granted)
@@ -217,10 +239,13 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                     StartupStage.RootUnavailable -> BannerTone.Bad
                     else -> BannerTone.Neutral
                 }
-                // Only expose the daemon PID after startup reaches Ready and service polling runs.
+                // The pid belongs to the daemon, so it is only meaningful once the module
+                // check has run and the service poll returned its first id.
                 val bannerPid = if (uiState.startupStage == StartupStage.Ready) uiState.servicePid else ""
 
-                // Driven strictly by gameinfo, regardless of the active profile or auto/manual mode.
+                // The running-game card (with its elapsed time) is driven by
+                // gameinfo only: show it whenever gameinfo reports a running
+                // game, regardless of the current profile or auto/manual mode.
                 val showGameCard = !uiState.runningGamePkg.isNullOrEmpty()
 
                 var retainedPkg by remember { mutableStateOf("") }
@@ -254,7 +279,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     horizontalNav = HorizontalNav.PASS_BOTH,
                                     trailingPill = if (uiState.isBannerEnabled) {
                                         { bannerHazeState ->
-                                            LaunchDarkniusXSpacePill(
+                                            LaunchAZenithSpacePill(
                                                 isBlurEnabled = isBlurEnabled,
                                                 bannerHazeState = bannerHazeState,
                                                 isEntering = enteringGameSpace,
@@ -267,22 +292,51 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                             Row(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                InfoTile(
+                                SharedProfileTile(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
                                         .then(profileTileModifier),
-                                    icon = Icons.Rounded.Token,
-                                    label = stringResource(R.string.current_profile),
-                                    value = stringResource(uiState.currentProfileRes),
-                                    highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                    showArrow = uiState.autoMode == "0",
-                                    isLoading = uiState.isProfileApplying,
-                                    horizontalNav = HorizontalNav.PASS_BOTH,
-                                    expandIconBox = true
-                                ) { if (uiState.autoMode == "0") showProfileDialog = true }
+                                    hidden = showProfileDialog
+                                ) { tileModifier ->
+                                    val isServiceSuspended =
+                                        uiState.serviceStatusRes == R.string.status_suspended
+                                    val profileDisplayValue = if (isServiceSuspended) {
+                                        stringResource(R.string.status_unknown)
+                                    } else {
+                                        stringResource(uiState.currentProfileRes)
+                                    }
+                                    InfoTile(
+                                        modifier = tileModifier,
+                                        icon = Icons.Rounded.Token,
+                                        label = stringResource(R.string.current_profile),
+                                        value = profileDisplayValue,
+                                        highlight = !isServiceSuspended &&
+                                            (uiState.currentProfileRes != R.string.status_initializing),
+                                        isLoading = uiState.isProfileApplying,
+                                        horizontalNav = HorizontalNav.PASS_BOTH,
+                                        expandIconBox = true,
+                                        bentoProfileValue = if (isServiceSuspended) "" else uiState.currentProfileValue,
+                                        isManualMode = uiState.autoMode == "0",
+                                        onLongClick = {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.toggleAutoMode()
+                                        }
+                                    ) {
+                                        if (uiState.autoMode == "0") {
+                                            showProfileDialog = true
+                                        } else {
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.hold_to_switch_mode)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
 
                                 InfoTile(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -309,6 +363,22 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                         }
 
                         AnimatedVisibility(
+                            visible = pendingReboot && uiState.startupStage == StartupStage.Ready,
+                            enter = expandVertically(animationSpec = spring()) + fadeIn(),
+                            exit = shrinkVertically(animationSpec = spring()) + fadeOut()
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                RebootRequiredBanner(
+                                    dirtyCount = dirtyRebootKeys.size,
+                                    hidden = showPendingRebootDialog,
+                                    modifier = rebootBannerModifier,
+                                    onClick = { showPendingRebootDialog = true }
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
                             visible = showGameCard,
                             enter = expandVertically(animationSpec = spring()) + fadeIn(),
                             exit = shrinkVertically(animationSpec = spring()) + fadeOut()
@@ -327,7 +397,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                         if (!uiState.isBannerEnabled) {
                             Spacer(modifier = Modifier.height(16.dp))
-                            LaunchDarkniusXSpaceCard(
+                            LaunchAZenithSpaceCard(
                                 tone = bannerTone,
                                 isEntering = enteringGameSpace,
                                 onClick = { enteringGameSpace = true }
@@ -346,7 +416,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             tone = bannerTone,
                             trailingPill = if (uiState.isBannerEnabled) {
                                 { bannerHazeState ->
-                                    LaunchDarkniusXSpacePill(
+                                    LaunchAZenithSpacePill(
                                         isBlurEnabled = isBlurEnabled,
                                         bannerHazeState = bannerHazeState,
                                         isEntering = enteringGameSpace,
@@ -355,6 +425,22 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 }
                             } else null
                         ) { }
+
+                        AnimatedVisibility(
+                            visible = pendingReboot && uiState.startupStage == StartupStage.Ready,
+                            enter = expandVertically(animationSpec = spring()) + fadeIn(),
+                            exit = shrinkVertically(animationSpec = spring()) + fadeOut()
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                RebootRequiredBanner(
+                                    dirtyCount = dirtyRebootKeys.size,
+                                    hidden = showPendingRebootDialog,
+                                    modifier = rebootBannerModifier,
+                                    onClick = { showPendingRebootDialog = true }
+                                )
+                            }
+                        }
 
                         AnimatedVisibility(
                             visible = showGameCard,
@@ -375,7 +461,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                         if (!uiState.isBannerEnabled) {
                             Spacer(modifier = Modifier.height(16.dp))
-                            LaunchDarkniusXSpaceCard(
+                            LaunchAZenithSpaceCard(
                                 tone = bannerTone,
                                 isEntering = enteringGameSpace,
                                 onClick = { enteringGameSpace = true }
@@ -389,21 +475,50 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            InfoTile(
+                            SharedProfileTile(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .then(profileTileModifier),
-                                icon = Icons.Rounded.Token,
-                                label = stringResource(R.string.current_profile),
-                                value = stringResource(uiState.currentProfileRes),
-                                highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                showArrow = uiState.autoMode == "0",
-                                isLoading = uiState.isProfileApplying,
-                                horizontalNav = HorizontalNav.BLOCK_LEFT
-                            ) { if (uiState.autoMode == "0") showProfileDialog = true }
+                                hidden = showProfileDialog
+                            ) { tileModifier ->
+                                val isServiceSuspended =
+                                    uiState.serviceStatusRes == R.string.status_suspended
+                                val profileDisplayValue = if (isServiceSuspended) {
+                                    stringResource(R.string.status_unknown)
+                                } else {
+                                    stringResource(uiState.currentProfileRes)
+                                }
+                                InfoTile(
+                                    modifier = tileModifier,
+                                    icon = Icons.Rounded.Token,
+                                    label = stringResource(R.string.current_profile),
+                                    value = profileDisplayValue,
+                                    highlight = !isServiceSuspended &&
+                                        (uiState.currentProfileRes != R.string.status_initializing),
+                                    isLoading = uiState.isProfileApplying,
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    bentoProfileValue = if (isServiceSuspended) "" else uiState.currentProfileValue,
+                                    isManualMode = uiState.autoMode == "0",
+                                    onLongClick = {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.toggleAutoMode()
+                                    }
+                                ) {
+                                    if (uiState.autoMode == "0") {
+                                        showProfileDialog = true
+                                    } else {
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.hold_to_switch_mode)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             InfoTile(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -432,7 +547,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             }
 
             item { DeviceInfoCard() }
-            item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") } }
+            item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { uriHandler.openUri("https://t.me/ZeshArch") } }
             item { LinkCard(Icons.Rounded.Info, R.string.learn_more, R.string.learn_more_desc) { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") } }
         }
         }
@@ -441,8 +556,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     RootAppDialog {
         AnimatedVisibility(
             visible = enteringGameSpace,
-            enter = fadeIn(animationSpec = tween(260)),
-            exit = fadeOut(animationSpec = tween(200)),
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 260))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
             modifier = Modifier.fillMaxSize()
         ) {
             val sharedOverlayModifier = if (sharedScope != null) {
@@ -450,8 +565,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
                         animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(260)),
-                        exit = fadeOut(animationSpec = tween(200)),
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 260))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                         zIndexInOverlay = 3f
                     )
@@ -481,12 +597,33 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         )
     }
 
+    RootAppDialog {
+        PendingRebootDialog(
+            show = showPendingRebootDialog,
+            dirtyKeys = dirtyRebootKeys,
+            origin = rebootDialogOrigin.origin,
+            onDismiss = { showPendingRebootDialog = false },
+            onRebootNow = {
+                showPendingRebootDialog = false
+                viewModel.rebootDevice("")
+            },
+            onCancelChanges = {
+                showPendingRebootDialog = false
+                coroutineScope.launch {
+                    delay(320)
+                    RebootManager.cancelAllChanges()
+                }
+            }
+        )
+    }
+
 
     RootAppDialog {
         ProfileDialog(
             show = showProfileDialog,
             onDismiss = { showProfileDialog = false },
             origin = profileDialogOrigin.origin,
+            sharedKey = PROFILE_DIALOG_SHARED_KEY,
             currentProfile = uiState.currentProfileValue,
             onProfile = { profileReason ->
                 viewModel.applyProfile(profileReason) {
@@ -518,12 +655,49 @@ private fun rootTone(state: RootStatusState) = when (state) {
 }
 
 @Composable
-private fun LaunchDarkniusXSpacePill(
+private fun SharedProfileTile(
+    modifier: Modifier,
+    hidden: Boolean,
+    content: @Composable (Modifier) -> Unit
+) {
+    val context = LocalContext.current
+    val sharedScope = LocalSharedTransitionScope.current
+    Box(modifier = modifier) {
+        AnimatedVisibility(
+            visible = !hidden,
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val tileShape = azShape(26.dp)
+            val sharedTileModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = PROFILE_DIALOG_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
+                        zIndexInOverlay = if (hidden) 2f else 0f,
+                        clipInOverlayDuringTransition = OverlayClip(tileShape)
+                    )
+                }
+            } else {
+                Modifier
+            }
+            content(Modifier.fillMaxSize().then(sharedTileModifier))
+        }
+    }
+}
+
+@Composable
+private fun LaunchAZenithSpacePill(
     isBlurEnabled: Boolean,
     bannerHazeState: HazeState,
     isEntering: Boolean,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
     val pillContentColor = if (isBlurEnabled) colorScheme.onSurface else colorScheme.onPrimaryContainer
@@ -531,16 +705,17 @@ private fun LaunchDarkniusXSpacePill(
 
     AnimatedVisibility(
         visible = !isEntering,
-        enter = fadeIn(animationSpec = tween(180)),
-        exit = fadeOut(animationSpec = tween(140))
+        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 140)))
     ) {
         val sharedPillModifier = if (sharedScope != null) {
             with(sharedScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
                     animatedVisibilityScope = this@AnimatedVisibility,
-                    enter = fadeIn(animationSpec = tween(220)),
-                    exit = fadeOut(animationSpec = tween(140)),
+                    enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+                    exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 140))),
+                    boundsTransform = FixedMotion.fixedBoundsTransform(context),
                     resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                     clipInOverlayDuringTransition = OverlayClip(CircleShape),
                     zIndexInOverlay = if (isEntering) 0f else 2f
@@ -566,7 +741,7 @@ private fun LaunchDarkniusXSpacePill(
                 )
                 .gamepadFocusOutline(
                     shape = CircleShape,
-                    focusKey = "home.launch_darkniusx_space",
+                    focusKey = "home.launch_azenith_space",
                     onActivate = onClick
                 )
                 .clickable(onClick = onClick)
@@ -599,13 +774,14 @@ private fun LaunchDarkniusXSpacePill(
 }
 
 @Composable
-private fun LaunchDarkniusXSpaceCard(
+private fun LaunchAZenithSpaceCard(
     tone: BannerTone,
     isEntering: Boolean,
     modifier: Modifier = Modifier,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
     val shape = currentPersonalization().widgetCorner(26.dp)
@@ -634,8 +810,8 @@ private fun LaunchDarkniusXSpaceCard(
 
     AnimatedVisibility(
         visible = !isEntering,
-        enter = fadeIn(animationSpec = tween(180)),
-        exit = fadeOut(animationSpec = tween(140)),
+        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 140))),
         modifier = modifier
     ) {
         val sharedCardModifier = if (sharedScope != null) {
@@ -643,8 +819,9 @@ private fun LaunchDarkniusXSpaceCard(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
                     animatedVisibilityScope = this@AnimatedVisibility,
-                    enter = fadeIn(animationSpec = tween(220)),
-                    exit = fadeOut(animationSpec = tween(140)),
+                    enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+                    exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 140))),
+                    boundsTransform = FixedMotion.fixedBoundsTransform(context),
                     resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                     clipInOverlayDuringTransition = OverlayClip(shape),
                     zIndexInOverlay = if (isEntering) 0f else 2f
@@ -662,7 +839,7 @@ private fun LaunchDarkniusXSpaceCard(
                 .clip(shape)
                 .gamepadFocusOutline(
                     shape = shape,
-                    focusKey = "home.launch_darkniusx_space",
+                    focusKey = "home.launch_azenith_space",
                     onActivate = onClick,
                     register = true,
                     horizontalNav = horizontalNav
@@ -717,6 +894,224 @@ private fun LaunchDarkniusXSpaceCard(
                     modifier = Modifier.size(22.dp),
                     tint = contentColor.copy(alpha = 0.8f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RebootRequiredBanner(
+    dirtyCount: Int,
+    hidden: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val colorScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val cardShape = currentPersonalization().widgetCorner(26.dp)
+    var slotHeightPx by remember { mutableIntStateOf(0) }
+    var displayedDirtyCount by remember { mutableIntStateOf(dirtyCount) }
+    if (dirtyCount > 0) displayedDirtyCount = dirtyCount
+    val subtitle = if (displayedDirtyCount > 0) {
+        pluralStringResource(R.plurals.home_pending_reboot_changes, displayedDirtyCount, displayedDirtyCount)
+    } else {
+        stringResource(R.string.dialog_reboot_required_content)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (slotHeightPx > 0) {
+                    Modifier.heightIn(min = with(density) { slotHeightPx.toDp() })
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        AnimatedVisibility(
+            visible = !hidden,
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+            modifier = Modifier.onSizeChanged { size ->
+                if (size.height > 0) slotHeightPx = size.height
+            }
+        ) {
+            val sharedModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = REBOOT_DIALOG_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
+                        zIndexInOverlay = if (hidden) 2f else 0f,
+                        clipInOverlayDuringTransition = OverlayClip(cardShape)
+                    )
+                }
+            } else {
+                Modifier
+            }
+            ExpressiveList(
+                modifier = sharedModifier.fillMaxWidth(),
+                containerColor = colorScheme.primaryContainer,
+                content = listOf {
+                    ExpressiveListItem(
+                        onClick = onClick,
+                        focusKey = "home.pending_reboot",
+                        leadingContent = {
+                            LeadingIcon(
+                                icon = Icons.Rounded.RestartAlt,
+                                contentDescription = stringResource(R.string.reboot),
+                                contentColor = colorScheme.onPrimaryContainer
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = stringResource(R.string.dialog_reboot_required_title),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.onPrimaryContainer
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = subtitle,
+                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.reboot),
+                                modifier = Modifier.size(22.dp),
+                                tint = colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingRebootDialog(
+    show: Boolean,
+    dirtyKeys: Set<String>,
+    origin: androidx.compose.ui.geometry.Offset,
+    onDismiss: () -> Unit,
+    onRebootNow: () -> Unit,
+    onCancelChanges: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var displayedKeys by remember { mutableStateOf(dirtyKeys) }
+    if (dirtyKeys.isNotEmpty()) displayedKeys = dirtyKeys
+    val count = displayedKeys.size
+    AZenithDialog(
+        visible = show,
+        onDismiss = onDismiss,
+        origin = origin,
+        sharedKey = REBOOT_DIALOG_SHARED_KEY
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(R.string.dialog_reboot_required_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+            }
+            Text(
+                text = if (count > 0) {
+                    if (count == 1) "1 pending change requires a device reboot:"
+                    else "$count pending changes require a device reboot:"
+                } else {
+                    stringResource(R.string.dialog_reboot_required_content)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+            if (displayedKeys.isNotEmpty()) {
+                Surface(
+                    shape = azShape(14.dp),
+                    color = colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        displayedKeys.forEach { key ->
+                            Text(
+                                text = "• ${RebootManager.labelFor(key)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onDismiss
+                            )
+                    ) {
+                        Text(stringResource(R.string.dialog_update_available_dismiss), maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = onRebootNow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onRebootNow
+                            )
+                    ) {
+                        Text(stringResource(R.string.dialog_module_update_confirm), maxLines = 1, softWrap = false)
+                    }
+                }
+                if (displayedKeys.isNotEmpty()) {
+                    TextButton(
+                        onClick = onCancelChanges,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onCancelChanges
+                            )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_cancel_changes),
+                            color = colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }

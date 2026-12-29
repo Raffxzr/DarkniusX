@@ -29,15 +29,32 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import zr.darkniusx.R
 
-/** Search navigation target; [Pager] scrolls the main pager instead of calling navigate() to avoid duplicating the main graph. */
+/**
+ * Where a search result sends the user.
+ *
+ * [Pager] is a page of the main pager rather than a pushed route, so selecting
+ * one has to scroll the pager instead of calling navigate -- sending "home" to
+ * navigate() would push a second copy of the main graph.
+ */
 sealed interface SearchTarget {
     data class Pager(val route: String) : SearchTarget
     data class Route(val route: String) : SearchTarget
-    /** Pushes [parent] before [route] so Back returns to the parent screen instead of the main pager. */
+    /**
+     * A destination that is only reachable from inside another screen. Tapping
+     * it pushes [parent] first and then [route], so Back pops to the screen the
+     * entry belongs to instead of the main pager.
+     */
     data class Nested(val route: String, val parent: String, val parentTitleRes: Int) : SearchTarget
 }
 
-/** Device or mode capability required for a search entry to appear, matching screen-level visibility gates. */
+/**
+ * A capability a row needs before it is worth offering.
+ *
+ * The screens hide or disable rows the device cannot use -- the FPSGO screen is
+ * MediaTek-only, the Mali governor list exists only when a `*.mali` devfreq node
+ * is present, and several tweaks sit behind full mode. Search reads the index
+ * directly, so without this it offers rows the app itself refuses to show.
+ */
 enum class SearchRequirement {
     MediaTek,
     FullMode,
@@ -56,7 +73,11 @@ data class SearchCapabilities(
     val experimentalGameSpoofer: Boolean = false,
     val experimentalThermalKiller: Boolean = false
 ) {
-    /** Treats "unknown" vendor as satisfying [SearchRequirement.MediaTek] so failed probes don't hide valid rows. */
+    /**
+     * An unknown vendor satisfies MediaTek: a probe that could not tell must not
+     * hide rows the app itself would show. The rest are booleans the app already
+     * resolves before rendering, so they gate exactly.
+     */
     fun satisfies(requirement: SearchRequirement): Boolean = when (requirement) {
         SearchRequirement.MediaTek -> vendor == "unknown" || vendor == "mediatek"
         SearchRequirement.FullMode -> fullMode
@@ -67,7 +88,13 @@ data class SearchCapabilities(
     }
 }
 
-/** Searchable entry storing string resource IDs so the index stays static and locale-independent. */
+/**
+ * One searchable thing: a toggle, a slider, a menu row or a whole screen.
+ *
+ * All text is held as resource ids rather than resolved strings so the index
+ * is a compile-time constant, locale-independent, and costs nothing to build.
+ * [SearchIndex.match] resolves them through the caller's own Context.
+ */
 data class SearchEntry(
     val id: String,
     val titleRes: Int,
@@ -80,7 +107,15 @@ data class SearchEntry(
     val requires: List<SearchRequirement> = emptyList()
 )
 
-/** Result section header per destination screen, tied to the [tab] that reaches it. */
+/**
+ * The screen an entry lives on, which doubles as its result-list header. One
+ * group per destination so a result list reads as "these live on Governors"
+ * rather than as a flat wall of unrelated rows.
+ *
+ * [tab] is the main tab the screen hangs off, so a group is exactly as wide as
+ * one entry point: Governors/Bypass/FpsGo/Prefs/Colors are only reachable from
+ * Tweaks, Personalization/About only from Settings.
+ */
 enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
     Tools(R.string.nav_tools, SearchTab.Tools),
     ToolsLod(R.string.lod_title, SearchTab.Tools),
@@ -100,7 +135,9 @@ enum class SearchGroup(val labelRes: Int, val tab: SearchTab) {
     About(R.string.section_about, SearchTab.Settings)
 }
 
-/** Search scopes matching the tabs that expose a search entry point. */
+/**
+ * A tab search can be opened from.
+ */
 enum class SearchTab(val labelRes: Int) {
     Tools(R.string.nav_tools),
     Tweaks(R.string.nav_tweaks),
@@ -118,9 +155,16 @@ enum class SearchTab(val labelRes: Int) {
 
 object SearchIndex {
 
-    /** Hand-maintained index matching on-screen row order (used as tie-break within each group). */
+    /**
+     * The index, authored by hand rather than derived from the screens.
+     *
+     * The screens build their rows inline inside LazyColumn scopes, so there is
+     * no data model to walk -- a composable cannot be enumerated. Entries are
+     * kept in the order they appear on their screen, which is the tie-break
+     * order within a group.
+     */
     val entries: List<SearchEntry> = listOf(
-        // Tweaks
+        // --- Tweaks -------------------------------------------------------
         SearchEntry(
             id = "tweaks.disable_tweak",
             titleRes = R.string.disable_tweak,
@@ -268,10 +312,10 @@ object SearchIndex {
         SearchEntry(
             id = "tweaks.thermalcore",
             titleRes = R.string.thermalcore_service,
-            summaryRes = R.string.thermalcore_service_desc,
+            summaryRes = R.string.thermalcore_service_merged_desc,
             icon = Icons.Filled.ThermostatAuto,
             group = SearchGroup.Tweaks,
-            target = SearchTarget.Pager("tweaks")
+            target = SearchTarget.Route("thermalcore")
         ),
         SearchEntry(
             id = "tweaks.section_addons",
@@ -289,7 +333,7 @@ object SearchIndex {
             keywordsRes = listOf(R.string.str_tweak_configuration_settings, R.string.str_restore_configuration)
         ),
 
-        // Settings
+        // --- Settings -----------------------------------------------------
         SearchEntry(
             id = "settings.section_features",
             titleRes = R.string.section_features,
@@ -444,7 +488,7 @@ object SearchIndex {
             keywordsRes = listOf(R.string.section_gamespace, R.string.gamespace_inside)
         ),
 
-        // Governors
+        // --- Governors ----------------------------------------------------
         SearchEntry(
             id = "gov.cpu",
             titleRes = R.string.section_CPUSettings,
@@ -543,7 +587,7 @@ object SearchIndex {
             requires = listOf(SearchRequirement.MaliGpu)
         ),
 
-        // Standby charge
+        // --- Standby Charge -----------------------------------------------
         SearchEntry(
             id = "bypass.enable",
             titleRes = R.string.enable_bypass_charge,
@@ -562,7 +606,7 @@ object SearchIndex {
             target = SearchTarget.Route("bypasschg_check")
         ),
 
-        // FPS GO
+        // --- FPS GO -------------------------------------------------------
         SearchEntry(
             id = "fpsgo.enable",
             titleRes = R.string.str_use_fpsgo_title,
@@ -581,7 +625,7 @@ object SearchIndex {
             keywordsRes = listOf(R.string.str_fpsgo_frame_per_second_go_is_a)
         ),
 
-        // Preference tweaks
+        // --- Preference tweaks --------------------------------------------
         SearchEntry(
             id = "prefs.section",
             titleRes = R.string.section_prefstweaks,
@@ -651,7 +695,7 @@ object SearchIndex {
             requires = listOf(SearchRequirement.MediaTek)
         ),
 
-        // Color scheme
+        // --- Color scheme -------------------------------------------------
         SearchEntry(
             id = "colors.presets",
             titleRes = R.string.presets,
@@ -694,7 +738,7 @@ object SearchIndex {
             keywordsRes = listOf(R.string.str_adjust_and_calibrate_your_scre)
         ),
 
-        // Personalization
+        // --- Personalization ----------------------------------------------
         SearchEntry(
             id = "pers.section_colors",
             titleRes = R.string.personalization_colors_header,
@@ -795,7 +839,7 @@ object SearchIndex {
             target = SearchTarget.Route("color_palette")
         ),
 
-        // About
+        // --- About --------------------------------------------------------
         SearchEntry(
             id = "about.source",
             titleRes = R.string.str_source_code,
@@ -1097,7 +1141,16 @@ object SearchIndex {
         )
     )
 
-    /** Returns ranked matches for [query] in [tab] filtered by [capabilities], or empty for blank queries. */
+    /**
+     * Ranked matches for [query] within [tab], best first.
+     *
+     * Empty for a blank query -- the search screen shows its hint rather than
+     * the whole index, which would be a worse directory than the app itself.
+     *
+     * [capabilities] drops the rows this device cannot show. Without it search
+     * offers options the app itself refuses to render, which is worse than a
+     * missing result: the user taps through to a screen that has no such row.
+     */
     fun search(
         query: String,
         tab: SearchTab,
@@ -1113,6 +1166,8 @@ object SearchIndex {
             .mapNotNull { entry ->
                 val haystack = haystack(entry, resolve)
                 val title = resolve(entry.titleRes).lowercase()
+                // Every token has to land somewhere, so "nav size" narrows to the
+                // navbar-size slider instead of matching anything with "nav".
                 val best = tokens.maxOf { token ->
                     when {
                         title == token -> 100

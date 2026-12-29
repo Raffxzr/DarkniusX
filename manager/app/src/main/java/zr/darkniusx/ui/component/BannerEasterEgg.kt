@@ -52,10 +52,15 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.util.FixedMotion
 
 private const val SPACE_SHOOTER_SHARED_KEY = "banner_easter_egg_space_shooter"
 
-/** Wraps [BannerCard] with a long-press easter egg that morphs into [ZenithSpaceShooterContent] via shared bounds. */
+/**
+ * Wraps [BannerCard] with a hold-to-launch easter egg: long-pressing the banner buzzes and
+ * morphs the banner via shared element transition (`sharedBounds`) into the full-screen 2D
+ * [ZenithSpaceShooterContent] minigame, morphing back into the banner when closed.
+ */
 @Composable
 fun BannerWithEasterEgg(
     status: String,
@@ -74,6 +79,7 @@ fun BannerWithEasterEgg(
     val sharedScope = LocalSharedTransitionScope.current
     var showGame by remember { mutableStateOf(false) }
 
+    // Hold-only: scale down while the finger is down and spring back on release.
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -95,8 +101,8 @@ fun BannerWithEasterEgg(
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = !showGame,
-            enter = fadeIn(animationSpec = tween(200)),
-            exit = fadeOut(animationSpec = tween(120)),
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
             modifier = Modifier.fillMaxSize()
         ) {
             val sharedBannerModifier = if (sharedScope != null) {
@@ -104,8 +110,9 @@ fun BannerWithEasterEgg(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = SPACE_SHOOTER_SHARED_KEY),
                         animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(200)),
-                        exit = fadeOut(animationSpec = tween(120)),
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                         clipInOverlayDuringTransition = OverlayClip(bannerShape),
                         zIndexInOverlay = if (showGame) 0f else 2f
@@ -154,12 +161,13 @@ fun BannerWithEasterEgg(
         }
     }
 
-    // Host in RootAppDialog so both endpoints share RootDialogsProvider's SharedTransitionLayout.
+    // Hosted in RootAppDialog so both Banner and Space Shooter live inside the same
+    // RootDialogsProvider SharedTransitionLayout for seamless open/close morphing.
     RootAppDialog {
         AnimatedVisibility(
             visible = showGame,
-            enter = fadeIn(animationSpec = tween(220)),
-            exit = fadeOut(animationSpec = tween(200)),
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
             modifier = Modifier.fillMaxSize()
         ) {
             val sharedGameModifier = if (sharedScope != null) {
@@ -167,8 +175,9 @@ fun BannerWithEasterEgg(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = SPACE_SHOOTER_SHARED_KEY),
                         animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(220)),
-                        exit = fadeOut(animationSpec = tween(200)),
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                         clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(0.dp)),
                         zIndexInOverlay = if (showGame) 2f else 0f

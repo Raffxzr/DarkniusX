@@ -14,11 +14,14 @@
  * limitations under the License.
  */
 
+@file:OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+
 package zr.darkniusx.ui.gamespace
 
 import zr.darkniusx.ui.sidepanel.ZXSidePanelService
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -29,17 +32,24 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -53,16 +63,46 @@ import zr.darkniusx.ui.component.LocalAppHazeState
 import zr.darkniusx.ui.component.RootDialogsProvider
 import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.util.BgmManager
+import zr.darkniusx.ui.util.FixedMotionDurationScale
 import zr.darkniusx.ui.util.TapHapticState
 
-/** Separate from [zr.darkniusx.MainActivity] so the manager never inherits Game Space's landscape immersive window. */
+private tailrec fun Context.findGameSpaceActivity(): ZXGameSpaceActivity? = when (this) {
+    is ZXGameSpaceActivity -> this
+    is ContextWrapper -> baseContext.findGameSpaceActivity()
+    else -> null
+}
+
+/**
+ * Window recomposer factory installed process-wide from [ZXGameSpaceActivity.onCreate]
+ * (window recomposers are only created on attach, so this precedes them). For windows
+ * hosted by GameSpace — its activity window, its dialogs, and floating-app ComposeViews
+ * created with the activity context — the base context already carries
+ * [FixedMotionDurationScale], so Compose never installs its system animator-scale
+ * element: every animation in those windows (declarative `animate*AsState`/`sharedBounds`
+ * included) runs at 1x at any system scale, 0 included. All other windows (manager,
+ * sidepanel service) get the stock lifecycle-aware recomposer unchanged.
+ */
+private object GameSpaceWindowRecomposerFactory : WindowRecomposerFactory {
+    override fun createRecomposer(windowRootView: View): Recomposer =
+        if (windowRootView.context.findGameSpaceActivity() != null) {
+            windowRootView.createLifecycleAwareWindowRecomposer(FixedMotionDurationScale)
+        } else {
+            WindowRecomposerFactory.LifecycleAware.createRecomposer(windowRootView)
+        }
+}
+
+/**
+ * Hosts Game Space. Separate from [zr.darkniusx.MainActivity] because the shell needs a landscape,
+ * immersive window that the rest of the manager must never inherit.
+ */
 class ZXGameSpaceActivity : ComponentActivity() {
 
     companion object {
         private const val TRIGGER_THRESHOLD = 0.5f
     }
 
-    // Shared between digital key and analog axis paths so controllers reporting both cannot double-toggle.
+    // Logical pressed state shared by the digital key and analog axis paths, so a
+    // controller that reports both can't toggle an overlay twice per press.
     private var l2Held = false
     private var r2Held = false
     private var introCompleted = false
@@ -84,6 +124,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!introCompleted) {
+            return true
+        }
         GameSpaceInputSource.onTouchEvent(event)
         return super.dispatchTouchEvent(event)
     }
@@ -104,12 +147,16 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (GameLaunchInputLock.isLocked && !isSystemKey(event.keyCode)) {
+        if ((!introCompleted || GameLaunchInputLock.isLocked) && !isSystemKey(event.keyCode)) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         GameSpaceInputSource.onKeyEvent(event)
-        // Keep shared L2/R2 state in sync and swallow duplicates already synthesized from the analog axis.
+        // Real L2/R2 digital keys: keep the shared held state in sync and swallow
+        // a duplicate arrived after we already synthesized the same press from
+        // the analog axis.
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 ||
             event.keyCode == KeyEvent.KEYCODE_BUTTON_R2
         ) {
@@ -137,7 +184,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
             }
             return true
         }
-        // Route physical left/right through the accelerating repeat pipeline so holding sweeps the ribbon.
+        // Physical left/right feed the same accelerating pipeline as the stick
+        // and hat so a held direction sweeps the game ribbon. R1/L1 and other
+        // keys still reach the hub's own onPreviewKeyEvent handler.
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
         ) {
@@ -154,15 +203,20 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (GameLaunchInputLock.isLocked) {
+        if (!introCompleted || GameLaunchInputLock.isLocked) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         val source = event.source
         val isJoystick = source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         val isGamepad = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
         if (event.action == MotionEvent.ACTION_MOVE && (isJoystick || isGamepad)) {
-            // Many gamepads report L2/R2 only as motion axes, so synthesize digital key events for the hub.
+            // Analog triggers usually arrive only as motion axes (many pads never
+            // emit BUTTON_L2/R2 key events). Synthesize the digital keys the hub
+            // listens for. The shared held flag means a pad that sends both paths
+            // won't fire the same press twice.
             val l2Value = maxOf(
                 event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
                 event.getAxisValue(MotionEvent.AXIS_BRAKE)
@@ -191,6 +245,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before setContent/attach: pin every GameSpace window's animations to 1x
+        // regardless of the system animator duration scale (see factory above).
+        WindowRecomposerPolicy.setFactory(GameSpaceWindowRecomposerFactory)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         } else {
@@ -205,7 +262,8 @@ class ZXGameSpaceActivity : ComponentActivity() {
         zr.darkniusx.ui.util.AudioUtil.init(this)
         BgmManager.init(this)
 
-        // Black window background avoids a flash during handoff from MainActivity before the first Compose frame.
+        // Pitch-black window background so the shared-element morph to pure black from
+        // Manager's HomeScreen hands off with zero flash before the first Compose frame.
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -224,6 +282,8 @@ class ZXGameSpaceActivity : ComponentActivity() {
         }
 
         setContent {
+            // Material You straight through: the shell reads the same dynamic palette as the
+            // manager, in whichever mode the system is in, so there is no branded dark room.
             AZenithTheme {
                 val context = LocalContext.current
                 val settingsPrefs = remember {
@@ -250,6 +310,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
                 }
 
                 CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
                     LocalAppHazeState provides hazeState,
                     LocalAppBlurEnabled provides isBlurEnabled,
                     LocalActiveDialogCount provides activeDialogCount,
@@ -293,7 +354,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         StatusBarGuard.restoreIfPending(this)
-        // Reclaim direction-key dispatch after returning from another activity.
+        // This window owns direction-key dispatch while GameSpace is foreground.
         wireGamepadDirectionRepeat()
         ZXSidePanelService.hide(this)
         zr.darkniusx.ui.util.AudioUtil.onActivityResume(this)

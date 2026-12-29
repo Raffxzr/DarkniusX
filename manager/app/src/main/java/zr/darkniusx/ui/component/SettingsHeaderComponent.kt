@@ -20,6 +20,14 @@ import zr.darkniusx.ui.theme.azShape
 
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +65,10 @@ import zr.darkniusx.ui.util.*
 fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     
-    // Align clock ticks to minute boundaries so the header does not recompose every second.
+    // The clock only needs minute granularity, so the tick is aligned to the next
+    // minute boundary instead of firing every second. The 1 Hz tick that used to
+    // live here forced a full frame every second, on this screen and on every
+    // other screen the pager keeps composed alongside it.
     var time by remember { mutableStateOf(Calendar.getInstance()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -78,7 +90,10 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Retry empty cache loads on entry and after 600ms to recover from pre-permission cold starts.
+    // The cache is shared and survives get-started granting the permissions the
+    // read needs, so a load that failed before setup completed stays empty until
+    // something retries it. Retry once when the page appears and again shortly
+    // after, which covers both a cold start and a late permission grant.
     LaunchedEffect(Unit) {
         if (wallpaperBitmap == null) {
             WallpaperCache.init(context)
@@ -91,7 +106,8 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
         }
     }
 
-    // Refresh wallpaper on resume so system wallpaper changes appear without restarting.
+    // Re-check whenever the user returns to Settings so a newly applied system
+    // wallpaper shows up without needing to restart the app.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -105,6 +121,12 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     }
     
 
+    // Uptime is second-granular, so it does need a 1 Hz tick, but it must not
+    // invalidate this whole header. LiveUptime owns its own state and is the
+    // only thing that recomposes once a second; the wall clock, the wallpaper
+    // and the six build-info rows above stay untouched. Seeding the state from
+    // elapsedRealtime (rather than starting empty) keeps the value correct on
+    // the very first composition, so there is no second relayout to fill it in.
     val uptimeMillis = SystemClock.elapsedRealtime()
     
     Row(
@@ -123,21 +145,35 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
 
-            if (wallpaperBitmap != null) {
-                Image(
-                    bitmap = wallpaperBitmap!!,
-                    contentDescription = stringResource(R.string.cd_wallpaper),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+            Crossfade(
+                targetState = wallpaperBitmap,
+                animationSpec = tween(durationMillis = 300),
+                label = "settingsHeaderWallpaper"
+            ) { bmp ->
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = stringResource(R.string.cd_wallpaper),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.2f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.20f),
+                                Color.Black.copy(alpha = 0.44f),
+                                Color.Black.copy(alpha = 0.28f)
+                            )
+                        )
+                    )
             )
-            
+
 
             val clockColor = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
                 MaterialTheme.colorScheme.inverseSurface
@@ -150,19 +186,15 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = hourFormat.format(time.time),
+                AnimatedClockSegment(
+                    value = hourFormat.format(time.time),
                     color = clockColor,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.displayMedium
+                    label = "settingsClockHour"
                 )
-                Text(
-                    text = minuteFormat.format(time.time),
+                AnimatedClockSegment(
+                    value = minuteFormat.format(time.time),
                     color = clockColor,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.displayMedium,
+                    label = "settingsClockMinute",
                     modifier = Modifier.offset(y = (-12).dp)
                 )
             }
@@ -177,8 +209,8 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
         ) {
             AppInfoTextItem(title = stringResource(R.string.app_name_settings), value = context.getString(R.string.app_name))
             AppInfoTextItem(title = stringResource(R.string.str_author), value = stringResource(R.string.str_archhaven_devs))
-            AppInfoTextItem(title = stringResource(R.string.str_build_date), value = buildDateString)
-            AppInfoTextItem(title = stringResource(R.string.str_version_code), value = BuildConfig.VERSION_CODE.toString())
+            AppInfoTextItem(title = stringResource(R.string.str_build_date), value = buildDateString, tabularNums = true)
+            AppInfoTextItem(title = stringResource(R.string.str_version_code), value = BuildConfig.VERSION_CODE.toString(), tabularNums = true)
             AppInfoTextItem(title = stringResource(R.string.str_package_name), value = context.packageName)
 
             LiveUptime(uptimeMillis)
@@ -186,9 +218,41 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun AnimatedClockSegment(
+    value: String,
+    color: Color,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(150)))
+        },
+        modifier = modifier,
+        label = label
+    ) { segment ->
+        Text(
+            text = segment,
+            color = color,
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontFeatureSettings = "tnum"
+            )
+        )
+    }
+}
+
 /**
- * Isolated 1 Hz uptime row so second ticks do not recompose [AppInfoHeaderContent].
- * Seeded from [initialElapsedRealtime] to avoid an empty first layout pass.
+ * Device uptime as a live "1h 23m 45s" value.
+ *
+ * Split out of [AppInfoHeaderContent] so the unavoidable once-a-second update
+ * invalidates only the row that displays it. The state is seeded from
+ * elapsedRealtime during the first composition rather than left empty, so the
+ * row renders its real value immediately and does not need a second pass.
  */
 @Composable
 private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifier) {
@@ -197,7 +261,8 @@ private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifi
     }
     LaunchedEffect(Unit) {
         while (true) {
-            // Align to second boundaries to avoid drifting behind the system clock.
+            // Wake on the second boundary so the value cannot drift up to a
+            // second behind the status-bar clock.
             val now = SystemClock.elapsedRealtime()
             elapsed = formatUptime(now)
             delay(1_000L - (now % 1_000L))
@@ -205,7 +270,8 @@ private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifi
     }
     AppInfoTextItem(
         title = stringResource(R.string.str_device_uptime),
-        value = elapsed
+        value = elapsed,
+        tabularNums = true
     )
 }
 
@@ -223,7 +289,7 @@ private fun formatUptime(elapsedRealtime: Long): String {
 }
 
 @Composable
-private fun AppInfoTextItem(title: String, value: String) {
+private fun AppInfoTextItem(title: String, value: String, tabularNums: Boolean = false) {
     Column {
         Text(
             text = title,
@@ -232,7 +298,11 @@ private fun AppInfoTextItem(title: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (tabularNums) {
+                MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium
         )
