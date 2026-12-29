@@ -15,8 +15,9 @@
 //! CPU frequency reads/writes (plain sysfs and the MediaTek PPM path).
 
 use crate::profiles_bin::utils::logging::log_debug;
-use crate::profiles_bin::utils::props::{get_curprofile, get_limiter, get_litemode};
+use crate::profiles_bin::utils::props::{get_curprofile, get_gpu_limiter, get_limiter, get_litemode};
 use crate::profiles_bin::utils::sysfs::{chmod, write_lock, write_unlock};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
@@ -62,19 +63,530 @@ pub fn setfreqs(file: &str, target: u64) -> u64 {
 /// Maximum GPU frequency parsed from the MediaTek OPP dump.
 pub fn get_mtk_gpu_max_freq() -> Option<u64> {
     let content = fs::read_to_string("/proc/gpufreq/gpufreq_opp_dump").unwrap_or_default();
-    content.lines()
-        .filter(|line: &&str| line.contains("freq = "))
-        .filter_map(|line: &str| line.split("freq = ").nth(1)?.split_whitespace().next()?.parse::<u64>().ok())
-        .max()
+    parse_mtk_gpufreq_v1_opps(&content).into_iter().max()
 }
 
-/// Re-apply the balanced frequency at runtime
+/// Normalize a raw sysfs/procfs GPU frequency value (Hz, kHz, or MHz) to kHz.
+pub fn normalize_raw_freq_to_khz(raw: u64) -> u64 {
+    if raw >= 10_000_000 {
+        raw / 1_000
+    } else if raw > 0 && raw < 10_000 {
+        raw * 1_000
+    } else {
+        raw
+    }
+}
+
+/// Pick the frequency from a sorted ascending list closest to `max * percent / 100`.
+/// On exact ties, prefers the lower step so percentage limits never round upward.
+pub fn snap_freq_percent(sorted_freqs: &[u64], percent: u64) -> Option<u64> {
+    let &max_freq = sorted_freqs.last()?;
+    if percent >= 100 {
+        return Some(max_freq);
+    }
+    let target = max_freq.saturating_mul(percent) / 100;
+    sorted_freqs
+        .iter()
+        .copied()
+        .min_by_key(|&f| {
+            let diff = (f as i128 - target as i128).abs();
+            // Prefer f <= target on equal distance.
+            (diff, if f > target { 1u8 } else { 0u8 })
+        })
+}
+
+/// Parse legacy MediaTek `/proc/gpufreq/gpufreq_opp_dump` lines into ascending kHz values.
+pub fn parse_mtk_gpufreq_v1_opps(content: &str) -> Vec<u64> {
+    let mut freqs: Vec<u64> = content
+        .lines()
+        .filter(|line| line.contains("freq = "))
+        .filter_map(|line| {
+            line.split("freq = ")
+                .nth(1)?
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<u64>()
+                .ok()
+        })
+        .map(normalize_raw_freq_to_khz)
+        .filter(|&f| f > 0)
+        .collect();
+    freqs.sort_unstable();
+    freqs.dedup();
+    freqs
+}
+
+/// Parse MediaTek `/proc/gpufreqv2/gpu_working_opp_table` lines into `(opp_idx, freq_khz)` pairs.
+pub fn parse_mtk_gpufreq_v2_opps(content: &str) -> Vec<(u32, u64)> {
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let Some(idx_str) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {
+            continue;
+        };
+        let Ok(idx) = idx_str.trim().parse::<u32>() else {
+            continue;
+        };
+        let freq_part = line
+            .split("freq:")
+            .nth(1)
+            .or_else(|| line.split("freq =").nth(1));
+        let Some(raw_str) = freq_part else {
+            continue;
+        };
+        let digits: String = raw_str
+            .trim()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if let Ok(raw) = digits.parse::<u64>() {
+            let khz = normalize_raw_freq_to_khz(raw);
+            if khz > 0 {
+                out.push((idx, khz));
+            }
+        }
+    }
+    out
+}
+
+/// Pick the MediaTek OPP index closest to `max_khz * percent / 100`.
+/// In MTK OPP tables, index 0 is the highest frequency and larger indices are lower.
+pub fn select_mtk_opp_index(opps: &[(u32, u64)], percent: u64) -> Option<(u32, u64)> {
+    let max_entry = opps.iter().copied().max_by_key(|&(_, f)| f)?;
+    if percent >= 100 {
+        return Some(max_entry);
+    }
+    let target = max_entry.1.saturating_mul(percent) / 100;
+    opps.iter()
+        .copied()
+        .min_by_key(|&(_, f)| {
+            let diff = (f as i128 - target as i128).abs();
+            (diff, if f > target { 1u8 } else { 0u8 })
+        })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CpuClusterInfo {
+    pub policy: String,
+    pub label: String,
+    pub cores: u32,
+    pub min_khz: u64,
+    pub max_khz: u64,
+    pub freqs_khz: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GpuFreqInfo {
+    pub backend: String,
+    pub min_khz: u64,
+    pub max_khz: u64,
+    pub freqs_khz: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FreqInfo {
+    pub cpu: Vec<CpuClusterInfo>,
+    pub gpu: Option<GpuFreqInfo>,
+}
+
+pub fn label_cpu_clusters(clusters: &mut [CpuClusterInfo]) {
+    clusters.sort_by_key(|c| (c.max_khz, c.policy.clone()));
+    let n = clusters.len();
+    for (idx, c) in clusters.iter_mut().enumerate() {
+        c.label = match n {
+            1 => "CPU".to_string(),
+            2 => if idx == 0 { "LITTLE" } else { "BIG" }.to_string(),
+            3 => match idx {
+                0 => "LITTLE",
+                1 => "Mid",
+                _ => "Prime",
+            }
+            .to_string(),
+            _ => {
+                if idx == 0 {
+                    "LITTLE".to_string()
+                } else if idx + 1 == n {
+                    "Prime".to_string()
+                } else {
+                    format!("Mid {}", idx)
+                }
+            }
+        };
+    }
+}
+
+fn find_first_devfreq_gpu() -> Option<(String, &'static str)> {
+    if Path::new("/sys/class/kgsl/kgsl-3d0/devfreq/available_frequencies").exists() {
+        return Some(("/sys/class/kgsl/kgsl-3d0/devfreq".to_string(), "kgsl"));
+    }
+    if let Ok(paths) = glob::glob("/sys/class/devfreq/*.mali") {
+        for path in paths.flatten() {
+            if path.join("available_frequencies").exists() {
+                if let Some(p) = path.to_str() {
+                    return Some((p.to_string(), "mali-devfreq"));
+                }
+            }
+        }
+    }
+    if let Ok(paths) = glob::glob("/sys/class/devfreq/*.gpu") {
+        for path in paths.flatten() {
+            if path.join("available_frequencies").exists() {
+                if let Some(p) = path.to_str() {
+                    return Some((p.to_string(), "devfreq-gpu"));
+                }
+            }
+        }
+    }
+    if let Ok(paths) = glob::glob("/sys/class/devfreq/*gpufreq*") {
+        for path in paths.flatten() {
+            if path.join("available_frequencies").exists() {
+                if let Some(p) = path.to_str() {
+                    return Some((p.to_string(), "devfreq-gpu"));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_tensor_mali_gpu() -> Option<String> {
+    if let Ok(paths) = glob::glob("/sys/devices/platform/**/*.mali") {
+        for path in paths.flatten() {
+            if path.join("available_frequencies").exists()
+                && path.join("scaling_max_freq").exists()
+            {
+                if let Some(p) = path.to_str() {
+                    return Some(p.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Discover CPU cluster frequency tables and GPU frequency table for UI preview.
+pub fn collect_freq_info() -> FreqInfo {
+    let mut cpu = Vec::new();
+    if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*") {
+        for path in paths.flatten() {
+            let Some(p_str) = path.to_str() else { continue };
+            let policy = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let mut freqs = read_freqs(&format!("{}/scaling_available_frequencies", p_str));
+            freqs.dedup();
+            let max_khz = fs::read_to_string(format!("{}/cpuinfo_max_freq", p_str))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .or_else(|| freqs.last().copied())
+                .unwrap_or(0);
+            let min_khz = fs::read_to_string(format!("{}/cpuinfo_min_freq", p_str))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .or_else(|| freqs.first().copied())
+                .unwrap_or(0);
+            if max_khz == 0 {
+                continue;
+            }
+            if freqs.is_empty() {
+                freqs.push(min_khz);
+                if max_khz != min_khz {
+                    freqs.push(max_khz);
+                }
+            }
+            let cores = fs::read_to_string(format!("{}/related_cpus", p_str))
+                .map(|s| s.split_whitespace().count() as u32)
+                .unwrap_or(1)
+                .max(1);
+            cpu.push(CpuClusterInfo {
+                policy,
+                label: String::new(),
+                cores,
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+    label_cpu_clusters(&mut cpu);
+
+    let gpu = collect_gpu_freq_info();
+    FreqInfo { cpu, gpu }
+}
+
+fn collect_gpu_freq_info() -> Option<GpuFreqInfo> {
+    if let Some((dir, backend)) = find_first_devfreq_gpu() {
+        let mut freqs: Vec<u64> = read_freqs(&format!("{}/available_frequencies", dir))
+            .into_iter()
+            .map(normalize_raw_freq_to_khz)
+            .filter(|&f| f > 0)
+            .collect();
+        freqs.sort_unstable();
+        freqs.dedup();
+        if let (Some(&min_khz), Some(&max_khz)) = (freqs.first(), freqs.last()) {
+            return Some(GpuFreqInfo {
+                backend: backend.to_string(),
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+
+    if Path::new("/proc/gpufreqv2/gpu_working_opp_table").exists() {
+        let content = fs::read_to_string("/proc/gpufreqv2/gpu_working_opp_table").unwrap_or_default();
+        let mut freqs: Vec<u64> = parse_mtk_gpufreq_v2_opps(&content)
+            .into_iter()
+            .map(|(_, f)| f)
+            .collect();
+        freqs.sort_unstable();
+        freqs.dedup();
+        if let (Some(&min_khz), Some(&max_khz)) = (freqs.first(), freqs.last()) {
+            return Some(GpuFreqInfo {
+                backend: "mtk-gpufreqv2".to_string(),
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+
+    if Path::new("/proc/gpufreq/gpufreq_opp_dump").exists() {
+        let content = fs::read_to_string("/proc/gpufreq/gpufreq_opp_dump").unwrap_or_default();
+        let freqs = parse_mtk_gpufreq_v1_opps(&content);
+        if let (Some(&min_khz), Some(&max_khz)) = (freqs.first(), freqs.last()) {
+            return Some(GpuFreqInfo {
+                backend: "mtk-gpufreq".to_string(),
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+
+    if Path::new("/sys/kernel/gpu/gpu_available_frequencies").exists() {
+        let mut freqs: Vec<u64> = read_freqs("/sys/kernel/gpu/gpu_available_frequencies")
+            .into_iter()
+            .map(normalize_raw_freq_to_khz)
+            .filter(|&f| f > 0)
+            .collect();
+        freqs.sort_unstable();
+        freqs.dedup();
+        if let (Some(&min_khz), Some(&max_khz)) = (freqs.first(), freqs.last()) {
+            return Some(GpuFreqInfo {
+                backend: "exynos".to_string(),
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+
+    if let Some(dir) = find_tensor_mali_gpu() {
+        let mut freqs: Vec<u64> = read_freqs(&format!("{}/available_frequencies", dir))
+            .into_iter()
+            .map(normalize_raw_freq_to_khz)
+            .filter(|&f| f > 0)
+            .collect();
+        freqs.sort_unstable();
+        freqs.dedup();
+        if let (Some(&min_khz), Some(&max_khz)) = (freqs.first(), freqs.last()) {
+            return Some(GpuFreqInfo {
+                backend: "tensor-mali".to_string(),
+                min_khz,
+                max_khz,
+                freqs_khz: freqs,
+            });
+        }
+    }
+
+    None
+}
+
+/// Apply the configured GPU frequency percentage cap across supported GPU interfaces.
+/// When `gpu_freq_offset` is `Disabled` (100%), restores the unlocked full upper bound.
+pub fn apply_gpu_freq_limit() {
+    let limiter = get_gpu_limiter();
+    let lock_max = limiter < 100;
+
+    if let Some((dir, backend)) = find_first_devfreq_gpu() {
+        let freqs = read_freqs(&format!("{}/available_frequencies", dir));
+        if let (Some(&min_freq), Some(target_max)) = (freqs.first(), snap_freq_percent(&freqs, limiter)) {
+            let max_path = format!("{}/max_freq", dir);
+            let min_path = format!("{}/min_freq", dir);
+            if lock_max {
+                write_lock(&target_max.to_string(), &max_path);
+                if min_freq <= target_max {
+                    write_unlock(&min_freq.to_string(), &min_path);
+                }
+            } else {
+                write_unlock(&target_max.to_string(), &max_path);
+                write_unlock(&min_freq.to_string(), &min_path);
+            }
+            if backend == "kgsl" {
+                let kgsl_max = "/sys/class/kgsl/kgsl-3d0/max_gpuclk";
+                if Path::new(kgsl_max).exists() {
+                    if lock_max {
+                        write_lock(&target_max.to_string(), kgsl_max);
+                    } else {
+                        write_unlock(&target_max.to_string(), kgsl_max);
+                    }
+                }
+            }
+            log_debug(
+                "gpu",
+                &format!(
+                    "set limit backend={} pct={} max_raw={} min_raw={}",
+                    backend, limiter, target_max, min_freq
+                ),
+            );
+        }
+    }
+
+    // MediaTek GED upper bound + gpufreqv2 / gpufreq v1 ceiling support.
+    let ged_upbound = "/sys/kernel/ged/hal/custom_upbound_gpu_freq";
+    if Path::new("/proc/gpufreqv2/gpu_working_opp_table").exists() {
+        let content = fs::read_to_string("/proc/gpufreqv2/gpu_working_opp_table").unwrap_or_default();
+        let opps = parse_mtk_gpufreq_v2_opps(&content);
+        if let Some((opp_idx, khz)) = select_mtk_opp_index(&opps, limiter) {
+            if Path::new(ged_upbound).exists() {
+                if lock_max {
+                    write_lock(&opp_idx.to_string(), ged_upbound);
+                } else {
+                    write_unlock("0", ged_upbound);
+                }
+            } else if Path::new("/proc/gpufreqv2/fix_target_opp_index").exists() {
+                if lock_max {
+                    write_lock(&opp_idx.to_string(), "/proc/gpufreqv2/fix_target_opp_index");
+                } else {
+                    write_unlock("-1", "/proc/gpufreqv2/fix_target_opp_index");
+                }
+            }
+            log_debug(
+                "gpu",
+                &format!("set limit backend=mtk-gpufreqv2 pct={} opp={} khz={}", limiter, opp_idx, khz),
+            );
+        }
+    } else if Path::new("/proc/gpufreq/gpufreq_opp_dump").exists() {
+        let content = fs::read_to_string("/proc/gpufreq/gpufreq_opp_dump").unwrap_or_default();
+        let mut opps_desc: Vec<(u32, u64)> = content
+            .lines()
+            .filter_map(|line| {
+                let idx = line.split('[').nth(1)?.split(']').next()?.trim().parse::<u32>().ok()?;
+                let raw = line
+                    .split("freq = ")
+                    .nth(1)?
+                    .split(|c: char| !c.is_ascii_digit())
+                    .next()?
+                    .parse::<u64>()
+                    .ok()?;
+                Some((idx, normalize_raw_freq_to_khz(raw)))
+            })
+            .collect();
+        if opps_desc.is_empty() {
+            let freqs = parse_mtk_gpufreq_v1_opps(&content);
+            opps_desc = freqs
+                .into_iter()
+                .rev()
+                .enumerate()
+                .map(|(i, f)| (i as u32, f))
+                .collect();
+        }
+        if let Some((opp_idx, khz)) = select_mtk_opp_index(&opps_desc, limiter) {
+            if Path::new(ged_upbound).exists() {
+                if lock_max {
+                    write_lock(&opp_idx.to_string(), ged_upbound);
+                } else {
+                    write_unlock("0", ged_upbound);
+                }
+            } else if Path::new("/proc/gpufreq/gpufreq_opp_freq").exists() {
+                if lock_max {
+                    write_lock(&khz.to_string(), "/proc/gpufreq/gpufreq_opp_freq");
+                } else {
+                    write_unlock("0", "/proc/gpufreq/gpufreq_opp_freq");
+                }
+            }
+            log_debug(
+                "gpu",
+                &format!("set limit backend=mtk-gpufreq pct={} opp={} khz={}", limiter, opp_idx, khz),
+            );
+        }
+    }
+
+    if Path::new("/sys/kernel/gpu/gpu_available_frequencies").exists() {
+        let freqs = read_freqs("/sys/kernel/gpu/gpu_available_frequencies");
+        if let Some(target_max) = snap_freq_percent(&freqs, limiter) {
+            let max_path = "/sys/kernel/gpu/gpu_max_clock";
+            if lock_max {
+                write_lock(&target_max.to_string(), max_path);
+            } else {
+                write_unlock(&target_max.to_string(), max_path);
+            }
+            log_debug("gpu", &format!("set limit backend=exynos pct={} max={}", limiter, target_max));
+        }
+    }
+
+    if let Some(dir) = find_tensor_mali_gpu() {
+        let freqs = read_freqs(&format!("{}/available_frequencies", dir));
+        if let Some(target_max) = snap_freq_percent(&freqs, limiter) {
+            let max_path = format!("{}/scaling_max_freq", dir);
+            if lock_max {
+                write_lock(&target_max.to_string(), &max_path);
+            } else {
+                write_unlock(&target_max.to_string(), &max_path);
+            }
+            log_debug("gpu", &format!("set limit backend=tensor-mali pct={} max={}", limiter, target_max));
+        }
+    }
+}
+
+/// Release any user GPU frequency ceiling when entering Performance mode so games
+/// can reach full GPU clocks regardless of Balanced/Eco limiter settings.
+pub fn unlock_gpu_freq_limit() {
+    if let Some((dir, backend)) = find_first_devfreq_gpu() {
+        let freqs = read_freqs(&format!("{}/available_frequencies", dir));
+        if let (Some(&min_freq), Some(&max_freq)) = (freqs.first(), freqs.last()) {
+            write_unlock(&max_freq.to_string(), &format!("{}/max_freq", dir));
+            write_unlock(&min_freq.to_string(), &format!("{}/min_freq", dir));
+            if backend == "kgsl" {
+                let kgsl_max = "/sys/class/kgsl/kgsl-3d0/max_gpuclk";
+                if Path::new(kgsl_max).exists() {
+                    write_unlock(&max_freq.to_string(), kgsl_max);
+                }
+            }
+        }
+    }
+    let ged_upbound = "/sys/kernel/ged/hal/custom_upbound_gpu_freq";
+    if Path::new(ged_upbound).exists() {
+        write_unlock("0", ged_upbound);
+    }
+    if Path::new("/proc/gpufreqv2/fix_target_opp_index").exists() {
+        write_unlock("-1", "/proc/gpufreqv2/fix_target_opp_index");
+    }
+    if Path::new("/proc/gpufreq/gpufreq_opp_freq").exists() {
+        write_unlock("0", "/proc/gpufreq/gpufreq_opp_freq");
+    }
+    if Path::new("/sys/kernel/gpu/gpu_available_frequencies").exists() {
+        if let Some(max_freq) = which_maxfreq("/sys/kernel/gpu/gpu_available_frequencies") {
+            write_unlock(&max_freq.to_string(), "/sys/kernel/gpu/gpu_max_clock");
+        }
+    }
+    if let Some(dir) = find_tensor_mali_gpu() {
+        if let Some(max_freq) = which_maxfreq(&format!("{}/available_frequencies", dir)) {
+            write_unlock(&max_freq.to_string(), &format!("{}/scaling_max_freq", dir));
+        }
+    }
+}
+
+/// Re-apply the balanced CPU and GPU frequency limits at runtime.
 pub fn applyfreqbalance() {
     if Path::new("/proc/ppm").exists() {
         setfreqppm();
     } else {
         setfreq();
     }
+    apply_gpu_freq_limit();
 }
 
 /// Re-apply the performance frequency at runtime.
@@ -262,5 +774,83 @@ pub fn setgamefreq() {
         for sp in sc_paths.flatten() {
             chmod(sp.to_str().unwrap(), 0o444);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_raw_freq_handles_hz_khz_and_mhz() {
+        // KGSL / devfreq Hz values
+        assert_eq!(normalize_raw_freq_to_khz(850_000_000), 850_000);
+        assert_eq!(normalize_raw_freq_to_khz(180_000_000), 180_000);
+        // MediaTek / Exynos kHz values
+        assert_eq!(normalize_raw_freq_to_khz(950_000), 950_000);
+        assert_eq!(normalize_raw_freq_to_khz(1_100_000), 1_100_000);
+        // MHz values
+        assert_eq!(normalize_raw_freq_to_khz(850), 850_000);
+        assert_eq!(normalize_raw_freq_to_khz(0), 0);
+    }
+
+    #[test]
+    fn snap_freq_percent_snaps_to_nearest_step_and_breaks_ties_downward() {
+        let freqs = vec![300_000, 500_000, 700_000, 900_000, 1_000_000];
+        assert_eq!(snap_freq_percent(&freqs, 100), Some(1_000_000));
+        assert_eq!(snap_freq_percent(&freqs, 90), Some(900_000));
+        // 80% of 1_000_000 is 800_000, equidistant between 700_000 and 900_000 -> picks 700_000
+        assert_eq!(snap_freq_percent(&freqs, 80), Some(700_000));
+        assert_eq!(snap_freq_percent(&freqs, 50), Some(500_000));
+        assert_eq!(snap_freq_percent(&[], 90), None);
+    }
+
+    #[test]
+    fn parse_mtk_v1_and_v2_opp_tables_and_select_index() {
+        let v1 = "[0] freq = 950000, volt = 80000, vsram = 85000\n[1] freq = 850000, volt = 75000\n[2] freq = 600000, volt = 65000\n";
+        assert_eq!(parse_mtk_gpufreq_v1_opps(v1), vec![600_000, 850_000, 950_000]);
+
+        let v2 = "[00] freq: 1100000, volt: 85000, vsram: 90000\n[01] freq: 980000, volt: 80000\n[02] freq: 760000, volt: 70000\n[03] freq: 450000, volt: 60000\n";
+        let opps = parse_mtk_gpufreq_v2_opps(v2);
+        assert_eq!(opps, vec![(0, 1_100_000), (1, 980_000), (2, 760_000), (3, 450_000)]);
+        assert_eq!(select_mtk_opp_index(&opps, 100), Some((0, 1_100_000)));
+        assert_eq!(select_mtk_opp_index(&opps, 90), Some((1, 980_000)));
+        assert_eq!(select_mtk_opp_index(&opps, 70), Some((2, 760_000)));
+        assert_eq!(select_mtk_opp_index(&opps, 40), Some((3, 450_000)));
+    }
+
+    #[test]
+    fn label_cpu_clusters_names_2_and_3_cluster_topologies() {
+        let mut two = vec![
+            CpuClusterInfo {
+                policy: "policy6".into(),
+                label: String::new(),
+                cores: 2,
+                min_khz: 500_000,
+                max_khz: 2_200_000,
+                freqs_khz: vec![500_000, 2_200_000],
+            },
+            CpuClusterInfo {
+                policy: "policy0".into(),
+                label: String::new(),
+                cores: 6,
+                min_khz: 500_000,
+                max_khz: 2_000_000,
+                freqs_khz: vec![500_000, 2_000_000],
+            },
+        ];
+        label_cpu_clusters(&mut two);
+        assert_eq!(two[0].label, "LITTLE");
+        assert_eq!(two[1].label, "BIG");
+
+        let mut three = vec![
+            CpuClusterInfo { policy: "policy0".into(), label: String::new(), cores: 4, min_khz: 400_000, max_khz: 1_800_000, freqs_khz: vec![1_800_000] },
+            CpuClusterInfo { policy: "policy4".into(), label: String::new(), cores: 3, min_khz: 600_000, max_khz: 2_600_000, freqs_khz: vec![2_600_000] },
+            CpuClusterInfo { policy: "policy7".into(), label: String::new(), cores: 1, min_khz: 800_000, max_khz: 3_200_000, freqs_khz: vec![3_200_000] },
+        ];
+        label_cpu_clusters(&mut three);
+        assert_eq!(three[0].label, "LITTLE");
+        assert_eq!(three[1].label, "Mid");
+        assert_eq!(three[2].label, "Prime");
     }
 }

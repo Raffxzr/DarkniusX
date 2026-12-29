@@ -95,6 +95,9 @@ pub fn balanced_profile() {
     // 8. Chipset-specific tweaks
     apply_chipset(ChipsetProfile::Balanced);
 
+    // 8.5 User GPU frequency cap (applied after chipset reset so it is preserved)
+    apply_gpu_freq_limit();
+
     // 9. Done
     log_info("profiles", "balanced profile applied");
 }

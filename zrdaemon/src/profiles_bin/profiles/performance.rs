@@ -89,8 +89,9 @@ pub fn performance_profile() {
     // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency
+    // 4. CPU frequency (and release any Balanced/Eco GPU frequency ceiling)
     apply_cpu_freq(CpuFreqMode::MaxAvailable);
+    unlock_gpu_freq_limit();
 
     // 5. Log frequency mode
     if !lite_mode {
