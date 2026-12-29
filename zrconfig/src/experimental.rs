@@ -24,11 +24,29 @@ pub const EXPERIMENTAL_CONFIG_PATH: &str = "/data/adb/.config/DarkniusX/tools/ex
 
 pub const KNOWN_EXPERIMENTAL_FLAGS: [&str; 2] = ["game_spoofer", "thermal_killer"];
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+fn default_graduated_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExperimentalConfig {
+    #[serde(default = "default_graduated_true")]
     pub game_spoofer: bool,
+    #[serde(default = "default_graduated_true")]
     pub thermal_killer: bool,
+    #[serde(default)]
+    pub thermal_graduated: bool,
+}
+
+impl Default for ExperimentalConfig {
+    fn default() -> Self {
+        Self {
+            game_spoofer: true,
+            thermal_killer: true,
+            thermal_graduated: false,
+        }
+    }
 }
 
 pub fn try_load_experimental_from(path: &Path) -> io::Result<ExperimentalConfig> {
@@ -74,8 +92,9 @@ mod tests {
     #[test]
     fn experimental_defaults_and_unknown_flag_rejection() {
         let mut cfg = ExperimentalConfig::default();
-        assert!(!cfg.game_spoofer);
-        assert!(!cfg.thermal_killer);
+        assert!(cfg.game_spoofer);
+        assert!(cfg.thermal_killer);
+        assert!(!cfg.thermal_graduated);
 
         let dir = std::env::temp_dir().join(format!("dx_exp_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -88,18 +107,25 @@ mod tests {
         fs::write(&corrupt, "{bad json").unwrap();
         assert_eq!(load_experimental_from(&corrupt), ExperimentalConfig::default());
 
+        let legacy_false = dir.join("legacy_false.json");
+        fs::write(&legacy_false, r#"{"game_spoofer":false,"thermal_killer":false}"#).unwrap();
+        let parsed_legacy = load_experimental_from(&legacy_false);
+        assert!(!parsed_legacy.game_spoofer);
+        assert!(!parsed_legacy.thermal_killer);
+        assert!(!parsed_legacy.thermal_graduated);
+
         assert!(is_known_experimental_flag("game_spoofer"));
         assert!(is_known_experimental_flag("thermal_killer"));
         assert!(!is_known_experimental_flag("nonexistent"));
 
-        assert!(set_experimental_flag(&mut cfg, "game_spoofer", true).is_ok());
-        assert!(cfg.game_spoofer);
         assert!(set_experimental_flag(&mut cfg, "game_spoofer", false).is_ok());
         assert!(!cfg.game_spoofer);
-        assert!(set_experimental_flag(&mut cfg, "thermal_killer", true).is_ok());
-        assert!(cfg.thermal_killer);
+        assert!(set_experimental_flag(&mut cfg, "game_spoofer", true).is_ok());
+        assert!(cfg.game_spoofer);
         assert!(set_experimental_flag(&mut cfg, "thermal_killer", false).is_ok());
         assert!(!cfg.thermal_killer);
+        assert!(set_experimental_flag(&mut cfg, "thermal_killer", true).is_ok());
+        assert!(cfg.thermal_killer);
         assert!(set_experimental_flag(&mut cfg, "unknown_flag", true).is_err());
 
         let _ = fs::remove_dir_all(&dir);
