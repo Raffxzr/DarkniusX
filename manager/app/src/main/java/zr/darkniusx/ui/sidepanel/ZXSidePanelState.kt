@@ -57,33 +57,67 @@ data class SidePanelAntiInterferenceItem(
     val active: Boolean
 )
 
+enum class RogCrosshairPreset(val id: String, @StringRes val labelRes: Int) {
+    ROG_TACTICAL("rog_tactical", R.string.crosshair_preset_rog_tactical),
+    PRECISION_CROSS("precision_cross", R.string.crosshair_preset_precision_cross),
+    HOLO_RING("holo_ring", R.string.crosshair_preset_holo_ring),
+    SNIPER_BRACKET("sniper_bracket", R.string.crosshair_preset_sniper_bracket),
+    TRI_DIAMOND("tri_diamond", R.string.crosshair_preset_tri_diamond),
+    CUSTOM("custom", R.string.crosshair_preset_custom);
+
+    companion object {
+        fun fromStyle(
+            rawStyle: String?,
+            showCircle: Boolean = false,
+            showAngle: Boolean = false
+        ): RogCrosshairPreset = when (rawStyle?.lowercase()) {
+            "rog_tactical" -> ROG_TACTICAL
+            "precision_cross" -> PRECISION_CROSS
+            "holo_ring", "circle" -> HOLO_RING
+            "sniper_bracket" -> SNIPER_BRACKET
+            "tri_diamond", "chevron" -> TRI_DIAMOND
+            "custom", "dot" -> CUSTOM
+            "cross" -> if (showCircle || showAngle) CUSTOM else PRECISION_CROSS
+            else -> ROG_TACTICAL
+        }
+    }
+}
+
+val ROG_CROSSHAIR_COLOR_PRESETS: List<Pair<String, Color>> = listOf(
+    "#ff1e3c" to Color(0xFFFF1E3C),
+    "#00ff66" to Color(0xFF00FF66),
+    "#00e5ff" to Color(0xFF00E5FF),
+    "#ffd600" to Color(0xFFFFD600),
+    "#ff6d00" to Color(0xFFFF6D00),
+    "#ffffff" to Color(0xFFFFFFFF),
+    "#d0bcff" to Color(0xFFD0BCFF)
+)
+
 data class SidePanelCrosshairState(
     val enabled: Boolean = false,
-    val style: String = "cross",
+    val style: String = RogCrosshairPreset.ROG_TACTICAL.id,
     val showDot: Boolean = true,
     val showCross: Boolean = true,
     val showCircle: Boolean = false,
     val showAngle: Boolean = false,
     val outline: Boolean = true,
-    val colorHex: String = "#d0bcff",
+    val colorHex: String = "#ff1e3c",
     val size: Float = 28f,
-    val thickness: Float = 3f,
+    val thickness: Float = 2.5f,
     val gap: Float = 6f,
     val circleRadius: Float = 20f,
     val rotation: Float = 0f,
-    val opacity: Int = 95
+    val opacity: Int = 95,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0
 ) {
+    val preset: RogCrosshairPreset
+        get() = RogCrosshairPreset.fromStyle(style, showCircle, showAngle)
+
     val parsedColor: Color
-        get() = when (colorHex.lowercase()) {
-            "#d0bcff" -> Color(0xFFD0BCFF)
-            "#82d5c8" -> Color(0xFF82D5C8)
-            "#ffb1c8" -> Color(0xFFFFB1C8)
-            "#e9c349" -> Color(0xFFE9C349)
-            "#51cf66" -> Color(0xFF51CF66)
-            "#ff6b6b" -> Color(0xFFFF6B6B)
-            "#ffffff" -> Color(0xFFFFFFFF)
-            else -> Color(0xFFD0BCFF)
-        }
+        get() = runCatching {
+            Color(android.graphics.Color.parseColor(colorHex.trim()))
+        }.getOrElse { Color(0xFFFF1E3C) }
 }
 
 data class SidePanelAppItem(
@@ -435,6 +469,7 @@ class ZXSidePanelStateHolder {
     var onTogglePlayTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
     var onTouchRecordsChanged: (() -> Unit)? = null
     var onDeleteTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
+    var onCrosshairLayoutChanged: (() -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -691,19 +726,31 @@ class ZXSidePanelStateHolder {
         val prefs = boundPrefs ?: return
         val p = "gs_app_${pkgKey}_"
 
+        val savedShowCircle = prefs.getBoolean("${p}ch_circle", false)
+        val savedShowAngle = prefs.getBoolean("${p}ch_angle", false)
+        val normalizedStyle = RogCrosshairPreset.fromStyle(
+            rawStyle = prefs.getString("${p}ch_style", RogCrosshairPreset.ROG_TACTICAL.id),
+            showCircle = savedShowCircle,
+            showAngle = savedShowAngle
+        ).id
+
         crosshair = SidePanelCrosshairState(
             enabled = prefs.getBoolean("${p}ch_enabled", false),
-            style = prefs.getString("${p}ch_style", "cross") ?: "cross",
+            style = normalizedStyle,
             showDot = prefs.getBoolean("${p}ch_dot", true),
             showCross = prefs.getBoolean("${p}ch_cross", true),
-            showCircle = prefs.getBoolean("${p}ch_circle", false),
-            showAngle = prefs.getBoolean("${p}ch_angle", false),
+            showCircle = savedShowCircle,
+            showAngle = savedShowAngle,
             outline = prefs.getBoolean("${p}ch_outline", true),
-            colorHex = prefs.getString("${p}ch_color", "#d0bcff") ?: "#d0bcff",
-            size = prefs.getFloat("${p}ch_size", 28f).coerceIn(8f, 56f),
-            thickness = prefs.getFloat("${p}ch_thick", 3f).coerceIn(1f, 8f),
-            gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
+            colorHex = prefs.getString("${p}ch_color", "#ff1e3c") ?: "#ff1e3c",
+            size = prefs.getFloat("${p}ch_size", 28f).coerceIn(12f, 64f),
+            thickness = prefs.getFloat("${p}ch_thick", 2.5f).coerceIn(1f, 6f),
+            gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 24f),
+            opacity = prefs.getInt("${p}ch_opacity", 95).coerceIn(25, 100),
+            offsetX = prefs.getInt("${p}ch_offset_x", 0).coerceIn(-120, 120),
+            offsetY = prefs.getInt("${p}ch_offset_y", 0).coerceIn(-120, 120)
         )
+        onCrosshairLayoutChanged?.invoke()
 
         liveMonitor = loadGlobalLiveMonitorState(prefs)
 
@@ -750,6 +797,9 @@ class ZXSidePanelStateHolder {
         editor.putFloat("${p}ch_size", crosshair.size)
         editor.putFloat("${p}ch_thick", crosshair.thickness)
         editor.putFloat("${p}ch_gap", crosshair.gap)
+        editor.putInt("${p}ch_opacity", crosshair.opacity.coerceIn(25, 100))
+        editor.putInt("${p}ch_offset_x", crosshair.offsetX.coerceIn(-120, 120))
+        editor.putInt("${p}ch_offset_y", crosshair.offsetY.coerceIn(-120, 120))
 
         saveLiveMonitorState(editor, GLOBAL_LM_PREFIX, liveMonitor)
 
@@ -1208,50 +1258,35 @@ class ZXSidePanelStateHolder {
 
     fun toggleCrosshairLayer(layerKey: String) {
         crosshair = when (layerKey) {
-            "showDot" -> crosshair.copy(showDot = !crosshair.showDot, enabled = true)
-            "showCross" -> crosshair.copy(showCross = !crosshair.showCross, enabled = true)
-            "showCircle" -> crosshair.copy(showCircle = !crosshair.showCircle, enabled = true)
-            "showAngle" -> crosshair.copy(showAngle = !crosshair.showAngle, enabled = true)
+            "showDot" -> crosshair.copy(style = RogCrosshairPreset.CUSTOM.id, showDot = !crosshair.showDot, enabled = true)
+            "showCross" -> crosshair.copy(style = RogCrosshairPreset.CUSTOM.id, showCross = !crosshair.showCross, enabled = true)
+            "showCircle" -> crosshair.copy(style = RogCrosshairPreset.CUSTOM.id, showCircle = !crosshair.showCircle, enabled = true)
+            "showAngle" -> crosshair.copy(style = RogCrosshairPreset.CUSTOM.id, showAngle = !crosshair.showAngle, enabled = true)
             else -> crosshair
         }
         saveCurrentAppPreferences()
     }
 
+    fun selectCrosshairPreset(preset: RogCrosshairPreset) {
+        crosshair = crosshair.copy(style = preset.id, enabled = true)
+        saveCurrentAppPreferences()
+    }
+
     fun setCrosshairStyle(styleName: String) {
-        crosshair = when (styleName) {
+        val resolved = RogCrosshairPreset.fromStyle(styleName)
+        crosshair = when (styleName.lowercase()) {
             "dot" -> crosshair.copy(
-                style = styleName,
+                style = RogCrosshairPreset.CUSTOM.id,
                 enabled = true,
                 showDot = true,
                 showCross = false,
                 showCircle = false,
                 showAngle = false
             )
-            "cross" -> crosshair.copy(
-                style = styleName,
-                enabled = true,
-                showDot = true,
-                showCross = true,
-                showCircle = false,
-                showAngle = false
+            else -> crosshair.copy(
+                style = resolved.id,
+                enabled = true
             )
-            "circle" -> crosshair.copy(
-                style = styleName,
-                enabled = true,
-                showDot = true,
-                showCross = false,
-                showCircle = true,
-                showAngle = false
-            )
-            "chevron" -> crosshair.copy(
-                style = styleName,
-                enabled = true,
-                showDot = true,
-                showCross = false,
-                showCircle = false,
-                showAngle = true
-            )
-            else -> crosshair
         }
         saveCurrentAppPreferences()
     }
@@ -1262,18 +1297,46 @@ class ZXSidePanelStateHolder {
     }
 
     fun updateCrosshairThickness(value: Float) {
-        val snapped = (Math.round(value * 2f) / 2f).coerceIn(1f, 8f)
+        val snapped = (Math.round(value * 2f) / 2f).coerceIn(1f, 6f)
         crosshair = crosshair.copy(thickness = snapped)
         saveCurrentAppPreferences()
     }
 
     fun updateCrosshairSize(value: Float) {
-        crosshair = crosshair.copy(size = value.coerceIn(8f, 56f))
+        crosshair = crosshair.copy(size = value.coerceIn(12f, 64f))
         saveCurrentAppPreferences()
     }
 
     fun updateCrosshairGap(value: Float) {
-        crosshair = crosshair.copy(gap = value.coerceIn(0f, 28f))
+        crosshair = crosshair.copy(gap = value.coerceIn(0f, 24f))
+        saveCurrentAppPreferences()
+    }
+
+    fun updateCrosshairOpacity(value: Int) {
+        crosshair = crosshair.copy(opacity = value.coerceIn(25, 100))
+        saveCurrentAppPreferences()
+    }
+
+    fun nudgeCrosshairOffset(dx: Int, dy: Int) {
+        val nextX = (crosshair.offsetX + dx).coerceIn(-120, 120)
+        val nextY = (crosshair.offsetY + dy).coerceIn(-120, 120)
+        if (nextX != crosshair.offsetX || nextY != crosshair.offsetY) {
+            crosshair = crosshair.copy(offsetX = nextX, offsetY = nextY, enabled = true)
+            saveCurrentAppPreferences()
+            onCrosshairLayoutChanged?.invoke()
+        }
+    }
+
+    fun resetCrosshairOffset() {
+        if (crosshair.offsetX != 0 || crosshair.offsetY != 0) {
+            crosshair = crosshair.copy(offsetX = 0, offsetY = 0)
+            saveCurrentAppPreferences()
+            onCrosshairLayoutChanged?.invoke()
+        }
+    }
+
+    fun resetCrosshairGeometry() {
+        crosshair = crosshair.copy(size = 28f, thickness = 2.5f, gap = 6f, opacity = 95)
         saveCurrentAppPreferences()
     }
 
