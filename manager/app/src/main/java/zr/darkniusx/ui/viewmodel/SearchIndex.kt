@@ -853,6 +853,19 @@ object SearchIndex {
             group = SearchGroup.Personalization,
             target = SearchTarget.Route("color_palette")
         ),
+        SearchEntry(
+            id = "pers.page_transition",
+            titleRes = R.string.str_page_transition,
+            summaryRes = R.string.str_page_transition_summary,
+            icon = Icons.Filled.Layers,
+            group = SearchGroup.Personalization,
+            target = SearchTarget.Route("color_palette"),
+            keywordsRes = listOf(
+                R.string.str_page_transition_depth_zoom,
+                R.string.str_page_transition_vertical_sheet,
+                R.string.str_page_transition_classic_slide
+            )
+        ),
 
         // --- About --------------------------------------------------------
         SearchEntry(

@@ -119,6 +119,8 @@ import zr.darkniusx.ui.component.GamepadAction
 import zr.darkniusx.ui.component.GamepadInput
 import zr.darkniusx.ui.component.GamepadKeymap
 import zr.darkniusx.ui.mainscreens.*
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.tools.AppManagerScreen
 import zr.darkniusx.ui.screens.tools.DiagnosticsScreen
@@ -514,6 +516,11 @@ fun MainScreen(fromTileType: String? = null) {
     val context = LocalContext.current
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var useScrollAnimation by remember { mutableStateOf(settingsPrefs.getBoolean("use_scroll_animation", true)) }
+    var pageTransitionStyle by remember {
+        mutableStateOf(
+            PageTransitionStyle.fromKey(settingsPrefs.getString(PREF_PAGE_TRANSITION_STYLE, null))
+        )
+    }
     
     val pagerRoutes = remember { listOf("home", "applist", "tweaks", "settings") }
     val pagerState = rememberPagerState(initialPage = 0) { pagerRoutes.size }
@@ -623,9 +630,11 @@ fun MainScreen(fromTileType: String? = null) {
         if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
         val newScroll = settingsPrefs.getBoolean("use_scroll_animation", true)
         if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
+        val newTransition = PageTransitionStyle.fromKey(settingsPrefs.getString(PREF_PAGE_TRANSITION_STYLE, null))
+        if (pageTransitionStyle != newTransition) pageTransitionStyle = newTransition
     }
 
-    // Sync blur and scroll toggles immediately when changed from Personalization
+    // Sync blur, scroll, and transition settings immediately when changed from Personalization
     // instead of waiting for the 2-second root-probing loop below.
     DisposableEffect(settingsPrefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -637,6 +646,10 @@ fun MainScreen(fromTileType: String? = null) {
                 "use_scroll_animation" -> {
                     val newScroll = prefs.getBoolean("use_scroll_animation", true)
                     if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
+                }
+                PREF_PAGE_TRANSITION_STYLE -> {
+                    val newTransition = PageTransitionStyle.fromKey(prefs.getString(PREF_PAGE_TRANSITION_STYLE, null))
+                    if (pageTransitionStyle != newTransition) pageTransitionStyle = newTransition
                 }
             }
         }
@@ -797,10 +810,10 @@ fun MainScreen(fromTileType: String? = null) {
                         .hazeSource(hazeState)
                         .background(MaterialTheme.colorScheme.surface)
                         .nestedScroll(nestedScrollConnection),
-                    enterTransition = { zr.darkniusx.ui.navigation.enterTransition() },
-                    exitTransition = { zr.darkniusx.ui.navigation.exitTransition() },
-                    popEnterTransition = { zr.darkniusx.ui.navigation.popEnterTransition() },
-                    popExitTransition = { zr.darkniusx.ui.navigation.popExitTransition() }
+                    enterTransition = { zr.darkniusx.ui.navigation.enterTransition(pageTransitionStyle) },
+                    exitTransition = { zr.darkniusx.ui.navigation.exitTransition(pageTransitionStyle) },
+                    popEnterTransition = { zr.darkniusx.ui.navigation.popEnterTransition(pageTransitionStyle) },
+                    popExitTransition = { zr.darkniusx.ui.navigation.popExitTransition(pageTransitionStyle) }
                 ) {
                     composable("get_started") {
                         // get_started writes has_completed_get_started itself and

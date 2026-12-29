@@ -23,6 +23,8 @@ import zr.darkniusx.ui.theme.currentPersonalization
 import zr.darkniusx.ui.theme.azShapeCorners
 
 
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
 import zr.darkniusx.ui.navigation.safePopBackStack
 import android.app.Activity
 import android.content.Context
@@ -208,6 +210,13 @@ fun ColorPaletteScreen(navController: NavController) {
     var useScrollAnimation by rememberSaveable {
         mutableStateOf(prefs.getBoolean("use_scroll_animation", true))
     }
+
+    var pageTransitionKey by rememberSaveable {
+        mutableStateOf(
+            PageTransitionStyle.fromKey(prefs.getString(PREF_PAGE_TRANSITION_STYLE, null)).key
+        )
+    }
+    val pageTransitionStyle = PageTransitionStyle.fromKey(pageTransitionKey)
 
     var personalization by remember { mutableStateOf(Personalization.read(context)) }
     // Shape/text/motion changes are felt instantly across the whole app, so they are
@@ -465,6 +474,11 @@ fun ColorPaletteScreen(navController: NavController) {
                             useScrollAnimation = it
                             coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
                         },
+                        pageTransitionStyle = pageTransitionStyle,
+                        onPageTransitionStyleChange = { next ->
+                            pageTransitionKey = next.key
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putString(PREF_PAGE_TRANSITION_STYLE, next.key).commit() }
+                        },
                         imagePicker = imagePicker,
                         personalization = personalization,
                         onPersonalizationChange = { next ->
@@ -581,6 +595,11 @@ fun ColorPaletteScreen(navController: NavController) {
                                     useScrollAnimation = it
                                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
                                 },
+                                pageTransitionStyle = pageTransitionStyle,
+                                onPageTransitionStyleChange = { next ->
+                                    pageTransitionKey = next.key
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putString(PREF_PAGE_TRANSITION_STYLE, next.key).commit() }
+                                },
                                 onBannerUpdated = { customBannerUri = it },
                                 imagePicker = imagePicker,
                                 personalization = personalization,
@@ -644,7 +663,8 @@ private val PERS_ROW_ITEMS: Map<String, Int> = mapOf(
     "pers.nav_labels" to 2,
     "pers.banner" to 2,
     "pers.blur" to 2,
-    "pers.scroll_animation" to 2
+    "pers.scroll_animation" to 2,
+    "pers.page_transition" to 2
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -659,6 +679,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     customBannerUri: String?,
     useScrollAnimation: Boolean,
     onUseScrollAnimationChange: (Boolean) -> Unit,
+    pageTransitionStyle: PageTransitionStyle,
+    onPageTransitionStyleChange: (PageTransitionStyle) -> Unit,
     isBlurEnabled: Boolean,
     isLandscape: Boolean,
     prefs: android.content.SharedPreferences,
@@ -1178,6 +1200,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                                         checked = useScrollAnimation,
                                                         onCheckedChange = onUseScrollAnimationChange
                                                     )
+                        }
+                    }
+                    add {
+                        val transitionOptions = listOf(
+                            PageTransitionStyle.DEPTH_ZOOM to stringResource(R.string.str_page_transition_depth_zoom),
+                            PageTransitionStyle.VERTICAL_SHEET to stringResource(R.string.str_page_transition_vertical_sheet),
+                            PageTransitionStyle.CLASSIC_SLIDE to stringResource(R.string.str_page_transition_classic_slide)
+                        )
+                        val selectedIdx = transitionOptions.indexOfFirst { it.first == pageTransitionStyle }.coerceAtLeast(0)
+                        JumpRow(activeId = jumpPulse, entryId = "pers.page_transition") {
+                            ExpressiveDropdownItem(
+                                icon = Icons.Filled.Layers,
+                                title = stringResource(R.string.str_page_transition),
+                                summary = stringResource(R.string.str_page_transition_summary),
+                                items = transitionOptions.map { it.second },
+                                selectedIndex = selectedIdx,
+                                onItemSelected = { idx ->
+                                    transitionOptions.getOrNull(idx)?.first?.let(onPageTransitionStyleChange)
+                                }
+                            )
                         }
                     }
                 }
