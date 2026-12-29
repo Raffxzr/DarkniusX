@@ -1581,6 +1581,20 @@
     <string name="crosshair_style_cross">Cross</string>
     <string name="crosshair_style_circle">Circle</string>
     <string name="crosshair_style_angle">Angle</string>
+    <string name="crosshair_presets_title">Reticle presets</string>
+    <string name="crosshair_preset_rog_tactical">ROG Tactical</string>
+    <string name="crosshair_preset_precision_cross">Precision</string>
+    <string name="crosshair_preset_holo_ring">Holo Ring</string>
+    <string name="crosshair_preset_sniper_bracket">Sniper</string>
+    <string name="crosshair_preset_tri_diamond">Tri-Diamond</string>
+    <string name="crosshair_preset_custom">Custom</string>
+    <string name="crosshair_opacity">Opacity</string>
+    <string name="crosshair_position_title">Position calibration</string>
+    <string name="crosshair_position_reset">Center</string>
+    <string name="crosshair_cd_move_up">Move crosshair up</string>
+    <string name="crosshair_cd_move_down">Move crosshair down</string>
+    <string name="crosshair_cd_move_left">Move crosshair left</string>
+    <string name="crosshair_cd_move_right">Move crosshair right</string>
 
     <string name="color_filter_standard">Standard</string>
     <string name="color_filter_night_vision">Night vision</string>
