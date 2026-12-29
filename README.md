@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/License-Apache%202.0-1f1f1f?style=for-the-badge&labelColor=0d0d0d" alt="Apache 2.0 License">
 </p>
 
-All-in-one Android performance and device maintenance module for KernelSU Next, KernelSU, Magisk, and APatch, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). DarkniusX runs native Rust daemons (`darkniusx-service`, `darkniusx-appmonitoring`, `darkniusx-profilesettings`, `darkniusx-thermalcore`) alongside the native Material 3 Expressive Manager app (`zr.darkniusx`), storing all module configuration under `/data/adb/.config/DarkniusX/`.
+All-in-one Android performance and device maintenance module for KernelSU Next, KernelSU, Magisk, and APatch, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). DarkniusX runs consolidated native Rust daemons (`darkniusx-service` with integrated profile tuning, ThermalCore, screen recorder, and game list helper, plus `darkniusx-appmonitoring` over direct Binder IPC) and a pure-Rust Zygisk module (`zygisk_spoof`) alongside the Material 3 Expressive Manager app (`zr.darkniusx`), storing all module configuration under `/data/adb/.config/DarkniusX/`.
 
 ## DarkniusX Ecosystem
 
@@ -32,13 +32,15 @@ All six maintenance and utility features run natively in `darkniusx-service` (`z
 - **Storage Fstrim**: Trims writable partitions (`/data`, `/cache`, `/system`, `/vendor`) using `FITRIM` ioctl with `fstrim` and `sm fstrim` fallback, saving per-partition results in `API/fstrim_last.json`.
 - **GMS Doze & Deep Sleep**: Patches Google Play Services power-save whitelist entries systemlessly across `/system`, `/product`, `/system_ext`, and `/vendor` sysconfig XMLs, applies immediate `deviceidle` and `appops` changes, replays overlays during module upgrades, and runs a native screen-off deep sleep monitor thread.
 - **Multi-User App Freezer & Systemless Debloater**: Suspends or unsuspends apps per Android user profile (`pm suspend`), and masks system apps using OverlayFS char `0:0` whiteouts on KernelSU Next, KernelSU, and APatch or `.replace` markers on Magisk. Resolves underlying system directories for Play-Store-updated system apps and replays masks on module upgrade.
+- **Diagnostics & Self-Check**: Checks live status and PIDs for `darkniusx-service`, `darkniusx-appmonitoring`, ThermalCore, and Binder IPC services, detects active AZenith module conflicts and DarkniusXOptimizer coexistence, checks Zygisk readiness for Game Spoofer, lists protected battery/charger thermal zones, and validates JSON config integrity.
+- **Unified Backup & Restore**: Exports and restores Tweaks, Applist, and all 9 Tools JSON configuration files (`lod.json`, `flush_whitelist.json`, `cleaner.json`, `doze.json`, `doze_overlays.json`, `debloat.json`, `experimental.json`, `spoof.json`, `thermal.json`) in a single portable backup file from Tools, Tweaks, or Game Space.
 
 ### Experimental Labs
 
 Opt-in tools gated behind **Settings → Experimental Labs** (off by default; hidden from the **Tools** tab and per-app menus until enabled). Flags are stored in `/data/adb/.config/DarkniusX/tools/experimental.json`.
 
-- **Game Spoofer (`zygisk_spoof`)**: Pure-Rust Zygisk API v4 per-app device profile spoofer (`game_spoofer`). Applies built-in device presets or custom JSON profiles per target package with no external hooking library, while excluding system and protected packages.
-- **Thermal Killer**: Reversible native thermal engine in `darkniusx-service` (`thermal_killer`) replacing AZenith's legacy static `Disable Thermal` toggle. Supports `Off`, `Auto` (per-app foreground with grace timer), and `Static` modes; non-battery thermal zone disabling or read-only bind-mount temperature spoofing (20–40 °C, default 32 °C); vendor thermal service and `Thermalcore` coordination; reversible Qualcomm, MediaTek, and Xiaomi limit unlocks; policy override; optional kernel panic suppression while engaged; and a fail-closed Battery Overheat Cutoff (40–55 °C, default 46 °C, 3 °C cooldown hysteresis). Battery and charger thermal zones (`batt`, `bms`, `chg`, `charger`, `usb`, `fuel`, `fg_`, `wireless`, `wls`, `dc_in`) are never modified.
+- **Game Spoofer (`zygisk_spoof`)**: Pure-Rust Zygisk API v4 per-app device profile spoofer (`game_spoofer`). Ships 20 curated device presets (including ROG Phone 8/9 Pro, RedMagic 9/10 Pro, Galaxy S24/S25 Ultra, Galaxy Z Fold 5/6, Infinix GT 30/50 Pro, POCO F6/F7 Pro/F7 Ultra, Realme GT 7 Pro, Vivo X200 Pro, Sony Xperia 1 VI, Xiaomi 15 Pro/Ultra, OnePlus 13, and iQOO 13) plus custom JSON profile import/export per game while excluding system and protected packages.
+- **Thermal Killer**: Reversible native thermal engine in `darkniusx-service` (`thermal_killer`) replacing AZenith's legacy static `Disable Thermal` toggle. Supports `Off`, `Auto` (per-app foreground with grace timer), and `Static` modes; non-battery thermal zone disabling or read-only bind-mount temperature spoofing (20-40 °C, default 32 °C); vendor thermal service and `Thermalcore` coordination; reversible Qualcomm, MediaTek, and Xiaomi limit unlocks; policy override; optional kernel panic suppression while engaged; and a fail-closed Battery Overheat Cutoff (40-55 °C, default 46 °C, 3 °C cooldown hysteresis) with persistent cutoff event history. Battery and charger thermal zones (`batt`, `bms`, `chg`, `charger`, `usb`, `fuel`, `fg_`, `wireless`, `wls`, `dc_in`) are never modified.
 
 ### Performance Engine & Gaming Suite
 
@@ -63,8 +65,9 @@ Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 | GMS Doze & Deep Sleep | `su -c "dx tool doze status"` | `status`, `set-gms <true\|false>`, `set-deep-sleep <true\|false> [delay_secs]`, `replay-overlay` |
 | App Freezer & Debloater | `su -c "dx tool apps users"` | `users`, `list <uid>`, `freeze <uid> <pkg>`, `unfreeze <uid> <pkg>`, `debloat <uid> <pkg>`, `restore <uid> <pkg>`, `replay-overlay` |
 | Experimental Labs | `su -c "dx tool experimental status"` | `status`, `set <game_spoofer\|thermal_killer> <true\|false>` |
-| Game Spoofer | `su -c "dx tool spoof status"` | `status`, `presets`, `set-pkg <pkg> <preset_id>`, `set-custom <pkg> <json>`, `clear-pkg <pkg>`, `force-stop <pkg>` |
-| Thermal Killer | `su -c "dx tool thermal status"` | `status`, `set-mode <off\|auto\|static>`, `set-zone-action <off\|disable\|spoof> [spoof_temp_c]`, `set-stop-services <true\|false>`, `set-soc-unlock <true\|false>`, `set-policy <policy\|default>`, `set-kernel-panic <true\|false>`, `set-safety <true\|false> [temp_c]`, `toggle-pkg <pkg>`, `set-pkg <pkg> <true\|false>`, `restore` |
+| Game Spoofer | `su -c "dx tool spoof status"` | `status`, `presets`, `set-pkg <pkg> <preset_id>`, `set-custom <pkg> <json>`, `clear-pkg <pkg>`, `force-stop <pkg>`, `export [pkg]`, `import <json>` |
+| Thermal Killer | `su -c "dx tool thermal status"` | `status`, `set-mode <off\|auto\|static>`, `set-zone-action <off\|disable\|spoof> [spoof_temp_c]`, `set-stop-services <true\|false>`, `set-soc-unlock <true\|false>`, `set-policy <policy\|default>`, `set-kernel-panic <true\|false>`, `set-safety <true\|false> [temp_c]`, `toggle-pkg <pkg>`, `set-pkg <pkg> <true\|false>`, `restore`, `clear-history` |
+| Diagnostics | `su -c "dx tool diagnostics status"` | `status`, `run` |
 
 ## Installation
 
@@ -78,13 +81,14 @@ Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 
 ## Building & Testing
 
-GitHub Actions (`.github/workflows/build.yml`) runs ShellCheck, host Rust unit tests, Android NDK (`arm64-v8a` and `armeabi-v7a`) builds for all four Rust crates, Manager APK compilation, and flashable zip packaging.
+GitHub Actions (`.github/workflows/build.yml`) runs ShellCheck, host Rust unit tests, Android NDK (`arm64-v8a` and `armeabi-v7a`) builds for `zrdaemon` (with embedded `screenrec` and `gamelist` helpers), `sysdaemon`, and `zygisk_spoof`, Manager APK compilation, and flashable zip packaging.
 
 To run the Rust host test suite locally:
 
 ```bash
 cd zrconfig && cargo test
 cd ../zrdaemon && cargo test
+cd ../zygisk_spoof && cargo test
 ```
 
 ## Credits & License

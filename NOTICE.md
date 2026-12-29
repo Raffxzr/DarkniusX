@@ -66,7 +66,7 @@ You may obtain a copy of the License at
     http://www.apache.org/licenses/LICENSE-2.0
 
 ## Rianixia-ThermalCore (Apache License 2.0)
-**Component:** ThermalCore Binary
+**Component:** Integrated ThermalCore service inside `darkniusx-service`
 
 Copyright (C) 2025-2026 Ryanistr
 
@@ -142,6 +142,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## rsbinder (Apache License 2.0)
+**Component:** Direct Rust Binder IPC between `darkniusx-service`, `darkniusx-appmonitoring`, and Manager APK
+
+Licensed under the Apache License, Version 2.0 (reproduced above).
 
 ---
 
