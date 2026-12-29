@@ -1851,4 +1851,16 @@
     <string name="diag_state_reboot">Perlu Reboot</string>
     <string name="diag_state_inactive">Tidak Aktif</string>
     <string name="diag_state_protected">Terlindungi</string>
+
+    <!-- Pembatas Frekuensi CPU & GPU -->
+    <string name="gpu_freq_offset">Batasi Frek. GPU</string>
+    <string name="cpu_freq_offset_desc">Membatasi frekuensi maksimum CPU di profil Seimbang dan Hemat</string>
+    <string name="gpu_freq_offset_desc">Membatasi frekuensi maksimum GPU di profil Seimbang dan Hemat</string>
+    <string name="gamespace_gpu_freq_offset_desc">Batas frekuensi maksimum GPU di Seimbang dan Hemat</string>
+    <string name="section_gpu_settings">Pengaturan GPU</string>
+    <string name="freq_limit_off_short">Mati</string>
+    <string name="freq_limit_max_mhz">%1$d MHz (Maks)</string>
+    <string name="freq_limit_mhz_only">%1$d MHz</string>
+    <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
+    <string name="freq_limit_preview_unavailable">Tabel frekuensi tidak tersedia di kernel ini</string>
 </resources>

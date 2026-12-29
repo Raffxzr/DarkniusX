@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Power
@@ -137,6 +138,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -201,6 +203,7 @@ import zr.darkniusx.ui.util.getChipsetVendor
 import zr.darkniusx.ui.util.getSupportedRefreshRatesPicker
 import zr.darkniusx.ui.util.isMultiRefreshRateSupported
 import zr.darkniusx.ui.viewmodel.AutoModeBus
+import zr.darkniusx.ui.viewmodel.FreqPreviewRow
 import zr.darkniusx.ui.viewmodel.TweakViewModel
 
 internal enum class TweaksSubTab {
@@ -1801,6 +1804,10 @@ private fun GovernorsSubPane(
                     initialIndex = tweakViewModel.freqOffsetIndex ?: 0f,
                     labels = tweakViewModel.offsetLabels,
                     onSaved = { tweakViewModel.saveFreqOffset(it) },
+                    title = stringResource(R.string.freq_offset),
+                    subtitle = stringResource(R.string.cpu_freq_offset_desc),
+                    icon = Icons.Rounded.Tune,
+                    previewProvider = { idx -> tweakViewModel.buildCpuFreqPreviews(idx) },
                     sliderFocusRequester = firstFocusRequester,
                     onSliderPositioned = onFirstPositioned,
                     shape = blockTopShape
@@ -1877,9 +1884,11 @@ private fun GovernorsSubPane(
                 )
             }
 
-            // --- Mali GPU Governors (If Available) ---
-            if (tweakViewModel.isMaliGpuAvailable == true && maliGovs.isNotEmpty()) {
-                TweaksSectionHeader("Mali GPU Governors")
+            // --- GPU Frequency Limiter & Mali Governors ---
+            val hasMaliGovs = tweakViewModel.isMaliGpuAvailable == true && maliGovs.isNotEmpty()
+            val showGpuSection = tweakViewModel.gpuFreqTableInfo != null || hasMaliGovs
+            if (showGpuSection) {
+                TweaksSectionHeader(stringResource(R.string.section_gpu_settings))
 
                 Column(
                     modifier = Modifier
@@ -1887,35 +1896,48 @@ private fun GovernorsSubPane(
                         .clip(RoundedCornerShape(blockLargeCorner)),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    SettingsActionCard(
-                        icon = Icons.Rounded.DeveloperBoard,
-                        title = stringResource(R.string.balanced_mali_gov),
-                        summary = stringResource(R.string.gamespace_mali_balanced_desc),
-                        trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
-                        onClick = { balancedMaliDropDown.show() },
-                        modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
-                        shape = blockTopShape
+                    FreqOffsetSliderCard(
+                        initialIndex = tweakViewModel.gpuFreqOffsetIndex ?: 0f,
+                        labels = tweakViewModel.offsetLabels,
+                        onSaved = { tweakViewModel.saveGpuFreqOffset(it) },
+                        title = stringResource(R.string.gpu_freq_offset),
+                        subtitle = stringResource(R.string.gamespace_gpu_freq_offset_desc),
+                        icon = Icons.Rounded.Memory,
+                        previewProvider = { idx -> tweakViewModel.buildGpuFreqPreviews(idx) },
+                        shape = if (hasMaliGovs) blockTopShape else RoundedCornerShape(blockLargeCorner)
                     )
 
-                    SettingsActionCard(
-                        icon = Icons.Rounded.Bolt,
-                        title = stringResource(R.string.performance_mali_gov),
-                        summary = stringResource(R.string.gamespace_mali_performance_desc),
-                        trailingBadge = tweakViewModel.performanceMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
-                        onClick = { performanceMaliDropDown.show() },
-                        modifier = Modifier.zxDropDownAnchor(performanceMaliDropDown),
-                        shape = blockMiddleShape
-                    )
+                    if (hasMaliGovs) {
+                        SettingsActionCard(
+                            icon = Icons.Rounded.DeveloperBoard,
+                            title = stringResource(R.string.balanced_mali_gov),
+                            summary = stringResource(R.string.gamespace_mali_balanced_desc),
+                            trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
+                            onClick = { balancedMaliDropDown.show() },
+                            modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
+                            shape = blockMiddleShape
+                        )
 
-                    SettingsActionCard(
-                        icon = Icons.Rounded.Speed,
-                        title = stringResource(R.string.powersave_mali_gov),
-                        summary = stringResource(R.string.gamespace_mali_powersave_desc),
-                        trailingBadge = tweakViewModel.powersaveMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
-                        onClick = { powersaveMaliDropDown.show() },
-                        modifier = Modifier.zxDropDownAnchor(powersaveMaliDropDown),
-                        shape = blockBottomShape
-                    )
+                        SettingsActionCard(
+                            icon = Icons.Rounded.Bolt,
+                            title = stringResource(R.string.performance_mali_gov),
+                            summary = stringResource(R.string.gamespace_mali_performance_desc),
+                            trailingBadge = tweakViewModel.performanceMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
+                            onClick = { performanceMaliDropDown.show() },
+                            modifier = Modifier.zxDropDownAnchor(performanceMaliDropDown),
+                            shape = blockMiddleShape
+                        )
+
+                        SettingsActionCard(
+                            icon = Icons.Rounded.Speed,
+                            title = stringResource(R.string.powersave_mali_gov),
+                            summary = stringResource(R.string.gamespace_mali_powersave_desc),
+                            trailingBadge = tweakViewModel.powersaveMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
+                            onClick = { powersaveMaliDropDown.show() },
+                            modifier = Modifier.zxDropDownAnchor(powersaveMaliDropDown),
+                            shape = blockBottomShape
+                        )
+                    }
                 }
             }
         }
@@ -2575,6 +2597,10 @@ private fun FreqOffsetSliderCard(
     initialIndex: Float,
     labels: List<String>,
     onSaved: (Float) -> Unit,
+    title: String = stringResource(R.string.freq_offset),
+    subtitle: String = stringResource(R.string.gamespace_freq_offset_desc),
+    icon: ImageVector = Icons.Rounded.Tune,
+    previewProvider: (Int) -> List<FreqPreviewRow> = { emptyList() },
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
     sliderFocusRequester: FocusRequester? = null,
@@ -2584,6 +2610,7 @@ private fun FreqOffsetSliderCard(
     var sliderValue by remember(initialIndex) { mutableFloatStateOf(initialIndex) }
     val currentIndex = sliderValue.roundToInt().coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     val displayLabel = if (labels.isNotEmpty()) labels[currentIndex] else "Disabled"
+    val previews = previewProvider(currentIndex)
 
     Surface(
         shape = shape,
@@ -2604,7 +2631,8 @@ private fun FreqOffsetSliderCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -2613,27 +2641,28 @@ private fun FreqOffsetSliderCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Rounded.Tune,
+                                imageVector = icon,
                                 contentDescription = null,
                                 tint = scheme.onSecondaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.freq_offset),
+                            text = title,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = stringResource(R.string.gamespace_freq_offset_desc),
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                         )
                     }
                 }
 
+                Spacer(modifier = Modifier.width(10.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (currentIndex == 0) scheme.surfaceContainerHighest else scheme.primaryContainer
@@ -2657,6 +2686,72 @@ private fun FreqOffsetSliderCard(
                     .then(if (onSliderPositioned != null) Modifier.onGloballyPositioned { onSliderPositioned() } else Modifier)
                     .then(if (sliderFocusRequester != null) Modifier.focusRequester(sliderFocusRequester) else Modifier)
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                labels.forEachIndexed { idx, label ->
+                    val tick = if (idx == 0) stringResource(R.string.freq_limit_off_short) else label
+                    val selected = idx == currentIndex
+                    Text(
+                        text = tick,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                }
+            }
+
+            if (previews.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = scheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        previews.forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = row.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant
+                                )
+                                if (row.isLimited) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.freq_limit_mhz_only, row.targetMhz),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.primary
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.freq_limit_of_max_mhz, row.maxMhz),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.freq_limit_max_mhz, row.maxMhz),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

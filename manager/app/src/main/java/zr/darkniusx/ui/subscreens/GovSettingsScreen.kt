@@ -93,10 +93,13 @@ private val GOV_ROW_ITEMS: Map<String, Int> = mapOf(
     "gov.cpu_default" to 2,
     "gov.cpu_performance" to 2,
     "gov.cpu_powersave" to 2,
+    "gov.cpu_freq_limit" to 2,
     "gov.io" to 3,
     "gov.io_balanced" to 4,
     "gov.io_performance" to 4,
     "gov.io_powersave" to 4,
+    "gov.gpu" to 5,
+    "gov.gpu_freq_limit" to 6,
     "gov.mali" to 5,
     "gov.mali_balanced" to 6,
     "gov.mali_performance" to 6,
@@ -223,12 +226,17 @@ fun GovSettings(
                                 }
                             },
                             {
-                                FreqLimitSliderItem(
-                                    icon = Icons.Outlined.Tune,
-                                    initialValue = viewModel.freqOffsetIndex!!,
-                                    labels = viewModel.offsetLabels,
-                                    onSaved = { viewModel.saveFreqOffset(it) }
-                                )
+                                JumpRow(activeId = jumpPulse, entryId = "gov.cpu_freq_limit") {
+                                    FreqLimitSliderItem(
+                                        icon = Icons.Outlined.Tune,
+                                        title = stringResource(R.string.freq_offset),
+                                        summary = stringResource(R.string.cpu_freq_offset_desc),
+                                        initialValue = viewModel.freqOffsetIndex!!,
+                                        labels = viewModel.offsetLabels,
+                                        previewProvider = { idx -> viewModel.buildCpuFreqPreviews(idx) },
+                                        onSaved = { viewModel.saveFreqOffset(it) }
+                                    )
+                                }
                             }
                         )
                     )
@@ -294,58 +302,79 @@ fun GovSettings(
             }
 
 
-            if (viewModel.isMaliGpuAvailable == true) {
-                item { JumpRow(activeId = jumpPulse, entryId = "gov.mali", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.section_mali_gpu)) } }
+            val showGpuSection = viewModel.gpuFreqTableInfo != null || viewModel.isMaliGpuAvailable == true
+            if (showGpuSection) {
                 item {
-                    if (!isReady || viewModel.availableMaliGovernors == null) {
+                    JumpRow(
+                        activeId = jumpPulse,
+                        entryId = if (jumpPulse == "gov.mali") "gov.mali" else "gov.gpu",
+                        highlightShape = azShape(14.dp)
+                    ) {
+                        TweaksSectionTitle(text = stringResource(R.string.section_gpu_settings))
+                    }
+                }
+                item {
+                    if (!isReady || viewModel.gpuFreqOffsetIndex == null) {
                         SectionLoadingIndicator()
-                    } else if (viewModel.availableMaliGovernors!!.isNotEmpty()) {
-                        if (viewModel.balancedMaliGovIndex != null && 
-                            viewModel.performanceMaliGovIndex != null && 
-                            viewModel.powersaveMaliGovIndex != null) {
-                            ExpressiveList(
-                                content = listOf(
-                                    {
-                                        JumpRow(activeId = jumpPulse, entryId = "gov.mali_balanced") {
-                                            ExpressiveDropdownItem(
-                                                                                        icon = Icons.Outlined.Water,
-                                                                                        title = stringResource(R.string.balanced_mali_gov),
-                                                                                        summary = stringResource(R.string.balanced_mali_gov_desc),
-                                                                                        items = viewModel.availableMaliGovernors ?: emptyList(),
-                                                                                        selectedIndex = viewModel.balancedMaliGovIndex!!,
-                                                                                        onItemSelected = { viewModel.updateBalancedMaliGov(it) }
-                                                                                    )
-                                        }
-                                    },
-                                    {
-                                        JumpRow(activeId = jumpPulse, entryId = "gov.mali_performance") {
-                                            ExpressiveDropdownItem(
-                                                                                        icon = Icons.Outlined.OfflineBolt,
-                                                                                        title = stringResource(R.string.performance_mali_gov),
-                                                                                        summary = stringResource(R.string.performance_mali_gov_desc),
-                                                                                        items = viewModel.availableMaliGovernors ?: emptyList(),
-                                                                                        selectedIndex = viewModel.performanceMaliGovIndex!!,
-                                                                                        onItemSelected = { viewModel.updatePerformanceMaliGov(it) }
-                                                                                    )
-                                        }
-                                    },
-                                    {
-                                        JumpRow(activeId = jumpPulse, entryId = "gov.mali_powersave") {
-                                            ExpressiveDropdownItem(
-                                                                                        icon = Icons.Outlined.EnergySavingsLeaf,
-                                                                                        title = stringResource(R.string.powersave_mali_gov),
-                                                                                        summary = stringResource(R.string.powersave_mali_gov_desc),
-                                                                                        items = viewModel.availableMaliGovernors ?: emptyList(),
-                                                                                        selectedIndex = viewModel.powersaveMaliGovIndex!!,
-                                                                                        onItemSelected = { viewModel.updatePowersaveMaliGov(it) }
-                                                                                    )
-                                        }
-                                    }
+                    } else {
+                        val gpuRows = mutableListOf<@Composable () -> Unit>()
+                        gpuRows.add {
+                            JumpRow(activeId = jumpPulse, entryId = "gov.gpu_freq_limit") {
+                                FreqLimitSliderItem(
+                                    icon = Icons.Outlined.Memory,
+                                    title = stringResource(R.string.gpu_freq_offset),
+                                    summary = stringResource(R.string.gpu_freq_offset_desc),
+                                    initialValue = viewModel.gpuFreqOffsetIndex!!,
+                                    labels = viewModel.offsetLabels,
+                                    previewProvider = { idx -> viewModel.buildGpuFreqPreviews(idx) },
+                                    onSaved = { viewModel.saveGpuFreqOffset(it) }
                                 )
-                            )
-                        } else {
-                            SectionLoadingIndicator()
+                            }
                         }
+                        if (viewModel.isMaliGpuAvailable == true &&
+                            !viewModel.availableMaliGovernors.isNullOrEmpty() &&
+                            viewModel.balancedMaliGovIndex != null &&
+                            viewModel.performanceMaliGovIndex != null &&
+                            viewModel.powersaveMaliGovIndex != null
+                        ) {
+                            gpuRows.add {
+                                JumpRow(activeId = jumpPulse, entryId = "gov.mali_balanced") {
+                                    ExpressiveDropdownItem(
+                                        icon = Icons.Outlined.Water,
+                                        title = stringResource(R.string.balanced_mali_gov),
+                                        summary = stringResource(R.string.balanced_mali_gov_desc),
+                                        items = viewModel.availableMaliGovernors ?: emptyList(),
+                                        selectedIndex = viewModel.balancedMaliGovIndex!!,
+                                        onItemSelected = { viewModel.updateBalancedMaliGov(it) }
+                                    )
+                                }
+                            }
+                            gpuRows.add {
+                                JumpRow(activeId = jumpPulse, entryId = "gov.mali_performance") {
+                                    ExpressiveDropdownItem(
+                                        icon = Icons.Outlined.OfflineBolt,
+                                        title = stringResource(R.string.performance_mali_gov),
+                                        summary = stringResource(R.string.performance_mali_gov_desc),
+                                        items = viewModel.availableMaliGovernors ?: emptyList(),
+                                        selectedIndex = viewModel.performanceMaliGovIndex!!,
+                                        onItemSelected = { viewModel.updatePerformanceMaliGov(it) }
+                                    )
+                                }
+                            }
+                            gpuRows.add {
+                                JumpRow(activeId = jumpPulse, entryId = "gov.mali_powersave") {
+                                    ExpressiveDropdownItem(
+                                        icon = Icons.Outlined.EnergySavingsLeaf,
+                                        title = stringResource(R.string.powersave_mali_gov),
+                                        summary = stringResource(R.string.powersave_mali_gov_desc),
+                                        items = viewModel.availableMaliGovernors ?: emptyList(),
+                                        selectedIndex = viewModel.powersaveMaliGovIndex!!,
+                                        onItemSelected = { viewModel.updatePowersaveMaliGov(it) }
+                                    )
+                                }
+                            }
+                        }
+                        ExpressiveList(content = gpuRows)
                     }
                 }
             }              

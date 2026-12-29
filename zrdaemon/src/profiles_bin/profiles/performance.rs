@@ -37,12 +37,14 @@ const TWEAKS: CommonTweaks = CommonTweaks {
     stune_boost: "1",
     stune_boost_enabled: "1",
     stune_prefer_idle: "1",
-    uclamp_top_min: "20",
+    uclamp_top_min: "35",
     uclamp_top_latency_sensitive: "1",
     uclamp_fg_min: "0",
-    uclamp_bg_max: "50",
+    uclamp_fg_max: "80",
+    uclamp_bg_max: "20",
     lock_sched_groups: true,
     restrict_bg_cpuset: true,
+    cpu_contention_guard: true,
     battery_saver: "0",
     battery_saver_bool: "N",
     split_lock_mitigate: "0",
@@ -89,8 +91,9 @@ pub fn performance_profile() {
     // 3. Apply governor
     apply_custom_governor_io(&cpu_gov, &io_scheduler, &mali_gov);
 
-    // 4. CPU frequency
+    // 4. CPU frequency (and release any Balanced/Eco GPU frequency ceiling)
     apply_cpu_freq(CpuFreqMode::MaxAvailable);
+    unlock_gpu_freq_limit();
 
     // 5. Log frequency mode
     if !lite_mode {

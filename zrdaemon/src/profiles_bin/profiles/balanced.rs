@@ -40,9 +40,11 @@ const TWEAKS: CommonTweaks = CommonTweaks {
     uclamp_top_min: "0",
     uclamp_top_latency_sensitive: "0",
     uclamp_fg_min: "0",
+    uclamp_fg_max: "max",
     uclamp_bg_max: "max",
     lock_sched_groups: false,
     restrict_bg_cpuset: false,
+    cpu_contention_guard: false,
     battery_saver: "0",
     battery_saver_bool: "N",
     split_lock_mitigate: "1",
@@ -94,6 +96,9 @@ pub fn balanced_profile() {
 
     // 8. Chipset-specific tweaks
     apply_chipset(ChipsetProfile::Balanced);
+
+    // 8.5 User GPU frequency cap (applied after chipset reset so it is preserved)
+    apply_gpu_freq_limit();
 
     // 9. Done
     log_info("profiles", "balanced profile applied");

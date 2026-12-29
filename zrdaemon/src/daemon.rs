@@ -37,7 +37,7 @@ use crate::profile::{
     profile_mode_name, restore_per_app_overrides, restore_saved_renderer, run_profiler,
     show_sidepanel,
 };
-use crate::proc::{set_priority, setspid};
+use crate::proc::{refresh_game_priority, set_priority, setspid};
 use crate::startup::{
     init_daemon_context, load_initial_config_files, restore_tools_on_boot, validateprop,
     wait_for_binder_companion,
@@ -293,9 +293,11 @@ pub fn main_daemon() -> c_int {
         // iteration. Profile application already honours the current limiter,
         // so a standalone re-balance is only needed on a transition.
         let freqoffset = ctx.config_freqoffset_str();
+        let gpu_freqoffset = ctx.config_gpu_freqoffset_str();
         let balance_sig = format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}",
             freqoffset,
+            gpu_freqoffset,
             real_screen_state as u8,
             ctx.profile.cur_mode as i32,
         );
@@ -303,16 +305,17 @@ pub fn main_daemon() -> c_int {
             let in_balance_or_eco = real_screen_state
                 && (ctx.profile.cur_mode == ProfileMode::BalancedProfile
                     || ctx.profile.cur_mode == ProfileMode::EcoMode);
-            let should_apply = if freqoffset == "Disabled" {
-                // Preserve the original transition-only semantics here, gated
-                // to Balanced/Eco so toggling freqoffset to Disabled mid-game
-                // or on initial startup never clobbers Performance freq locks.
-                in_balance_or_eco
-                    && ctx.last_freqoffset_str() != "Disabled"
-                    && ctx.last_freqoffset_str() != "Initial"
-            } else {
-                in_balance_or_eco
-            };
+            let cpu_resetting = freqoffset == "Disabled"
+                && ctx.last_freqoffset_str() != "Disabled"
+                && ctx.last_freqoffset_str() != "Initial";
+            let gpu_resetting = gpu_freqoffset == "Disabled"
+                && ctx.last_gpu_freqoffset != "Disabled"
+                && ctx.last_gpu_freqoffset != "Initial";
+            let should_apply = in_balance_or_eco
+                && (freqoffset != "Disabled"
+                    || gpu_freqoffset != "Disabled"
+                    || cpu_resetting
+                    || gpu_resetting);
             if should_apply {
                 crate::profiles_bin::run_detached(&["applyfreqbalance"]);
             }
@@ -324,6 +327,7 @@ pub fn main_daemon() -> c_int {
         let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
         ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
         ctx.last_freqoffset[n] = 0;
+        ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
 
         // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
         // loop running so games are still detected and gameinfo stays
@@ -376,10 +380,9 @@ pub fn main_daemon() -> c_int {
                         ctx.game.game_pid_count = 1;
                         ctx.game.prelaunch_until_ms = 0;
                         ctx.game.prelaunched_pkg = None;
-                        if IS_TRUE!(ctx.opts_app_priority())
-                            || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
-                        {
+                        if is_app_priority_enabled(&ctx) {
                             set_priority(session_pid);
+                            ctx.game.last_prio_refresh_ms = now_ms;
                         }
                     }
                     ctx.need_profile_checkup = false;
@@ -430,6 +433,7 @@ pub fn main_daemon() -> c_int {
                 ctx.game.session_pid = 0;
                 ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                 ctx.game.game_pid_count = 0;
+                ctx.game.last_prio_refresh_ms = 0;
                 ctx.power.fg_away_active = false;
                 ctx.power.fg_away_timer = 0;
                 ctx.render.manual_sidepanel_shown = false;
@@ -685,12 +689,20 @@ pub fn main_daemon() -> c_int {
                     }
                 }
                 ctx.pid_retries = 0;
-                for i in 0..ctx.game.game_pid_count {
-                    if IS_TRUE!(ctx.opts_app_priority()) {
-                        set_priority(ctx.game.game_pids[i as usize]);
-                    } else if !IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority {
+                if is_app_priority_enabled(&ctx) {
+                    for i in 0..ctx.game.game_pid_count {
                         set_priority(ctx.game.game_pids[i as usize]);
                     }
+                    ctx.game.last_prio_refresh_ms = current_epoch_ms();
+                }
+            }
+            if real_screen_state && ctx.game.game_pid_count > 0 && is_app_priority_enabled(&ctx) {
+                let now_ms = current_epoch_ms();
+                if now_ms.saturating_sub(ctx.game.last_prio_refresh_ms) >= 5_000 {
+                    for i in 0..ctx.game.game_pid_count {
+                        refresh_game_priority(ctx.game.game_pids[i as usize]);
+                    }
+                    ctx.game.last_prio_refresh_ms = now_ms;
                 }
             }
             if !is_manual_mode {
@@ -729,6 +741,18 @@ pub fn main_daemon() -> c_int {
         unsafe { libc::close(inotify_fd) };
     }
     0
+}
+
+fn is_app_priority_enabled(ctx: &DaemonContext) -> bool {
+    IS_TRUE!(ctx.opts_app_priority())
+        || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
+}
+
+fn current_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn restart_target_app_inner(pkg: &str) {

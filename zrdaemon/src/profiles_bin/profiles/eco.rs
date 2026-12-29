@@ -32,9 +32,11 @@ const TWEAKS: CommonTweaks = CommonTweaks {
     uclamp_top_min: "0",
     uclamp_top_latency_sensitive: "0",
     uclamp_fg_min: "0",
+    uclamp_fg_max: "max",
     uclamp_bg_max: "50",
     lock_sched_groups: true,
     restrict_bg_cpuset: true,
+    cpu_contention_guard: false,
     battery_saver: "1",
     battery_saver_bool: "Y",
     split_lock_mitigate: "1",
@@ -77,6 +79,11 @@ pub fn eco_mode() {
 
     // 8. Chipset-specific tweaks
     apply_chipset(ChipsetProfile::Powersave);
+
+    // 8.5 User GPU frequency cap (respects configured cap on Eco as well)
+    if get_gpu_limiter() < 100 {
+        apply_gpu_freq_limit();
+    }
 
     // 9. Done
     log_info("profiles", "eco profile applied");

@@ -275,7 +275,14 @@ object SearchIndex {
             icon = Icons.Filled.Ballot,
             group = SearchGroup.Tweaks,
             target = SearchTarget.Route("governorsettings"),
-            keywordsRes = listOf(R.string.section_CPUSettings, R.string.section_mali_gpu, R.string.io_settings)
+            keywordsRes = listOf(
+                R.string.section_CPUSettings,
+                R.string.section_gpu_settings,
+                R.string.section_mali_gpu,
+                R.string.io_settings,
+                R.string.freq_offset,
+                R.string.gpu_freq_offset
+            )
         ),
         SearchEntry(
             id = "tweaks.refresh_rate",
@@ -530,6 +537,14 @@ object SearchIndex {
             target = SearchTarget.Route("governorsettings")
         ),
         SearchEntry(
+            id = "gov.cpu_freq_limit",
+            titleRes = R.string.freq_offset,
+            summaryRes = R.string.cpu_freq_offset_desc,
+            icon = Icons.Rounded.Tune,
+            group = SearchGroup.Governors,
+            target = SearchTarget.Route("governorsettings")
+        ),
+        SearchEntry(
             id = "gov.io",
             titleRes = R.string.io_settings,
             icon = Icons.Rounded.Storage,
@@ -557,6 +572,21 @@ object SearchIndex {
             titleRes = R.string.powersave_io_scheduler,
             summaryRes = R.string.powersave_io_scheduler_desc,
             icon = Icons.Rounded.Storage,
+            group = SearchGroup.Governors,
+            target = SearchTarget.Route("governorsettings")
+        ),
+        SearchEntry(
+            id = "gov.gpu",
+            titleRes = R.string.section_gpu_settings,
+            icon = Icons.Rounded.Memory,
+            group = SearchGroup.Governors,
+            target = SearchTarget.Route("governorsettings")
+        ),
+        SearchEntry(
+            id = "gov.gpu_freq_limit",
+            titleRes = R.string.gpu_freq_offset,
+            summaryRes = R.string.gpu_freq_offset_desc,
+            icon = Icons.Rounded.Memory,
             group = SearchGroup.Governors,
             target = SearchTarget.Route("governorsettings")
         ),

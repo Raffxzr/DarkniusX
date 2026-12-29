@@ -85,13 +85,22 @@ pub fn first_or(values: &[&str], default: &str) -> String {
         .to_string()
 }
 
-/// Frequency limit in percent. `Disabled` or empty means 100.
+/// CPU frequency limit in percent. `Disabled` or empty means 100.
 pub fn get_limiter() -> u64 {
-    let val = cfg().freq_offset.trim();
+    parse_limiter_percent(&cfg().freq_offset)
+}
+
+/// GPU frequency limit in percent. `Disabled` or empty means 100.
+pub fn get_gpu_limiter() -> u64 {
+    parse_limiter_percent(&cfg().gpu_freq_offset)
+}
+
+pub fn parse_limiter_percent(raw: &str) -> u64 {
+    let val = raw.trim();
     if val.eq_ignore_ascii_case("Disabled") || val.is_empty() {
         100
     } else {
-        val.replace('%', "").parse().unwrap_or(100)
+        val.replace('%', "").parse::<u64>().unwrap_or(100).clamp(10, 100)
     }
 }
 

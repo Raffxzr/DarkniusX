@@ -318,6 +318,8 @@ pub struct GameState {
     pub session_pid: i32,
     pub prelaunch_until_ms: u64,
     pub prelaunched_pkg: Option<String>,
+    /// Monotonic-like epoch ms timestamp of the last game thread priority sweep.
+    pub last_prio_refresh_ms: u64,
 }
 
 /// Power-related state (screen-off grace period, App Timeout)
@@ -391,8 +393,9 @@ pub struct DaemonContext {
     pub binder_companion_lock_path: String,
     pub config: DarkniusConfig,
     pub last_freqoffset: [u8; crate::android_ffi::PROP_VALUE_MAX],
+    pub last_gpu_freqoffset: String,
     /// Signature of the inputs that dictate whether `applyfreqbalance` must be
-    /// re-applied (freqoffset value, screen state, profile mode). Used to turn
+    /// re-applied (CPU/GPU freq offset, screen state, profile mode). Used to turn
     /// the old per-tick fork into a transition-only one.
     pub last_balance_sig: String,
     pub prev_ai_state: [u8; 16],
@@ -418,6 +421,7 @@ impl DaemonContext {
             binder_companion_lock_path: BINDER_COMPANION_LOCK_PATH.to_string(),
             config: DarkniusConfig::default(),
             last_freqoffset: [0; crate::android_ffi::PROP_VALUE_MAX],
+            last_gpu_freqoffset: "Initial".to_string(),
             last_balance_sig: String::new(),
             prev_ai_state: [0; 16],
             opts: GameConfig::default(),
@@ -441,6 +445,10 @@ impl DaemonContext {
 
     pub fn config_freqoffset_str(&self) -> &str {
         &self.config.freq_offset
+    }
+
+    pub fn config_gpu_freqoffset_str(&self) -> &str {
+        &self.config.gpu_freq_offset
     }
 
     pub fn config_bypasspath_str(&self) -> &str {

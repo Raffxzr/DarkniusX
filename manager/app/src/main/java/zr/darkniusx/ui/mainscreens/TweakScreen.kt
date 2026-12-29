@@ -109,6 +109,7 @@ import zr.darkniusx.R
 import zr.darkniusx.ui.component.*
 import zr.darkniusx.ui.util.ConfigUtils
 import zr.darkniusx.ui.util.*
+import zr.darkniusx.ui.viewmodel.FreqPreviewRow
 import zr.darkniusx.ui.viewmodel.SearchTab
 import zr.darkniusx.ui.viewmodel.TweakViewModel
 import zr.darkniusx.ui.component.ZenithSlider
@@ -1202,17 +1203,24 @@ fun TweaksSectionTitle(text: String) {
 @Composable
 fun FreqLimitSliderItem(
     icon: ImageVector? = null,
+    title: String = stringResource(R.string.freq_offset),
+    summary: String? = null,
     initialValue: Float,
     labels: List<String>,
+    previewProvider: (Int) -> List<FreqPreviewRow> = { emptyList() },
     onSaved: (Float) -> Unit
 ) {
-    var sliderValue by remember { mutableStateOf(initialValue) }
+    var sliderValue by remember(initialValue) { mutableFloatStateOf(initialValue) }
     val colorScheme = MaterialTheme.colorScheme
+    val maxIndex = (labels.size - 1).coerceAtLeast(1)
+    val currentIndex = sliderValue.roundToInt().coerceIn(0, maxIndex)
+    val isLimited = currentIndex > 0
+    val previews = previewProvider(currentIndex)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1224,45 +1232,124 @@ fun FreqLimitSliderItem(
                 modifier = Modifier.weight(1f)
             ) {
                 if (icon != null) {
-                    LeadingIcon(icon = icon, contentDescription = stringResource(R.string.freq_offset))
+                    LeadingIcon(icon = icon, contentDescription = title)
                     Spacer(modifier = Modifier.width(16.dp))
                 }
-                Text(
-                    text = stringResource(R.string.freq_offset),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colorScheme.onSurface
+                    )
+                    if (!summary.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
-            
+
+            Spacer(modifier = Modifier.width(12.dp))
             Surface(
-                color = if (sliderValue.roundToInt() == 0) colorScheme.surfaceVariant else colorScheme.primaryContainer,
+                color = if (!isLimited) colorScheme.surfaceVariant else colorScheme.primaryContainer,
                 shape = azShape(12.dp)
             ) {
                 Text(
-                    text = if (sliderValue.roundToInt() == 0) stringResource(R.string.disabled) else labels[sliderValue.roundToInt()],
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    text = if (!isLimited) stringResource(R.string.disabled) else labels[currentIndex],
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (sliderValue.roundToInt() == 0) colorScheme.onSurfaceVariant else colorScheme.onPrimaryContainer
+                    color = if (!isLimited) colorScheme.onSurfaceVariant else colorScheme.onPrimaryContainer
                 )
             }
         }
-        
-        Spacer(modifier = Modifier.height(4.dp))
+
+        Spacer(modifier = Modifier.height(8.dp))
         ZenithSlider(
             value = sliderValue,
             onValueChange = { sliderValue = it },
             onValueChangeFinished = { onSaved(sliderValue) },
-            valueRange = 0f..6f,
-            steps = 5,
-            modifier = Modifier.fillMaxWidth().height(40.dp)
+            valueRange = 0f..maxIndex.toFloat(),
+            steps = (maxIndex - 1).coerceAtLeast(0),
+            modifier = Modifier.fillMaxWidth().height(38.dp)
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(stringResource(R.string.disabled), style = MaterialTheme.typography.labelSmall, color = colorScheme.outline)
-            Text(stringResource(R.string.str_40), style = MaterialTheme.typography.labelSmall, color = colorScheme.outline)
+            labels.forEachIndexed { idx, label ->
+                val tickLabel = if (idx == 0) stringResource(R.string.freq_limit_off_short) else label
+                val selected = idx == currentIndex
+                Text(
+                    text = tickLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (selected) colorScheme.primary else colorScheme.outline
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+            color = colorScheme.surfaceContainerHigh,
+            shape = azShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (previews.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.freq_limit_preview_unavailable),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    previews.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            if (row.isLimited) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.freq_limit_mhz_only, row.targetMhz),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.primary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.freq_limit_of_max_mhz, row.maxMhz),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.freq_limit_max_mhz, row.maxMhz),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
