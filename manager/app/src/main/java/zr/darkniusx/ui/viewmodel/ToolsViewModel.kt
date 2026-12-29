@@ -103,24 +103,12 @@ class ToolsViewModel : ViewModel() {
                     val cleanerDef = async(Dispatchers.IO) { DarkniusToolsRepository.cleanerStatus() }
                     val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
                     val dozeDef = async(Dispatchers.IO) { DarkniusToolsRepository.dozeStatus() }
-                    val expDef = async(Dispatchers.IO) { DarkniusToolsRepository.experimentalStatus() }
+                    val spoofDef = async(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
+                    val thermalDef = async(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
                     val usersDef = async(Dispatchers.IO) { DarkniusToolsRepository.appsUsers() }
                     val installedDef = async(Dispatchers.IO) {
                         if (installedApps.isEmpty()) DarkniusToolsRepository.loadInstalledApps(appContext)
                         else installedApps
-                    }
-
-                    val exp = expDef.await()
-                    val expValue = exp.getOrNull()
-                    val spoofDef = if (expValue?.gameSpoofer == true) {
-                        async(Dispatchers.IO) { DarkniusToolsRepository.spoofStatus() }
-                    } else {
-                        null
-                    }
-                    val thermalDef = if (expValue?.thermalKiller == true) {
-                        async(Dispatchers.IO) { DarkniusToolsRepository.thermalStatus() }
-                    } else {
-                        null
                     }
 
                     val lod = lodDef.await()
@@ -128,6 +116,8 @@ class ToolsViewModel : ViewModel() {
                     val cleaner = cleanerDef.await()
                     val fstrim = fstrimDef.await()
                     val doze = dozeDef.await()
+                    val spoof = spoofDef.await()
+                    val thermal = thermalDef.await()
                     val usersRes = usersDef.await()
                     val loadedInstalled = installedDef.await()
 
@@ -145,9 +135,6 @@ class ToolsViewModel : ViewModel() {
                         DarkniusToolsRepository.appsList(targetUid)
                     }
 
-                    val spoof = spoofDef?.await()
-                    val thermal = thermalDef?.await()
-
                     if (loadedInstalled.isNotEmpty()) {
                         installedApps = loadedInstalled
                         loadedInstalled.forEach { cachedAppLabels[it.packageName] = it.label }
@@ -157,14 +144,8 @@ class ToolsViewModel : ViewModel() {
                     cleaner.onSuccess { cleanerStatus = it }
                     fstrim.onSuccess { fstrimStatus = it }
                     doze.onSuccess { dozeStatus = it }
-                    exp.onSuccess { status ->
-                        experimentalStatus = status
-                        if (!status.thermalKiller) {
-                            thermalStatus = null
-                        }
-                    }
-                    spoof?.onSuccess { spoofStatus = it }
-                    thermal?.onSuccess { thermalStatus = it }
+                    spoof.onSuccess { spoofStatus = it }
+                    thermal.onSuccess { thermalStatus = it }
                     if (usersRes.isSuccess) {
                         appsUsers = resolvedUsers
                     }
@@ -229,9 +210,6 @@ class ToolsViewModel : ViewModel() {
 
     fun updateExperimental(status: ExperimentalStatus) {
         experimentalStatus = status
-        if (!status.thermalKiller) {
-            thermalStatus = null
-        }
     }
 
     fun updateSpoof(status: SpoofStatus) {
