@@ -36,7 +36,9 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.theme.liquidGlassAmbientBackdrop
 import zr.darkniusx.ui.theme.scaledShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -52,8 +54,6 @@ import dev.chrisbanes.haze.HazeState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import android.content.Context
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,9 +112,8 @@ fun ScreenWrapper(
     val previousEntryId = navController.previousBackStackEntry?.id.also { _ -> currentBackStackEntryState }
     val shouldDim = myEntry != null && previousEntryId == myEntry.id
 
-    val context = LocalContext.current
-    val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val disableBlurAllOver = !settingsPrefs.getBoolean("expressive_blur_ui", false)
+    val isLiquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val disableBlurAllOver = !LocalAppBlurEnabled.current
 
     val targetRadius = if (shouldRunDepthEffects && !isResumed) 32f else 0f
     val animatedCornerRadius = if (transition != null) {
@@ -202,7 +201,13 @@ fun ScreenWrapper(
                 }
             }
             .blur(radius = if (shouldRunDepthEffects) animatedBlurRadius else 0.dp)
-            .background(MaterialTheme.colorScheme.background)
+            .then(
+                if (isLiquidGlassEnabled) {
+                    Modifier.liquidGlassAmbientBackdrop()
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.background)
+                }
+            )
     ) {
         val rootHazeState = LocalAppHazeState.current
         val subscreenHazeState = remember { HazeState() }
