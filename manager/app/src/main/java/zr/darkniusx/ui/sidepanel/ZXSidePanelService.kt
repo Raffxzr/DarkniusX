@@ -399,6 +399,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var floatingTeardownGraceUntilMs = 0L
     private var rootOverlayView: View? = null
     private var crosshairView: ComposeView? = null
+    private var crosshairLayoutParams: WindowManager.LayoutParams? = null
     private var hudView: View? = null
     private var hudLayoutParams: WindowManager.LayoutParams? = null
     private var screenRecIndicatorView: View? = null
@@ -667,6 +668,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         panelState.onDisplayFilterChangedRequest = {
             applyDisplayFilterDebounced()
+        }
+        panelState.onCrosshairLayoutChanged = {
+            updateCrosshairOverlayLayout()
         }
         panelState.onMediaActionRequest = { action ->
             handleMediaAction(action)
@@ -1363,10 +1367,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
-        // Single non-touchable Crosshair overlay window (persists whether sidepanel is open or collapsed)
+        // Single non-touchable Crosshair overlay window (persists whether sidepanel is open or collapsed).
+        // 192dp bounds keep maximum size (64dp) + gap (24dp) + outline unclipped at 1:1 dp scale.
+        val chDensity = resources.displayMetrics.density
         val chParams = WindowManager.LayoutParams(
-            (120 * resources.displayMetrics.density).roundToInt(),
-            (120 * resources.displayMetrics.density).roundToInt(),
+            (192 * chDensity).roundToInt(),
+            (192 * chDensity).roundToInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -1374,8 +1380,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            x = (panelState.crosshair.offsetX * chDensity).roundToInt()
+            y = (panelState.crosshair.offsetY * chDensity).roundToInt()
             applyFullCutoutMode()
         }
+        crosshairLayoutParams = chParams
         val chView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@ZXSidePanelService)
             setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
@@ -1384,7 +1393,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             setContent {
                 AZenithTheme {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CrosshairReticleCanvas(crosshair = panelState.crosshair)
+                        CrosshairReticleCanvas(crosshair = panelState.crosshair, canvasSize = 192.dp)
                     }
                 }
             }
@@ -1897,12 +1906,29 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         screenRecIndicatorView = null
         screenRecIndicatorParams = null
         crosshairView = null
+        crosshairLayoutParams = null
         hudView = null
         hudLayoutParams = null
         rootOverlayView = null
         isViewAttached = false
         isWindowFullScreen = false
         restoreSystemOverrides()
+    }
+
+    private fun updateCrosshairOverlayLayout() {
+        Handler(Looper.getMainLooper()).post {
+            val view = crosshairView ?: return@post
+            val params = crosshairLayoutParams ?: return@post
+            val wm = windowManager ?: return@post
+            if (!isViewAttached || !view.isAttachedToWindow) return@post
+            val density = resources.displayMetrics.density
+            val targetX = (panelState.crosshair.offsetX * density).roundToInt()
+            val targetY = (panelState.crosshair.offsetY * density).roundToInt()
+            if (params.x == targetX && params.y == targetY) return@post
+            params.x = targetX
+            params.y = targetY
+            runCatching { wm.updateViewLayout(view, params) }
+        }
     }
 
     private fun hasFloatingWindows(): Boolean =

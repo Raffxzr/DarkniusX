@@ -71,11 +71,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +102,8 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +125,6 @@ import zr.darkniusx.ui.component.GamepadInput
 import zr.darkniusx.ui.component.GamepadKeymap
 import zr.darkniusx.ui.mainscreens.*
 import zr.darkniusx.ui.navigation.safePopBackStack
-import zr.darkniusx.ui.screens.ToolsScreen
 import zr.darkniusx.ui.screens.tools.AppManagerScreen
 import zr.darkniusx.ui.screens.tools.DiagnosticsScreen
 import zr.darkniusx.ui.screens.tools.FlushScreen
@@ -130,6 +134,12 @@ import zr.darkniusx.ui.screens.tools.SpoofScreen
 import zr.darkniusx.ui.screens.tools.ThermalKillerScreen
 import zr.darkniusx.ui.subscreens.*
 import zr.darkniusx.ui.theme.AZenithTheme
+import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
+import zr.darkniusx.ui.theme.PREF_EXPERIMENTAL_LIQUID_GLASS
+import zr.darkniusx.ui.theme.isReducedMotionEnabled
+import zr.darkniusx.ui.theme.liquidGlassAmbientBackdrop
+import zr.darkniusx.ui.theme.liquidGlassChrome
+import zr.darkniusx.ui.theme.liquidGlassLens
 import zr.darkniusx.ui.util.*
 import zr.darkniusx.ui.theme.NavLabelMode
 import zr.darkniusx.ui.theme.NavStyle
@@ -516,7 +526,7 @@ fun MainScreen(fromTileType: String? = null) {
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var useScrollAnimation by remember { mutableStateOf(settingsPrefs.getBoolean("use_scroll_animation", true)) }
     
-    val pagerRoutes = remember { listOf("home", "applist", "tools", "tweaks", "settings") }
+    val pagerRoutes = remember { listOf("home", "applist", "tweaks", "settings") }
     val pagerState = rememberPagerState(initialPage = 0) { pagerRoutes.size }
     
     val bottomBarRoutes = remember { setOf("main") }
@@ -601,6 +611,10 @@ fun MainScreen(fromTileType: String? = null) {
     }
     
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
+    var isLiquidGlassEnabled by remember {
+        mutableStateOf(settingsPrefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false))
+    }
+    val effectiveBlurEnabled = isBlurEnabled || isLiquidGlassEnabled
     val hazeState = remember { HazeState() }
     var rootStatus by remember { mutableStateOf(false) }
     var moduleInstalled by remember { mutableStateOf(false) }
@@ -622,11 +636,13 @@ fun MainScreen(fromTileType: String? = null) {
     val refreshPrefs = {
         val newBlur = settingsPrefs.getBoolean("expressive_blur_ui", false)
         if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
+        val newGlass = settingsPrefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false)
+        if (isLiquidGlassEnabled != newGlass) isLiquidGlassEnabled = newGlass
         val newScroll = settingsPrefs.getBoolean("use_scroll_animation", true)
         if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
     }
 
-    // Sync blur and scroll toggles immediately when changed from Personalization
+    // Sync blur, Liquid Glass, and scroll toggles immediately when changed
     // instead of waiting for the 2-second root-probing loop below.
     DisposableEffect(settingsPrefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -634,6 +650,10 @@ fun MainScreen(fromTileType: String? = null) {
                 "expressive_blur_ui" -> {
                     val newBlur = prefs.getBoolean("expressive_blur_ui", false)
                     if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
+                }
+                PREF_EXPERIMENTAL_LIQUID_GLASS -> {
+                    val newGlass = prefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false)
+                    if (isLiquidGlassEnabled != newGlass) isLiquidGlassEnabled = newGlass
                 }
                 "use_scroll_animation" -> {
                     val newScroll = prefs.getBoolean("use_scroll_animation", true)
@@ -741,7 +761,8 @@ fun MainScreen(fromTileType: String? = null) {
     val activeDialogCount = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     CompositionLocalProvider(
         LocalAppHazeState provides hazeState,
-        zr.darkniusx.ui.component.LocalAppBlurEnabled provides isBlurEnabled,
+        zr.darkniusx.ui.component.LocalAppBlurEnabled provides effectiveBlurEnabled,
+        LocalLiquidGlassEnabled provides isLiquidGlassEnabled,
         zr.darkniusx.ui.component.LocalActiveDialogCount provides activeDialogCount
     ) {
         RootDialogsProvider {
@@ -796,7 +817,13 @@ fun MainScreen(fromTileType: String? = null) {
                         // consumer demands it, so this has zero cost when blur is off or
                         // the navbar is hidden.
                         .hazeSource(hazeState)
-                        .background(MaterialTheme.colorScheme.surface)
+                        .then(
+                            if (isLiquidGlassEnabled) {
+                                Modifier.liquidGlassAmbientBackdrop()
+                            } else {
+                                Modifier.background(MaterialTheme.colorScheme.surface)
+                            }
+                        )
                         .nestedScroll(nestedScrollConnection),
                     enterTransition = { zr.darkniusx.ui.navigation.enterTransition() },
                     exitTransition = { zr.darkniusx.ui.navigation.exitTransition() },
@@ -837,7 +864,7 @@ fun MainScreen(fromTileType: String? = null) {
                                 // samples the root NavHost source above.
                                 modifier = Modifier.fillMaxSize(),
                                 // Prefetch all adjacent pages for long jumps.
-                                beyondViewportPageCount = 4
+                                beyondViewportPageCount = 3
                             ) { page ->
                             val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                             val absOffset = kotlin.math.abs(pageOffset)
@@ -929,13 +956,6 @@ fun MainScreen(fromTileType: String? = null) {
                                             zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
                                             zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { ApplistScreen(navController) }
-                                    }
-                                    "tools" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
-                                        CompositionLocalProvider(
-                                            LocalAppHazeState provides tabHazeState,
-                                            zr.darkniusx.ui.component.LocalPagerPageIndex provides page,
-                                            zr.darkniusx.ui.component.LocalMainPagerActive provides isOnMainPager
-                                        ) { ToolsScreen(navController) }
                                     }
                                     "tweaks" -> zr.darkniusx.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
@@ -1385,8 +1405,9 @@ fun MainScreen(fromTileType: String? = null) {
                                         ?: R.string.app_name
                                 ),
                                 onItemSelected = onNavSelected,
-                                blurring = isBlurEnabled,
-                                accentPanel = currentPersonalization().vibrantNav && !isBlurEnabled,
+                                blurring = effectiveBlurEnabled,
+                                isLiquidGlassEnabled = isLiquidGlassEnabled,
+                                accentPanel = currentPersonalization().vibrantNav && !effectiveBlurEnabled,
                                 scale = currentPersonalization().navScale,
                                 spacing = currentPersonalization().navSpacing,
                                 cornerFraction = currentPersonalization().navRadius,
@@ -1417,14 +1438,15 @@ fun MainScreen(fromTileType: String? = null) {
                                 // through every page a long scroll crosses. Null during
                                 // a manual swipe, where the offset drives the pill.
                                 selectionRouteOverride = navSelectionPage?.let { pagerRoutes[it] },
-                                isBlurEnabled = isBlurEnabled,
+                                isBlurEnabled = effectiveBlurEnabled,
+                                isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 hazeState = hazeState,
                                 navStyle = currentPersonalization().navStyle,
                                 navShape = currentPersonalization().navRadius,
                                 navLabels = currentPersonalization().navLabels,
                                 // The blur owns the bar's colour, so the tint is off
                                 // whenever it is on regardless of what the pref still says.
-                                vibrantNav = currentPersonalization().vibrantNav && !isBlurEnabled,
+                                vibrantNav = currentPersonalization().vibrantNav && !effectiveBlurEnabled,
                                 navScale = currentPersonalization().navScale,
                                 navSpacing = currentPersonalization().navSpacing,
                                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -1481,7 +1503,6 @@ fun MainScreen(fromTileType: String? = null) {
 val DARKNIUSX_NAV_ITEMS = listOf(
     NavItem("home", R.string.nav_home, Icons.Rounded.Home),
     NavItem("applist", R.string.nav_applist, Icons.Rounded.Widgets),
-    NavItem("tools", R.string.nav_tools, Icons.Rounded.Build),
     NavItem("tweaks", R.string.nav_tweaks, Icons.Rounded.SettingsInputComponent),
     NavItem("settings", R.string.nav_settings, Icons.Rounded.Settings)
 )
@@ -1493,6 +1514,7 @@ fun BottomNavBar(
     onItemSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     isBlurEnabled: Boolean = false,
+    isLiquidGlassEnabled: Boolean = LocalLiquidGlassEnabled.current,
     hazeState: HazeState? = null,
     pagerState: PagerState? = null,
     // When non-null, the selected position the pills should reflect instead of
@@ -1581,7 +1603,58 @@ fun BottomNavBar(
     // apply to it; only the floating bar reads navShape.
     // Pinned used to force RectangleShape, which is why it had no corner dial.
     // It reads navShape like the floating bar does; the default (0) stays sharp.
-    val barRadius = RoundedCornerShape(percent = (navShape * 100).toInt())
+    val barRadius = RoundedCornerShape(percent = (navShape.coerceIn(0f, 1f) * 100).toInt())
+    val barCornerDp = (34.dp * navScale) * navShape.coerceIn(0f, 1f)
+    val context = LocalContext.current
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
+
+    // Tab bounds inside the inner row so the Liquid Glass lens glides smoothly across tabs
+    // regardless of NavLabelMode (SelectedOnly, Always, Never) or label text lengths.
+    val tabBoundsPx = remember(items.size) {
+        mutableStateListOf<Pair<Float, Float>>().apply {
+            repeat(items.size) { add(0f to 0f) }
+        }
+    }
+    var rowHeightPx by remember { mutableFloatStateOf(0f) }
+    var pressedTabCount by remember { mutableIntStateOf(0) }
+    val lensBloom by animateFloatAsState(
+        targetValue = if (isLiquidGlassEnabled && pressedTabCount > 0) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
+        label = "liquidNavLensBloom"
+    )
+    val targetLensIndex by remember(items, selectedRoute, selectionRouteOverride, pagerState) {
+        derivedStateOf {
+            val maxIdx = (items.size - 1).coerceAtLeast(0).toFloat()
+            when {
+                selectionRouteOverride != null ->
+                    items.indexOfFirst { it.route == selectionRouteOverride }.coerceAtLeast(0).toFloat()
+                pagerState != null ->
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, maxIdx)
+                else ->
+                    items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0).toFloat()
+            }
+        }
+    }
+    val isManualDrag = selectionRouteOverride == null && pagerState?.isScrollInProgress == true
+    val animatedLensIndex by animateFloatAsState(
+        targetValue = targetLensIndex,
+        animationSpec = if (isManualDrag || reducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
+        label = "liquidNavLensPos"
+    )
 
     // Pinned draws its own surface down past the gesture-bar inset so the
     // background reaches the bottom edge; a floating bar instead *keeps* the
@@ -1630,8 +1703,18 @@ fun BottomNavBar(
                 // values around it, which all interpolate.
                 .then(if (pinned) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
                 .widthIn(max = if (pinned) Dp.Unspecified else floatingMaxWidth)
-                .clip(barRadius)
-                .then(if (blurring) Modifier.hazeBlur(
+                .then(
+                    when {
+                        isLiquidGlassEnabled -> Modifier.liquidGlassChrome(
+                            shape = barRadius,
+                            cornerRadiusDp = barCornerDp,
+                            hazeState = if (blurring) hazeState else null,
+                            blurRadius = 26.dp,
+                            pressProgress = lensBloom * 0.45f
+                        )
+                        blurring -> Modifier
+                            .clip(barRadius)
+                            .hazeBlur(
                                 input = HazeInput.Sources(hazeState),
                                 style = HazeBlurStyle.Material3(
                                     containerColor = if (accentBar) {
@@ -1641,7 +1724,10 @@ fun BottomNavBar(
                                         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.4f)
                                     }
                                 ) { blurRadius(24.dp) }
-                            ) else Modifier),
+                            )
+                        else -> Modifier.clip(barRadius)
+                    }
+                ),
             shape = barRadius,
             // Tinted off the accent rather than the surface: an OEM theme can
             // resolve surfaceContainer to plain grey or black, which leaves the
@@ -1649,6 +1735,7 @@ fun BottomNavBar(
             // accent at container strength, so darkening it a little gives a
             // colour that belongs to the theme without competing with the pill.
             color = when {
+                isLiquidGlassEnabled -> Color.Transparent
                 blurring -> Color.Transparent
                 accentBar -> MaterialTheme.colorScheme.primaryContainer.darken(NAV_BAR_DARKEN)
                 pinned -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1656,7 +1743,7 @@ fun BottomNavBar(
             },
             // A pinned bar sits flush with the window rather than floating over the
             // page, so it needs no drop shadow; the others keep theirs to lift off.
-            shadowElevation = if (isBlurEnabled || pinned) 0.dp else 8.dp
+            shadowElevation = if (isLiquidGlassEnabled || isBlurEnabled || pinned) 0.dp else 8.dp
         ) {
             // One list of items, built once; the bar lays them out in a row under
             // the finger. Landscape is [zr.darkniusx.ui.component.NavDock] instead,
@@ -1688,12 +1775,25 @@ fun BottomNavBar(
                         selectionProgress = progress,
                         labelWidth = labelWidths[index] + 5.dp,
                         isBlurEnabled = isBlurEnabled,
+                        isLiquidGlassEnabled = isLiquidGlassEnabled,
                         labelMode = navLabels,
                         pinnedProgress = pinnedProgressNow,
                         accentBar = accentBar,
                         sizeScale = navScale,
                         interactive = interactive,
-                        modifier = pillModifier,
+                        onPressedChanged = { pressed ->
+                            pressedTabCount = (pressedTabCount + if (pressed) 1 else -1).coerceAtLeast(0)
+                        },
+                        modifier = pillModifier.onGloballyPositioned { coords ->
+                            val left = coords.positionInParent().x
+                            val width = coords.size.width.toFloat()
+                            if (index < tabBoundsPx.size && width > 0f) {
+                                val current = tabBoundsPx[index]
+                                if (abs(current.first - left) > 0.5f || abs(current.second - width) > 0.5f) {
+                                    tabBoundsPx[index] = left to width
+                                }
+                            }
+                        },
                         // While the pager is being dragged the target changes
                         // every frame, so the tween would restart on each one
                         // and never reach its end value. Snap to the drag instead
@@ -1710,27 +1810,69 @@ fun BottomNavBar(
                 }
             }
 
-            Row(
-                    modifier = Modifier
-                        // Matches the surface: the inline bar shrinks with its
-                        // content, the others divide the full width. The floating
-                        // stacked bar takes a width proportional to the slider, so
-                        // the gap between tabs shrinks with the icons instead of
-                        // each one keeping an equal share of the screen.
-                        .then(if (pinned) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
-                        .padding(
-                            // Scaled so a smaller bar is tighter on screen too;
-                            // a fixed margin kept the same gap at every size,
-                            // which left the bar looking barely resized. Both axes
-                            // interpolate with the style so the row does not jump
-                            // as the bar pins.
-                            horizontal = (if (navLabels == NavLabelMode.Always) NAV_FLOATING_ALWAYS_MIN_MARGIN else NAV_FLOATING_MIN_MARGIN) * navScale * navSpacing *
-                                floatingAmount,
-                            vertical = (if (navLabels == NavLabelMode.Always) NAV_BAR_ALWAYS_VERTICAL_PAD else NAV_BAR_VERTICAL_PAD) * navScale * floatingAmount
+            Box(
+                modifier = Modifier
+                    .then(if (pinned) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                    .padding(
+                        horizontal = (if (navLabels == NavLabelMode.Always) NAV_FLOATING_ALWAYS_MIN_MARGIN else NAV_FLOATING_MIN_MARGIN) * navScale * navSpacing *
+                            floatingAmount,
+                        vertical = (if (navLabels == NavLabelMode.Always) NAV_BAR_ALWAYS_VERTICAL_PAD else NAV_BAR_VERTICAL_PAD) * navScale * floatingAmount
+                    )
+                    .padding(bottom = navInset * pinnedProgress)
+            ) {
+                if (isLiquidGlassEnabled && items.isNotEmpty() && rowHeightPx > 0f) {
+                    val lastIdx = (items.size - 1).coerceAtLeast(0)
+                    val clampedPos = animatedLensIndex.coerceIn(0f, lastIdx.toFloat())
+                    val lowIdx = floor(clampedPos).toInt().coerceIn(0, lastIdx)
+                    val highIdx = ceil(clampedPos).toInt().coerceIn(0, lastIdx)
+                    val frac = (clampedPos - lowIdx).coerceIn(0f, 1f)
+                    val lowRect = tabBoundsPx.getOrNull(lowIdx) ?: (0f to 0f)
+                    val highRect = tabBoundsPx.getOrNull(highIdx) ?: lowRect
+                    val baseLeftPx = lowRect.first + (highRect.first - lowRect.first) * frac
+                    val baseWidthPx = lowRect.second + (highRect.second - lowRect.second) * frac
+
+                    if (baseWidthPx > 0f) {
+                        val travelFraction = if (reducedMotion) {
+                            0f
+                        } else {
+                            (abs(clampedPos - clampedPos.roundToInt()) * 2f).coerceIn(0f, 1f)
+                        }
+                        val extraStretchPx = with(density) { (12.dp * navScale).toPx() } * travelFraction
+                        val lensLeftPx = (baseLeftPx - extraStretchPx * 0.5f).coerceAtLeast(0f)
+                        val lensWidthDp = with(density) { (baseWidthPx + extraStretchPx).toDp() }
+                        val lensHeightDp = with(density) { rowHeightPx.toDp() }
+                        val lensCornerPct = (navShape.coerceIn(0f, 1f) * 50f).roundToInt()
+                        val lensShape = RoundedCornerShape(percent = lensCornerPct)
+                        val lensCornerDp = (lensHeightDp * 0.5f) * navShape.coerceIn(0f, 1f)
+                        val bloomScaleX = if (reducedMotion) 1f else 1f + 0.045f * lensBloom
+                        val bloomScaleY = if (reducedMotion) 1f else (1f - 0.06f * travelFraction) * (1f + 0.055f * lensBloom)
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset { IntOffset(x = lensLeftPx.roundToInt(), y = 0) }
+                                .size(width = lensWidthDp, height = lensHeightDp)
+                                .graphicsLayer {
+                                    scaleX = bloomScaleX
+                                    scaleY = bloomScaleY
+                                }
+                                .liquidGlassLens(
+                                    shape = lensShape,
+                                    cornerRadiusDp = lensCornerDp,
+                                    stretch = travelFraction,
+                                    bloom = lensBloom
+                                )
                         )
-                        // Extend the pinned row past the gesture bar so the surface
-                        // fills to the bottom edge instead of stopping above it.
-                        .padding(bottom = navInset * pinnedProgress),
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .then(if (pinned) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .onGloballyPositioned { coords ->
+                            val h = coords.size.height.toFloat()
+                            if (abs(rowHeightPx - h) > 0.5f) rowHeightPx = h
+                        },
                     horizontalArrangement = Arrangement.spacedBy(
                         NAV_PILL_GAP * navScale * navSpacing * floatingAmount,
                         Alignment.CenterHorizontally
@@ -1740,18 +1882,11 @@ fun BottomNavBar(
                     // L1 / R1 hints at the bar's two ends while a controller is in
                     // use. Decoration only — the bar root is pruned from d-pad focus.
                     zr.darkniusx.ui.component.GamepadShoulderHint(left = true)
-                    // Pinned divides the screen evenly. Floating sizes every tab to
-                    // its own label, so the row hugs and the slider shrinks the
-                    // icons, the gaps and the margins together. Weighting them
-                    // would divide the screen instead and leave the gaps fixed.
-                    // Pinned divides the screen evenly and floating lets each tab
-                    // take only its own width. The weight animates between them so
-                    // the tabs redistribute as the bar changes shape. weight(0f) is
-                    // illegal, so the floating end takes no weight at all.
                     navItemsContent(
                         if (pinnedProgress > 0.01f) Modifier.weight(pinnedProgress) else Modifier
                     )
                     zr.darkniusx.ui.component.GamepadShoulderHint(left = false)
+                }
             }
         }
     }
@@ -1763,6 +1898,7 @@ private fun NavPill(
     selectionProgress: Float,
     labelWidth: Dp,
     isBlurEnabled: Boolean = false,
+    isLiquidGlassEnabled: Boolean = false,
     labelMode: NavLabelMode = NavLabelMode.SelectedOnly,
     // A fraction, not a flag: the pill's height, label behaviour and colours all
     // differ between pinned and floating and have to interpolate together.
@@ -1770,6 +1906,7 @@ private fun NavPill(
     accentBar: Boolean = false,
     sizeScale: Float = 1f,
     interactive: Boolean = true,
+    onPressedChanged: (Boolean) -> Unit = {},
     animationSpec: FiniteAnimationSpec<Color> = NAV_PILL_SPEC,
     selectionProgressAnimationSpec: FiniteAnimationSpec<Float> = NAV_PILL_PROGRESS_SPEC,
     onClick: () -> Unit,
@@ -1777,6 +1914,14 @@ private fun NavPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    DisposableEffect(isPressed) {
+        if (isPressed) {
+            onPressedChanged(true)
+            onDispose { onPressedChanged(false) }
+        } else {
+            onDispose {}
+        }
+    }
     // Animate the pill's continuous visual extent from the previous tab to the
     // requested tab. The selected route itself is still committed directly, so
     // a long jump never selects/interpolates through intermediate tabs. For a
@@ -1826,7 +1971,7 @@ private fun NavPill(
     // settles past its target and eases back, which is what gives the tab switch its
     // M3 bounce. The press spring above is separate so the two do not fight.
     val selectionScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPinned) 1f else 1f + 0.10f * progress,
+        targetValue = if (isPinned || isLiquidGlassEnabled) 1f else 1f + 0.10f * progress,
         animationSpec = androidx.compose.animation.core.spring(
             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
             stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
@@ -1836,6 +1981,7 @@ private fun NavPill(
 
     val bgColor by animateColorAsState(
         targetValue = when {
+            isLiquidGlassEnabled -> Color.Transparent
             // The classic bar has no pill at all: selection is carried by the
             // icon tint alone, which is what made the old bar read as a navbar.
             // Stacked shows every label at once, so a pill per tab highlighted
@@ -1855,6 +2001,7 @@ private fun NavPill(
 
     val contentColor by animateColorAsState(
         targetValue = when {
+            isLiquidGlassEnabled -> if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant
             isPinned && isSelected -> primary
             isPinned -> onTile
             isSelected -> if (isBlurEnabled) primary else onPrimary
@@ -1869,7 +2016,11 @@ private fun NavPill(
     // that colour, so a label in the same value would sit on the bar at the same
     // strength as the icon it is labelling.
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) primary else onTile,
+        targetValue = when {
+            isLiquidGlassEnabled -> if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant
+            isSelected -> primary
+            else -> onTile
+        },
         animationSpec = animationSpec,
         label = "labelColor"
     )
@@ -1877,7 +2028,7 @@ private fun NavPill(
     // The stacked mode's only highlight: a disc behind the selected icon.
     val stackedIconBg by animateColorAsState(
         targetValue = when {
-            isPinned -> Color.Transparent
+            isLiquidGlassEnabled || isPinned -> Color.Transparent
             isSelected -> if (isBlurEnabled) primary.copy(alpha = 0.25f) else primary
             else -> Color.Transparent
         },

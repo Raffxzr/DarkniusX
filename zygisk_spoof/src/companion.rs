@@ -12,12 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Root companion handler reading Experimental & Game Spoofer configs with mtime caching.
+//! Root companion handler reading Game Spoofer config with mtime/inode caching.
 
 use crate::protocol::{CompanionResponse, read_request, write_response};
-use zrconfig::experimental::{
-    EXPERIMENTAL_CONFIG_PATH, ExperimentalConfig, try_load_experimental_from,
-};
+use zrconfig::experimental::EXPERIMENTAL_CONFIG_PATH;
 use zrconfig::spoof::{
     SPOOF_ALIVE_MARKER_PATH, SPOOF_CONFIG_PATH, SpoofConfig, is_protected_package,
     resolve_profile_for_package, try_load_spoof_from,
@@ -51,25 +49,11 @@ fn read_file_stamp(path: &Path) -> Option<FileStamp> {
 #[derive(Default)]
 pub struct CompanionCache {
     marker_touched: bool,
-    exp_stamp: Option<FileStamp>,
-    exp_cfg: ExperimentalConfig,
     spoof_stamp: Option<FileStamp>,
     spoof_cfg: SpoofConfig,
 }
 
 impl CompanionCache {
-    fn refresh_experimental(&mut self, exp_path: &Path) -> &ExperimentalConfig {
-        let stamp = read_file_stamp(exp_path);
-        if stamp != self.exp_stamp {
-            self.exp_stamp = stamp;
-            self.exp_cfg = match stamp {
-                Some(_) => try_load_experimental_from(exp_path).unwrap_or_default(),
-                None => ExperimentalConfig::default(),
-            };
-        }
-        &self.exp_cfg
-    }
-
     fn refresh_spoof(&mut self, spoof_path: &Path) -> &SpoofConfig {
         let stamp = read_file_stamp(spoof_path);
         if stamp != self.spoof_stamp {
@@ -110,7 +94,7 @@ pub fn handle_companion(client_fd: c_int) {
 
 pub fn handle_companion_with(
     client_fd: c_int,
-    exp_path: &Path,
+    _exp_path: &Path,
     spoof_path: &Path,
     alive_marker_path: &Path,
     cache: &Mutex<CompanionCache>,
@@ -124,10 +108,6 @@ pub fn handle_companion_with(
         guard.ensure_alive_marker(alive_marker_path);
 
         if is_protected_package(&proc_name) {
-            return CompanionResponse::NoSpoof;
-        }
-
-        if !guard.refresh_experimental(exp_path).game_spoofer {
             return CompanionResponse::NoSpoof;
         }
 
@@ -171,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn companion_respects_experimental_flag_subprocess_denylist_and_corrupt_json() {
+    fn companion_graduated_spoof_ignores_legacy_experimental_flag_and_enforces_denylist() {
         let dir = std::env::temp_dir().join(format!("dx_companion_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -206,20 +186,19 @@ mod tests {
         )
         .unwrap();
 
-        // Experimental OFF -> NoSpoof, alive marker created, spoof.json untouched.
+        // Graduated: even if legacy experimental.json has game_spoofer:false, spoof resolves and alive marker is created.
         fs::write(&exp_path, r#"{"game_spoofer":false}"#).unwrap();
-        assert_eq!(
-            query_companion("com.tencent.ig", &exp_path, &spoof_path, &marker_path, &cache),
-            CompanionResponse::NoSpoof
-        );
+        match query_companion("com.tencent.ig", &exp_path, &spoof_path, &marker_path, &cache) {
+            CompanionResponse::Spoof(p) => assert_eq!(p.model, "NX789J"),
+            other => panic!("expected Spoof response when experimental.json has false, got {other:?}"),
+        }
         assert!(marker_path.exists());
-        assert!(fs::read_to_string(&spoof_path).unwrap().contains("com.tencent.ig"));
 
-        // Experimental ON -> matches base package and :subprocess, blocks GMS.
-        fs::write(&exp_path, r#"{"game_spoofer":true}"#).unwrap();
+        // Missing experimental.json -> still resolves :subprocess and blocks GMS.
+        let _ = fs::remove_file(&exp_path);
         match query_companion("com.tencent.ig:push", &exp_path, &spoof_path, &marker_path, &cache) {
             CompanionResponse::Spoof(p) => assert_eq!(p.model, "NX789J"),
-            other => panic!("expected Spoof response, got {other:?}"),
+            other => panic!("expected Spoof response when experimental.json missing, got {other:?}"),
         }
         assert_eq!(
             query_companion(

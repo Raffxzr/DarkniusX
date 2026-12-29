@@ -16,10 +16,18 @@
 
 package zr.darkniusx.ui.component
 
+import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.azShapeCorners
 import zr.darkniusx.ui.theme.currentPersonalization
+import zr.darkniusx.ui.theme.isReducedMotionEnabled
+import zr.darkniusx.ui.theme.liquidGlassChrome
+import zr.darkniusx.ui.theme.rememberLiquidGlassPalette
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +74,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -99,6 +109,7 @@ data class SheetItem(
     val label: String,
     val summary: String? = null,
     val icon: ImageVector? = null,
+    @DrawableRes val iconRes: Int? = null,
     val selected: Boolean = false,
     val enabled: Boolean = true,
     /** Crossfade the label through a blur when the option text changes. */
@@ -186,13 +197,29 @@ private fun AZenithSheet(
 
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val settingsPrefs = remember(context) {
-        context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-    }
-    val isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val isBlurEnabled = LocalAppBlurEnabled.current || isLiquidGlass
+    val glassPalette = rememberLiquidGlassPalette()
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
     val hazeState = LocalAppHazeState.current
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+    val bloomScale = remember { Animatable(if (isLiquidGlass && !reducedMotion) 0.95f else 1f) }
+    LaunchedEffect(show, isLiquidGlass, reducedMotion) {
+        if (show && isLiquidGlass && !reducedMotion) {
+            bloomScale.snapTo(0.95f)
+            bloomScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else {
+            bloomScale.snapTo(1f)
+        }
+    }
 
     // For programmatic/in-content dismissal only; scrim/drag already hides before onDismissRequest.
     val hideSheet: (() -> Unit) -> Unit = hideSheet@{ afterHide ->
@@ -218,6 +245,7 @@ private fun AZenithSheet(
     val dismissSheet: () -> Unit = { hideSheet {} }
 
     val shape = azShapeCorners(topStart = 28.dp, topEnd = 28.dp)
+    val pers = currentPersonalization()
     val sheetSurface = rememberSheetSurface(style)
     val scheme = MaterialTheme.colorScheme
 
@@ -227,7 +255,7 @@ private fun AZenithSheet(
         sheetState = sheetState,
         // Paint base color on the sheet Surface so spring overshoot on open does not reveal a bottom gap.
         // When blur is on, HazeInput.Backdrop draws over this base on the content Column.
-        containerColor = sheetSurface.base,
+        containerColor = if (isLiquidGlass) glassPalette.chromeFill else sheetSurface.base,
         scrimColor = if (scheme.surfaceContainerLowest == Color.Black) Color.Black.copy(alpha = 0.5f) else scheme.scrim.copy(alpha = 0.32f),
         shape = shape,
         dragHandle = null,
@@ -242,8 +270,35 @@ private fun AZenithSheet(
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .sheetSurface(isBlurEnabled, hazeState, sheetSurface)
+                .then(
+                    if (isLiquidGlass && !reducedMotion) {
+                        Modifier.graphicsLayer {
+                            scaleX = bloomScale.value
+                            scaleY = bloomScale.value
+                        }
+                    } else Modifier
+                )
+                .then(
+                    if (isLiquidGlass) {
+                        val topRadius = 28.dp * pers.cornerMultiplier
+                        Modifier.liquidGlassChrome(
+                            shape = shape,
+                            cornerRadiusDp = topRadius,
+                            hazeState = if (isBlurEnabled) hazeState else null,
+                            useBackdropInput = true,
+                            blurRadius = 28.dp,
+                            elevated = true,
+                            topStartRadiusDp = topRadius,
+                            topEndRadiusDp = topRadius,
+                            bottomEndRadiusDp = 0.dp,
+                            bottomStartRadiusDp = 0.dp
+                        )
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .sheetSurface(isBlurEnabled, hazeState, sheetSurface)
+                    }
+                )
                 .gamepadKeyWatch()
                 .tapHaptic()
                 .navigationBarsPadding()
@@ -255,7 +310,10 @@ private fun AZenithSheet(
                     .padding(top = 12.dp, bottom = 4.dp)
                     .width(32.dp)
                     .height(4.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
+                    .background(
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        CircleShape
+                    )
             )
 
             if (titleBlurBoxed && isBlurEnabled) {
@@ -315,7 +373,7 @@ private fun AZenithSheet(
                         SheetRow(
                             item = sheetItem,
                             style = style,
-                            groupFill = sheetSurface.group,
+                            groupFill = if (isLiquidGlass) glassPalette.cardFill else sheetSurface.group,
                             paintsGroupFill = true,
                             first = index == 0,
                             last = index == items.lastIndex,
@@ -443,7 +501,23 @@ private fun SheetRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.icon != null) {
+        if (item.iconRes != null) {
+            Surface(
+                shape = azShape(12.dp),
+                color = scheme.primary.copy(alpha = 0.12f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = item.iconRes),
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .padding(7.dp)
+                        .size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+        } else if (item.icon != null) {
             SmallLeadingIcon(icon = item.icon)
             Spacer(modifier = Modifier.width(16.dp))
         }

@@ -314,11 +314,36 @@ class TweakViewModel : ViewModel() {
                 var restoredDebloat = false
                 runCatching {
                     val toolsJson = JSONObject(backupData[TOOLS_BACKUP_KEY]!!)
+                    val legacyThermalDisabled = runCatching {
+                        val expRaw = toolsJson.optString("experimental.json")
+                        if (expRaw.isNotBlank()) {
+                            val expObj = JSONObject(expRaw)
+                            !expObj.optBoolean("thermal_graduated", false) &&
+                                expObj.has("thermal_killer") &&
+                                !expObj.optBoolean("thermal_killer", true)
+                        } else {
+                            false
+                        }
+                    }.getOrDefault(false)
+
                     TOOLS_BACKUP_FILES.forEach { fileName ->
                         if (toolsJson.has(fileName)) {
                             val raw = toolsJson.optString(fileName)
                             if (raw.isNotBlank()) {
-                                val normalized = if (raw.endsWith("\n")) raw else "$raw\n"
+                                val effectiveRaw = when {
+                                    legacyThermalDisabled && fileName == "thermal.json" -> runCatching {
+                                        JSONObject(raw).apply { put("mode", "off") }.toString(2)
+                                    }.getOrDefault(raw)
+                                    legacyThermalDisabled && fileName == "experimental.json" -> runCatching {
+                                        JSONObject(raw).apply {
+                                            put("thermal_graduated", true)
+                                            put("thermal_killer", true)
+                                            put("game_spoofer", true)
+                                        }.toString(2)
+                                    }.getOrDefault(raw)
+                                    else -> raw
+                                }
+                                val normalized = if (effectiveRaw.endsWith("\n")) effectiveRaw else "$effectiveRaw\n"
                                 RootUtils.writeRootFile("$TOOLS_DIR_PATH/$fileName", normalized)
                                 when (fileName) {
                                     "lod.json" -> restoredLod = true

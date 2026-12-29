@@ -278,11 +278,11 @@ internal fun SettingsAboutPane(
                     }
                     val openSupportGroup = {
                         AudioUtil.playOk(context)
-                        uriHandler.openUri("https://t.me/ArchHavenDisc")
+                        uriHandler.openUri("https://t.me/ZrPrjkt")
                     }
                     val openUpdateChannel = {
                         AudioUtil.playOk(context)
-                        uriHandler.openUri("https://t.me/ZeshArch")
+                        uriHandler.openUri("https://github.com/Raffxzr/DarkniusX/releases")
                     }
                     if (maxWidth >= 600.dp) {
                         Row(

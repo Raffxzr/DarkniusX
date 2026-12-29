@@ -238,34 +238,17 @@ internal fun ZXGameSpaceAppSettingsOverlay(
     val motion = MaterialTheme.motionScheme
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    var gameSpooferExpEnabled by remember { mutableStateOf(false) }
     var spoofStatus by remember { mutableStateOf<zr.darkniusx.data.SpoofStatus?>(null) }
-    var thermalKillerExpEnabled by remember { mutableStateOf(false) }
     var thermalStatus by remember { mutableStateOf<zr.darkniusx.data.ThermalStatus?>(null) }
 
     LaunchedEffect(visible, packageName) {
         if (visible) {
-            val exp = withContext(Dispatchers.IO) {
-                zr.darkniusx.data.DarkniusToolsRepository.experimentalStatus()
-            }.getOrNull()
-            val spoofEnabled = exp?.gameSpoofer == true
-            val thermalEnabled = exp?.thermalKiller == true
-            gameSpooferExpEnabled = spoofEnabled
-            thermalKillerExpEnabled = thermalEnabled
-            if (spoofEnabled) {
-                withContext(Dispatchers.IO) {
-                    zr.darkniusx.data.DarkniusToolsRepository.spoofStatus()
-                }.onSuccess { spoofStatus = it }
-            } else {
-                spoofStatus = null
-            }
-            if (thermalEnabled) {
-                withContext(Dispatchers.IO) {
-                    zr.darkniusx.data.DarkniusToolsRepository.thermalStatus()
-                }.onSuccess { thermalStatus = it }
-            } else {
-                thermalStatus = null
-            }
+            withContext(Dispatchers.IO) {
+                zr.darkniusx.data.DarkniusToolsRepository.spoofStatus()
+            }.onSuccess { spoofStatus = it }
+            withContext(Dispatchers.IO) {
+                zr.darkniusx.data.DarkniusToolsRepository.thermalStatus()
+            }.onSuccess { thermalStatus = it }
         }
     }
 
@@ -997,8 +980,8 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                     pkg,
                                     appDetails.second?.uid
                                 )
-                                val showDeviceSpoof = gameSpooferExpEnabled && !isProtectedPkg
-                                val showThermalKiller = thermalKillerExpEnabled && !isProtectedPkg
+                                val showDeviceSpoof = !isProtectedPkg
+                                val showThermalKiller = !isProtectedPkg
                                 var thermalUpdating by remember(pkg) { mutableStateOf(false) }
                                 val isThermalEnabled = thermalStatus?.config?.packages?.contains(pkg) == true
                                 val thermalSummary = stringResource(
@@ -1360,23 +1343,13 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                         modifier = Modifier.weight(1f),
                                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                                     ) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = stringResource(R.string.thermal_title),
-                                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                                color = scheme.onSurface,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier.weight(1f, fill = false)
-                                                            )
-                                                            ToolBadgePill(
-                                                                text = stringResource(R.string.exp_badge),
-                                                                color = scheme.tertiary
-                                                            )
-                                                        }
+                                                        Text(
+                                                            text = stringResource(R.string.thermal_title),
+                                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                            color = scheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                         Text(
                                                             text = thermalSummary,
                                                             style = MaterialTheme.typography.bodySmall,

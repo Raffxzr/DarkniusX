@@ -112,6 +112,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
     var showRebootSheet by remember { mutableStateOf(false) }
     var requestHideRebootSheet by remember { mutableStateOf(false) }
+    var showSupportSheet by remember { mutableStateOf(false) }
+    var requestHideSupportSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var enteringGameSpace by remember { mutableStateOf(false) }
     val profileDialogOrigin = rememberDialogOrigin()
@@ -148,6 +150,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             when {
                 enteringGameSpace -> { enteringGameSpace = false; true }
                 showRebootSheet && !requestHideRebootSheet -> { requestHideRebootSheet = true; true }
+                showSupportSheet && !requestHideSupportSheet -> { requestHideSupportSheet = true; true }
                 showPendingRebootDialog -> { showPendingRebootDialog = false; true }
                 showProfileDialog -> { showProfileDialog = false; true }
                 else -> false
@@ -547,7 +550,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             }
 
             item { DeviceInfoCard() }
-            item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { uriHandler.openUri("https://t.me/ZeshArch") } }
+            item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { showSupportSheet = true } }
             item { LinkCard(Icons.Rounded.Info, R.string.learn_more, R.string.learn_more_desc) { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") } }
         }
         }
@@ -594,6 +597,20 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             onReboot = { reason -> viewModel.rebootDevice(reason) },
             externalHideRequest = requestHideRebootSheet,
             onExternalHideConsumed = { requestHideRebootSheet = false }
+        )
+    }
+
+    RootAppDialog {
+        SupportUsBottomSheet(
+            show = showSupportSheet,
+            onDismiss = {
+                showSupportSheet = false
+                requestHideSupportSheet = false
+            },
+            onOpenTelegram = { uriHandler.openUri("https://t.me/ZrPrjkt") },
+            onOpenGithub = { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") },
+            externalHideRequest = requestHideSupportSheet,
+            onExternalHideConsumed = { requestHideSupportSheet = false }
         )
     }
 

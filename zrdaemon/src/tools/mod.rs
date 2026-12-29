@@ -339,6 +339,7 @@ pub fn start_tool_workers() {
             err
         );
     }
+    thermal::migrate_legacy_experimental_off_live();
     cleaner::spawn_scheduler_thread(subscribe_reload());
     doze::spawn_deep_sleep_thread(subscribe_reload());
     thermal::spawn_thermal_worker_thread(subscribe_reload());

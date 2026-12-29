@@ -1372,10 +1372,10 @@ private fun CrosshairWidget(
     val scheme = MaterialTheme.colorScheme
     val styles = remember {
         listOf(
-            "dot" to R.string.crosshair_style_dot,
-            "cross" to R.string.crosshair_style_cross,
-            "circle" to R.string.crosshair_style_circle,
-            "chevron" to R.string.crosshair_style_angle
+            RogCrosshairPreset.ROG_TACTICAL.id to R.string.crosshair_preset_rog_tactical,
+            RogCrosshairPreset.PRECISION_CROSS.id to R.string.crosshair_preset_precision_cross,
+            RogCrosshairPreset.HOLO_RING.id to R.string.crosshair_preset_holo_ring,
+            RogCrosshairPreset.SNIPER_BRACKET.id to R.string.crosshair_preset_sniper_bracket
         )
     }
 
@@ -1456,7 +1456,7 @@ private fun CrosshairWidget(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             styles.forEach { (id, labelRes) ->
-                val isSelected = state.crosshair.style == id
+                val isSelected = state.crosshair.preset.id == id
                 val scale by animateFloatAsState(
                     targetValue = if (isSelected) 1.05f else 1f,
                     animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),

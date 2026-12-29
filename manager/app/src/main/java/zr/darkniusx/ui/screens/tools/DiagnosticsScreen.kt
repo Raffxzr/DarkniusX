@@ -372,17 +372,15 @@ fun DiagnosticsScreen(
                 }
                 val (zygiskBadgeRes, zygiskColor) = when {
                     zygisk.detected && zygisk.moduleLoaded -> R.string.diag_state_ready to colorScheme.primary
-                    zygisk.rebootRequired -> R.string.diag_state_reboot to colorScheme.tertiary
-                    spoof.experimentalEnabled -> R.string.diag_state_warning to colorScheme.error
+                    zygisk.rebootRequired && spoof.spoofedAppCount > 0 -> R.string.diag_state_reboot to colorScheme.tertiary
+                    spoof.spoofedAppCount > 0 -> R.string.diag_state_warning to colorScheme.error
                     else -> R.string.diag_state_inactive to colorScheme.outline
                 }
 
                 ExpressiveList(
                     content = listOf {
                         ExpressiveListItem(
-                            onClick = if (spoof.experimentalEnabled) {
-                                { navController.navigate("tools/spoof") }
-                            } else null,
+                            onClick = { navController.navigate("tools/spoof") },
                             leadingContent = { LeadingIcon(icon = Icons.Rounded.Devices) },
                             headlineContent = { Text(stringResource(R.string.exp_game_spoofer_title)) },
                             supportingContent = { Text(zygiskSummary) },
@@ -410,9 +408,7 @@ fun DiagnosticsScreen(
                     content = buildList {
                         add {
                             ExpressiveListItem(
-                                onClick = if (ts.experimentalEnabled) {
-                                    { navController.navigate("tools/thermal") }
-                                } else null,
+                                onClick = { navController.navigate("tools/thermal") },
                                 leadingContent = { LeadingIcon(icon = Icons.Rounded.Shield) },
                                 headlineContent = { Text(stringResource(R.string.thermal_safety_title)) },
                                 supportingContent = { Text(batterySummary) },

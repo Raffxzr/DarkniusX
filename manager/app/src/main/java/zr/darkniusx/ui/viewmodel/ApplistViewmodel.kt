@@ -192,9 +192,8 @@ class ApplistViewmodel : ViewModel() {
             val pm = context.packageManager
 
             val appConfigs = getConfiguredApps()
-            val (spoofExpEnabled, thermalExpEnabled) = readExperimentalFlags()
-            val spoofBadges = if (spoofExpEnabled) getActiveSpoofBadges() else emptyMap()
-            val thermalPackages = if (thermalExpEnabled) getActiveThermalPackages() else emptySet()
+            val spoofBadges = getActiveSpoofBadges()
+            val thermalPackages = getActiveThermalPackages()
             val installed = pm.getInstalledPackages(PackageManager.GET_META_DATA)
 
             val loadedApps = installed.map { pkg ->
@@ -234,9 +233,8 @@ class ApplistViewmodel : ViewModel() {
     fun refreshAppConfigStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             val appConfigs = getConfiguredApps()
-            val (spoofExpEnabled, thermalExpEnabled) = readExperimentalFlags()
-            val spoofBadges = if (spoofExpEnabled) getActiveSpoofBadges() else emptyMap()
-            val thermalPackages = if (thermalExpEnabled) getActiveThermalPackages() else emptySet()
+            val spoofBadges = getActiveSpoofBadges()
+            val thermalPackages = getActiveThermalPackages()
             synchronized(appsLock) {
                 apps = apps.map { app ->
                     val cfg = appConfigs[app.packageName]
@@ -250,14 +248,6 @@ class ApplistViewmodel : ViewModel() {
             }
         }
     }
-
-    private fun readExperimentalFlags(): Pair<Boolean, Boolean> = runCatching {
-        val expFile = SuFile("/data/adb/.config/DarkniusX/tools/experimental.json")
-        if (!expFile.exists()) return Pair(false, false)
-        val expRaw = SuFileInputStream.open(expFile).bufferedReader().use { it.readText() }
-        val json = JSONObject(expRaw)
-        Pair(json.optBoolean("game_spoofer", false), json.optBoolean("thermal_killer", false))
-    }.getOrDefault(Pair(false, false))
 
     private fun getActiveThermalPackages(): Set<String> {
         val result = linkedSetOf<String>()

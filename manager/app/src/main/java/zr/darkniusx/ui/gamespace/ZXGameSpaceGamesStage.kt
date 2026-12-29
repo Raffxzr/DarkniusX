@@ -208,6 +208,7 @@ import zr.darkniusx.R
 import zr.darkniusx.ipc.AZenithIpcClient
 import zr.darkniusx.ui.component.AppIconImage
 import zr.darkniusx.ui.component.MediaBannerRenderer
+import zr.darkniusx.ui.component.SupportUsBottomSheet
 import zr.darkniusx.ui.component.gamepadFocusOutline
 import zr.darkniusx.ui.component.gamepadScreenEntry
 import zr.darkniusx.ui.component.ZXDropDownMenu
@@ -926,6 +927,7 @@ internal fun WelcomeHubStage(
 
     val isManualMode = autoMode == "0"
     val profileDropDown = rememberZXDropDownState()
+    var showSupportSheet by remember { mutableStateOf(false) }
     LaunchedEffect(isManualMode) {
         if (!isManualMode) profileDropDown.dismiss()
     }
@@ -1088,7 +1090,7 @@ internal fun WelcomeHubStage(
                         allAppsCount = allAppsCount,
                         onOpenSettings = onOpenSettings,
                         onOpenLibrary = onOpenLibrary,
-                        onSupport = { uriHandler.openUri("https://t.me/ZeshArch") },
+                        onSupport = { showSupportSheet = true },
                         onLearnMore = { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") }
                     )
                 }
@@ -1140,6 +1142,13 @@ internal fun WelcomeHubStage(
         optionIcon = { it.icon },
         minWidth = 300.dp,
         maxWidth = 460.dp
+    )
+
+    SupportUsBottomSheet(
+        show = showSupportSheet,
+        onDismiss = { showSupportSheet = false },
+        onOpenTelegram = { uriHandler.openUri("https://t.me/ZrPrjkt") },
+        onOpenGithub = { uriHandler.openUri("https://github.com/Raffxzr/DarkniusX") }
     )
 }
 

@@ -22,6 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,9 @@ import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
+import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
+import zr.darkniusx.ui.theme.liquidGlassAmbientBackdrop
+import zr.darkniusx.ui.theme.rememberLiquidGlassPalette
 
 /** Mirrors the `expressive_blur_ui` pref; provided once at the app root. */
 val LocalAppBlurEnabled = compositionLocalOf { false }
@@ -52,11 +58,23 @@ fun Modifier.hazePageSource(
     backgroundColor: Color = MaterialTheme.colorScheme.surface
 ): Modifier {
     val hazeState = LocalAppHazeState.current
-    return if (LocalAppBlurEnabled.current && hazeState != null) {
-        this
-            .hazeSource(hazeState)
-            .background(backgroundColor)
-    } else this
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val usesDefaultSurface = backgroundColor == MaterialTheme.colorScheme.surface
+    return when {
+        LocalAppBlurEnabled.current && hazeState != null -> {
+            if (isLiquidGlass && usesDefaultSurface) {
+                this
+                    .hazeSource(hazeState)
+                    .liquidGlassAmbientBackdrop()
+            } else {
+                this
+                    .hazeSource(hazeState)
+                    .background(backgroundColor)
+            }
+        }
+        isLiquidGlass && usesDefaultSurface -> this.liquidGlassAmbientBackdrop()
+        else -> this
+    }
 }
 
 /**
@@ -66,6 +84,52 @@ fun Modifier.hazePageSource(
 @Composable
 fun Modifier.appBarFade(surface: Color, overlap: Float): Modifier {
     val hazeState = LocalAppHazeState.current
+    val isLiquidGlass = LocalLiquidGlassEnabled.current
+    val glassPalette = rememberLiquidGlassPalette()
+
+    if (isLiquidGlass) {
+        if (overlap <= 0f) {
+            return this
+        }
+        val clampedOverlap = overlap.coerceIn(0f, 1f)
+        val glassBlurStyle = HazeBlurStyle {
+            backgroundColor(surface)
+            blurRadius(34.dp)
+            progressive(
+                HazeProgressive.verticalGradient(
+                    easing = LinearEasing,
+                    startIntensity = 1f,
+                    endIntensity = 0.2f,
+                )
+            )
+        }
+        val wash = glassPalette.chromeBlurContainer
+        val hairline = glassPalette.hairline.copy(alpha = glassPalette.hairline.alpha * clampedOverlap)
+        return this
+            .then(
+                if (hazeState != null) {
+                    Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = glassBlurStyle)
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                Brush.verticalGradient(
+                    0f to wash.copy(alpha = (wash.alpha + 0.14f).coerceAtMost(0.75f) * clampedOverlap),
+                    0.55f to wash.copy(alpha = wash.alpha * 0.72f * clampedOverlap),
+                    1f to Color.Transparent,
+                )
+            )
+            .drawBehind {
+                val strokePx = 1.dp.toPx()
+                drawRect(
+                    color = hairline,
+                    topLeft = Offset(0f, size.height - strokePx),
+                    size = Size(size.width, strokePx)
+                )
+            }
+    }
+
     if (!LocalAppBlurEnabled.current || hazeState == null || overlap <= 0f) {
         return background(
             Brush.verticalGradient(

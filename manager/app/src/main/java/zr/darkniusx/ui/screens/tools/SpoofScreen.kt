@@ -734,21 +734,12 @@ fun SpoofScreen(
                                         },
                                         supportingContent = {
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.spoof_zygisk_active_title, providerLabel),
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = colorScheme.onSurface
-                                                    )
-                                                    ToolBadgePill(
-                                                        text = stringResource(R.string.exp_badge),
-                                                        color = colorScheme.tertiary
-                                                    )
-                                                }
+                                                Text(
+                                                    text = stringResource(R.string.spoof_zygisk_active_title, providerLabel),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colorScheme.onSurface
+                                                )
                                                 Text(
                                                     text = stringResource(R.string.spoof_zygisk_active_body),
                                                     style = MaterialTheme.typography.bodySmall,

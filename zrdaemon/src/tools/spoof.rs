@@ -15,7 +15,7 @@
 //! Game Spoofer (per-app device identity via Zygisk API v4) CLI handler.
 
 use crate::tools::{ToolResponse, load_json_or_default, save_json_atomic, tool_config_path};
-use zrconfig::experimental::{EXPERIMENTAL_CONFIG_FILE, ExperimentalConfig};
+use zrconfig::experimental::EXPERIMENTAL_CONFIG_FILE;
 use zrconfig::spoof::{
     DeviceProfile, PackageSpoofEntry, SPOOF_ALIVE_MARKER_PATH, SPOOF_CONFIG_FILE, SpoofConfig,
     SpoofPreset, builtin_presets, find_preset, is_protected_package, is_valid_package_name,
@@ -261,17 +261,16 @@ fn detect_zygisk<P: SpoofPlatform>(platform: &P) -> ZygiskStatus {
 }
 
 fn build_status_response<P: SpoofPlatform>(
-    exp_path: &Path,
+    _exp_path: &Path,
     spoof_path: &Path,
     platform: &P,
 ) -> SpoofStatusResponse {
-    let exp_cfg: ExperimentalConfig = load_json_or_default(exp_path);
     let spoof_cfg: SpoofConfig = load_json_or_default(spoof_path);
     let zygisk = detect_zygisk(platform);
     let active_count = spoof_cfg.packages.len();
 
     SpoofStatusResponse {
-        experimental_enabled: exp_cfg.game_spoofer,
+        experimental_enabled: true,
         zygisk,
         active_count,
         packages: spoof_cfg.packages,
@@ -502,6 +501,7 @@ fn handle_cli_with<P: SpoofPlatform>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zrconfig::experimental::ExperimentalConfig;
     use std::collections::HashSet;
     use std::fs;
 
@@ -544,6 +544,7 @@ mod tests {
             &ExperimentalConfig {
                 game_spoofer: true,
                 thermal_killer: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -631,18 +632,19 @@ mod tests {
         assert!(stop_resp.ok);
         assert_eq!(plat.stopped, vec!["com.tencent.ig".to_string()]);
 
-        // Turning experimental flag OFF preserves spoof.json packages
+        // Graduated: legacy experimental.json with game_spoofer:false still reports enabled and preserves spoof.json packages
         save_json_atomic(
             &exp_path,
             &ExperimentalConfig {
                 game_spoofer: false,
                 thermal_killer: false,
+                ..Default::default()
             },
         )
         .unwrap();
         let status_off = handle_cli_with(&["status".to_string()], &exp_path, &spoof_path, &mut plat);
         assert!(status_off.ok);
-        assert_eq!(status_off.data["experimental_enabled"], false);
+        assert_eq!(status_off.data["experimental_enabled"], true);
         assert_eq!(status_off.data["active_count"], 2);
 
         // Clear package

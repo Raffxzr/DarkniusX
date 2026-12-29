@@ -142,26 +142,6 @@ fun CrosshairSubscreen(
 ) {
     val scheme = MaterialTheme.colorScheme
     val ch = state.crosshair
-    val colors = remember {
-        listOf(
-            "#d0bcff" to Color(0xFFD0BCFF),
-            "#82d5c8" to Color(0xFF82D5C8),
-            "#ffb1c8" to Color(0xFFFFB1C8),
-            "#e9c349" to Color(0xFFE9C349),
-            "#51cf66" to Color(0xFF51CF66),
-            "#ff6b6b" to Color(0xFFFF6B6B),
-            "#ffffff" to Color(0xFFFFFFFF)
-        )
-    }
-
-    val layers = remember {
-        listOf(
-            "showDot" to R.string.crosshair_layer_dot,
-            "showCross" to R.string.crosshair_layer_cross,
-            "showCircle" to R.string.crosshair_layer_circle,
-            "showAngle" to R.string.crosshair_layer_angle
-        )
-    }
 
     Column(
         modifier = Modifier
@@ -169,7 +149,7 @@ fun CrosshairSubscreen(
             .padding(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Active Reticle Preview Card
+        // 1. Active Reticle Preview & Master Switch Card
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -223,228 +203,81 @@ fun CrosshairSubscreen(
                 )
             }
 
-            // Preview Box (h-32 = 128.dp, rounded-[24px], md-surface-high)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = scheme.surfaceContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(128.dp)
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val dotColor = scheme.onSurface.copy(alpha = 0.2f)
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stepPx = 16.dp.toPx()
-                        val dotR = 1.dp.toPx()
-                        var y = stepPx / 2f
-                        while (y < size.height) {
-                            var x = stepPx / 2f
-                            while (x < size.width) {
-                                drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
-                                x += stepPx
-                            }
-                            y += stepPx
-                        }
-                    }
-
-                    CrosshairReticleCanvas(crosshair = ch)
-                }
-            }
-
-            // Reticle Color Picker (2-row layout so swatches never collide with the label)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.crosshair_reticle_color),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    colors.forEach { (hex, swatchColor) ->
-                        val isSelected = ch.colorHex.equals(hex, ignoreCase = true)
-                        val swatchScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.12f else 1f,
-                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                            label = "ColorSwatchScale"
-                        )
-                        val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF141218) else Color.White
-
-                        SidePanelMorphBadge(
-                            active = isSelected,
-                            inactiveShape = SidePanelExpressiveShapes.Circle,
-                            activeShape = SidePanelExpressiveShapes.Cookie9,
-                            containerColor = swatchColor,
-                            size = 28.dp,
-                            onClick = { state.setCrosshairColor(hex) },
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = swatchScale
-                                scaleY = swatchScale
-                                alpha = if (isSelected) 1f else 0.78f
-                            }
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = isSelected,
-                                enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.6f, animationSpec = tween(140)),
-                                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.6f, animationSpec = tween(100)),
-                                label = "ColorSwatchCheck"
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("check"),
-                                    contentDescription = null,
-                                    tint = checkTint,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            RogCrosshairPreviewStage(
+                crosshair = ch,
+                compact = true
+            )
         }
 
-        // 2. Reticle Layers Card
+        // 2. ROG Reticle Presets & Optional Custom Layers
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = stringResource(R.string.crosshair_reticle_layers),
+                text = stringResource(R.string.crosshair_presets_title),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                layers.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowItems.forEach { (layerKey, labelRes) ->
-                            val isActive = when (layerKey) {
-                                "showDot" -> ch.showDot
-                                "showCross" -> ch.showCross
-                                "showCircle" -> ch.showCircle
-                                "showAngle" -> ch.showAngle
-                                else -> false
-                            }
-
-                            M3ToggleTile(
-                                active = isActive,
-                                onClick = { state.toggleCrosshairLayer(layerKey) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = stringResource(labelRes),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        imageVector = ZXSidePanelIcons.get(
-                                            if (isActive) "check_circle" else "add_circle"
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    val outlineActive = ch.outline
-                    M3ToggleTile(
-                        active = outlineActive,
-                        onClick = { state.toggleCrosshairOutline() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(R.string.crosshair_outline_label),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get(
-                                    if (outlineActive) "check_circle" else "add_circle"
-                                ),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
+            RogCrosshairPresetGrid(
+                crosshair = ch,
+                enabled = true,
+                compact = true,
+                onSelectPreset = { state.selectCrosshairPreset(it) }
+            )
+            RogCrosshairCustomLayersSection(
+                crosshair = ch,
+                enabled = ch.enabled,
+                compact = true,
+                onToggleLayer = { state.toggleCrosshairLayer(it) }
+            )
         }
 
-        // 3. Geometry & Thickness Card
+        // 3. Gaming Color Swatches & High-Contrast Outline
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = stringResource(R.string.crosshair_geometry_thickness),
+                text = stringResource(R.string.crosshair_reticle_color),
                 style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp)
             )
+            RogCrosshairColorAndOutlineSection(
+                crosshair = ch,
+                enabled = true,
+                compact = true,
+                onSelectColor = { state.setCrosshairColor(it) },
+                onToggleOutline = { state.toggleCrosshairOutline() }
+            )
+        }
 
-            val thickText = if (ch.thickness % 1f == 0f) {
-                "${ch.thickness.toInt()} px"
-            } else {
-                "${ch.thickness} px"
-            }
-            SidePanelFilledSlider(
-                label = stringResource(R.string.crosshair_stroke_thickness),
-                valueText = thickText,
-                value = ch.thickness,
-                min = 1f,
-                max = 8f,
-                step = 0.5f,
-                onValueChange = { state.updateCrosshairThickness(it) }
+        // 4. Live Position Calibration D-Pad
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RogCrosshairPositionPad(
+                crosshair = ch,
+                enabled = ch.enabled,
+                compact = true,
+                onNudge = { dx, dy -> state.nudgeCrosshairOffset(dx, dy) },
+                onResetOffset = { state.resetCrosshairOffset() }
             )
-            SidePanelFilledSlider(
-                label = stringResource(R.string.crosshair_line_length),
-                valueText = "${ch.size.roundToInt()} dp",
-                value = ch.size,
-                min = 8f,
-                max = 56f,
-                step = 1f,
-                onValueChange = { state.updateCrosshairSize(it) }
-            )
-            SidePanelFilledSlider(
-                label = stringResource(R.string.crosshair_center_gap),
-                valueText = "${ch.gap.roundToInt()} dp",
-                value = ch.gap,
-                min = 0f,
-                max = 28f,
-                step = 1f,
-                onValueChange = { state.updateCrosshairGap(it) }
+        }
+
+        // 5. Geometry & Opacity Controls
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RogCrosshairGeometrySliders(
+                crosshair = ch,
+                enabled = ch.enabled,
+                compact = true,
+                onSizeChange = { state.updateCrosshairSize(it) },
+                onThicknessChange = { state.updateCrosshairThickness(it) },
+                onGapChange = { state.updateCrosshairGap(it) },
+                onOpacityChange = { state.updateCrosshairOpacity(it) },
+                onResetGeometry = { state.resetCrosshairGeometry() }
             )
         }
     }

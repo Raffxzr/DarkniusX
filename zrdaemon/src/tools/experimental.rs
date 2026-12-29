@@ -93,9 +93,7 @@ where
                 return ToolResponse::err(format!("failed to save experimental config: {err}"));
             }
             crate::tools::notify_config_reload();
-            if flag == "thermal_killer" && !val {
-                on_thermal_killer_disabled();
-            }
+            let _ = on_thermal_killer_disabled;
             crate::log_info!("tools", "experimental flag updated flag={} value={}", flag, val);
             ToolResponse::ok_serialize(&build_status(&cfg))
         }
@@ -122,8 +120,18 @@ mod tests {
 
         let status = handle_cli_with_restore(&["status".to_string()], &cfg_path, on_disable);
         assert!(status.ok);
-        assert_eq!(status.data["game_spoofer"], false);
-        assert_eq!(status.data["thermal_killer"], false);
+        assert_eq!(status.data["game_spoofer"], true);
+        assert_eq!(status.data["thermal_killer"], true);
+        assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
+
+        let disable = handle_cli_with_restore(
+            &["set".to_string(), "game_spoofer".to_string(), "false".to_string()],
+            &cfg_path,
+            on_disable,
+        );
+        assert!(disable.ok);
+        assert_eq!(disable.data["game_spoofer"], false);
+        assert_eq!(disable.data["thermal_killer"], true);
         assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
 
         let enable = handle_cli_with_restore(
@@ -133,21 +141,21 @@ mod tests {
         );
         assert!(enable.ok);
         assert_eq!(enable.data["game_spoofer"], true);
-        assert_eq!(enable.data["thermal_killer"], false);
+        assert_eq!(enable.data["thermal_killer"], true);
         assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
 
         let persisted = handle_cli_with_restore(&["status".to_string()], &cfg_path, on_disable);
         assert!(persisted.ok);
         assert_eq!(persisted.data["game_spoofer"], true);
-        assert_eq!(persisted.data["thermal_killer"], false);
+        assert_eq!(persisted.data["thermal_killer"], true);
 
-        let disable = handle_cli_with_restore(
-            &["set".to_string(), "game_spoofer".to_string(), "false".to_string()],
+        let tk_disable = handle_cli_with_restore(
+            &["set".to_string(), "thermal_killer".to_string(), "false".to_string()],
             &cfg_path,
             on_disable,
         );
-        assert!(disable.ok);
-        assert_eq!(disable.data["game_spoofer"], false);
+        assert!(tk_disable.ok);
+        assert_eq!(tk_disable.data["thermal_killer"], false);
         assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
 
         let tk_enable = handle_cli_with_restore(
@@ -162,15 +170,6 @@ mod tests {
         let tk_persisted = handle_cli_with_restore(&["status".to_string()], &cfg_path, on_disable);
         assert!(tk_persisted.ok);
         assert_eq!(tk_persisted.data["thermal_killer"], true);
-
-        let tk_disable = handle_cli_with_restore(
-            &["set".to_string(), "thermal_killer".to_string(), "false".to_string()],
-            &cfg_path,
-            on_disable,
-        );
-        assert!(tk_disable.ok);
-        assert_eq!(tk_disable.data["thermal_killer"], false);
-        assert_eq!(restore_calls.load(Ordering::Relaxed), 1);
 
         let bad_flag = handle_cli_with_restore(
             &["set".to_string(), "bogus".to_string(), "true".to_string()],
@@ -242,8 +241,8 @@ mod tests {
 
         let status = handle_cli_with_restore(&["status".to_string()], &cfg_path, on_disable);
         assert!(status.ok);
-        assert_eq!(status.data["game_spoofer"], false);
-        assert_eq!(status.data["thermal_killer"], false);
+        assert_eq!(status.data["game_spoofer"], true);
+        assert_eq!(status.data["thermal_killer"], true);
 
         let enable_tk = handle_cli_with_restore(
             &["set".to_string(), "thermal_killer".to_string(), "1".to_string()],
@@ -259,7 +258,7 @@ mod tests {
             on_disable,
         );
         assert!(disable_tk.ok);
-        assert_eq!(restore_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(restore_calls.load(Ordering::Relaxed), 0);
 
         let _ = fs::remove_dir_all(&dir);
     }

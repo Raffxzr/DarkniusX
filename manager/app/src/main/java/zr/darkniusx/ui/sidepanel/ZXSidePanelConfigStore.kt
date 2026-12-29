@@ -431,9 +431,14 @@ object ZXSidePanelConfigStore {
         pkg: String
     ): EnabledPerAppCrosshair {
         val ch = loadPerAppCrosshairConfig(prefs, pkg)
-        val styleLabel = ch.style.replaceFirstChar { it.uppercase() }
+        val styleLabel = context.getString(ch.preset.labelRes)
+        val offsetSuffix = if (ch.offsetX != 0 || ch.offsetY != 0) {
+            " • (${ch.offsetX}, ${ch.offsetY})"
+        } else {
+            ""
+        }
         val summary = if (ch.enabled) {
-            "$styleLabel • ${ch.size.toInt()}dp • ${ch.colorHex}"
+            "$styleLabel • ${ch.size.toInt()}dp • ${ch.opacity}%$offsetSuffix"
         } else {
             "Disabled"
         }
@@ -545,18 +550,32 @@ object ZXSidePanelConfigStore {
 
     fun loadPerAppCrosshairConfig(prefs: SharedPreferences, pkg: String): SidePanelCrosshairState {
         val p = "gs_app_${pkg}_"
+        val showDot = prefs.getBoolean("${p}ch_dot", true)
+        val showCross = prefs.getBoolean("${p}ch_cross", true)
+        val showCircle = prefs.getBoolean("${p}ch_circle", false)
+        val showAngle = prefs.getBoolean("${p}ch_angle", false)
+        val normalizedStyle = RogCrosshairPreset.fromStyle(
+            rawStyle = prefs.getString("${p}ch_style", RogCrosshairPreset.ROG_TACTICAL.id),
+            showDot = showDot,
+            showCross = showCross,
+            showCircle = showCircle,
+            showAngle = showAngle
+        ).id
         return SidePanelCrosshairState(
             enabled = prefs.getBoolean("${p}ch_enabled", false),
-            style = prefs.getString("${p}ch_style", "cross") ?: "cross",
-            showDot = prefs.getBoolean("${p}ch_dot", true),
-            showCross = prefs.getBoolean("${p}ch_cross", true),
-            showCircle = prefs.getBoolean("${p}ch_circle", false),
-            showAngle = prefs.getBoolean("${p}ch_angle", false),
+            style = normalizedStyle,
+            showDot = showDot,
+            showCross = showCross,
+            showCircle = showCircle,
+            showAngle = showAngle,
             outline = prefs.getBoolean("${p}ch_outline", true),
-            colorHex = prefs.getString("${p}ch_color", "#d0bcff") ?: "#d0bcff",
-            size = prefs.getFloat("${p}ch_size", 28f).coerceIn(8f, 56f),
-            thickness = prefs.getFloat("${p}ch_thick", 3f).coerceIn(1f, 8f),
-            gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
+            colorHex = prefs.getString("${p}ch_color", "#ff1e3c") ?: "#ff1e3c",
+            size = prefs.getFloat("${p}ch_size", 28f).coerceIn(12f, 64f),
+            thickness = prefs.getFloat("${p}ch_thick", 2.5f).coerceIn(1f, 6f),
+            gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 24f),
+            opacity = prefs.getInt("${p}ch_opacity", 95).coerceIn(25, 100),
+            offsetX = prefs.getInt("${p}ch_offset_x", 0).coerceIn(-120, 120),
+            offsetY = prefs.getInt("${p}ch_offset_y", 0).coerceIn(-120, 120)
         )
     }
 
@@ -571,9 +590,12 @@ object ZXSidePanelConfigStore {
             .putBoolean("${p}ch_angle", ch.showAngle)
             .putBoolean("${p}ch_outline", ch.outline)
             .putString("${p}ch_color", ch.colorHex)
-            .putFloat("${p}ch_size", ch.size.coerceIn(8f, 56f))
-            .putFloat("${p}ch_thick", ch.thickness.coerceIn(1f, 8f))
-            .putFloat("${p}ch_gap", ch.gap.coerceIn(0f, 28f))
+            .putFloat("${p}ch_size", ch.size.coerceIn(12f, 64f))
+            .putFloat("${p}ch_thick", ch.thickness.coerceIn(1f, 6f))
+            .putFloat("${p}ch_gap", ch.gap.coerceIn(0f, 24f))
+            .putInt("${p}ch_opacity", ch.opacity.coerceIn(25, 100))
+            .putInt("${p}ch_offset_x", ch.offsetX.coerceIn(-120, 120))
+            .putInt("${p}ch_offset_y", ch.offsetY.coerceIn(-120, 120))
             .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
             .apply()
     }
