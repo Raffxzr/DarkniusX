@@ -314,13 +314,14 @@ pub fn main_daemon() -> c_int {
             }
             ctx.last_balance_sig = balance_sig;
         }
-        // strcpy(ctx.last_freqoffset, ctx.config_freqoffset)
-        let freq = ctx.config_freqoffset_str().to_string();
-        let bytes = freq.as_bytes();
-        let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
-        ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
-        ctx.last_freqoffset[n] = 0;
-        ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
+        if should_record_applied_freq_offsets(real_screen_state, ctx.profile.cur_mode) {
+            let freq = ctx.config_freqoffset_str().to_string();
+            let bytes = freq.as_bytes();
+            let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
+            ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
+            ctx.last_freqoffset[n] = 0;
+            ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
+        }
 
         // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
         // loop running so games are still detected and gameinfo stays
@@ -736,6 +737,10 @@ pub fn main_daemon() -> c_int {
     0
 }
 
+pub(crate) fn should_record_applied_freq_offsets(screen_on: bool, cur_mode: ProfileMode) -> bool {
+    screen_on && cur_mode != ProfileMode::PerfCommon
+}
+
 pub(crate) fn select_live_freq_reapply_cmd(
     cur_mode: ProfileMode,
     screen_on: bool,
@@ -930,5 +935,15 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn screen_off_does_not_advance_last_applied_freq_offsets() {
+        assert!(!should_record_applied_freq_offsets(false, ProfileMode::PerformanceProfile));
+        assert!(!should_record_applied_freq_offsets(false, ProfileMode::BalancedProfile));
+        assert!(!should_record_applied_freq_offsets(true, ProfileMode::PerfCommon));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::PerformanceProfile));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::BalancedProfile));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::EcoMode));
     }
 }

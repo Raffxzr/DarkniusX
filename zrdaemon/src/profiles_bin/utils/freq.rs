@@ -406,6 +406,35 @@ fn collect_gpu_freq_info() -> Option<GpuFreqInfo> {
     None
 }
 
+/// Ordered `(node_role, value, lock)` write plan for GPU min/max range sysfs nodes.
+/// Always lowers/unlocks the min floor before writing the max ceiling so Performance
+/// profile floor locks (`min_freq == max_freq`) never cause `-EINVAL` when capping.
+pub fn plan_gpu_range_writes(
+    min_freq: u64,
+    target_max: u64,
+    lock_max: bool,
+) -> [(&'static str, u64, bool); 2] {
+    [
+        ("min", min_freq.min(target_max), false),
+        ("max", target_max, lock_max),
+    ]
+}
+
+/// Returns the fixed-OPP node and unlock value to clear before applying MediaTek GED
+/// upper-bound limits so Performance profile OPP pinning does not override GED.
+pub fn mtk_fixed_opp_clear_spec(
+    has_v2_fix_node: bool,
+    has_v1_opp_node: bool,
+) -> Option<(&'static str, &'static str)> {
+    if has_v2_fix_node {
+        Some(("/proc/gpufreqv2/fix_target_opp_index", "-1"))
+    } else if has_v1_opp_node {
+        Some(("/proc/gpufreq/gpufreq_opp_freq", "0"))
+    } else {
+        None
+    }
+}
+
 /// Apply the configured GPU frequency percentage cap across supported GPU interfaces.
 /// When `gpu_freq_offset` is `Disabled` (100%), restores the unlocked full upper bound.
 pub fn apply_gpu_freq_limit() {
@@ -417,14 +446,13 @@ pub fn apply_gpu_freq_limit() {
         if let (Some(&min_freq), Some(target_max)) = (freqs.first(), snap_freq_percent(&freqs, limiter)) {
             let max_path = format!("{}/max_freq", dir);
             let min_path = format!("{}/min_freq", dir);
-            if lock_max {
-                write_lock(&target_max.to_string(), &max_path);
-                if min_freq <= target_max {
-                    write_unlock(&min_freq.to_string(), &min_path);
+            for (role, val, lock) in plan_gpu_range_writes(min_freq, target_max, lock_max) {
+                let path = if role == "min" { &min_path } else { &max_path };
+                if lock {
+                    write_lock(&val.to_string(), path);
+                } else {
+                    write_unlock(&val.to_string(), path);
                 }
-            } else {
-                write_unlock(&target_max.to_string(), &max_path);
-                write_unlock(&min_freq.to_string(), &min_path);
             }
             if backend == "kgsl" {
                 let kgsl_max = "/sys/class/kgsl/kgsl-3d0/max_gpuclk";
@@ -452,17 +480,21 @@ pub fn apply_gpu_freq_limit() {
         let content = fs::read_to_string("/proc/gpufreqv2/gpu_working_opp_table").unwrap_or_default();
         let opps = parse_mtk_gpufreq_v2_opps(&content);
         if let Some((opp_idx, khz)) = select_mtk_opp_index(&opps, limiter) {
+            let fix_v2 = "/proc/gpufreqv2/fix_target_opp_index";
             if Path::new(ged_upbound).exists() {
+                if let Some((node, val)) = mtk_fixed_opp_clear_spec(Path::new(fix_v2).exists(), false) {
+                    write_unlock(val, node);
+                }
                 if lock_max {
                     write_lock(&opp_idx.to_string(), ged_upbound);
                 } else {
                     write_unlock("0", ged_upbound);
                 }
-            } else if Path::new("/proc/gpufreqv2/fix_target_opp_index").exists() {
+            } else if Path::new(fix_v2).exists() {
                 if lock_max {
-                    write_lock(&opp_idx.to_string(), "/proc/gpufreqv2/fix_target_opp_index");
+                    write_lock(&opp_idx.to_string(), fix_v2);
                 } else {
-                    write_unlock("-1", "/proc/gpufreqv2/fix_target_opp_index");
+                    write_unlock("-1", fix_v2);
                 }
             }
             log_debug(
@@ -496,17 +528,21 @@ pub fn apply_gpu_freq_limit() {
                 .collect();
         }
         if let Some((opp_idx, khz)) = select_mtk_opp_index(&opps_desc, limiter) {
+            let fix_v1 = "/proc/gpufreq/gpufreq_opp_freq";
             if Path::new(ged_upbound).exists() {
+                if let Some((node, val)) = mtk_fixed_opp_clear_spec(false, Path::new(fix_v1).exists()) {
+                    write_unlock(val, node);
+                }
                 if lock_max {
                     write_lock(&opp_idx.to_string(), ged_upbound);
                 } else {
                     write_unlock("0", ged_upbound);
                 }
-            } else if Path::new("/proc/gpufreq/gpufreq_opp_freq").exists() {
+            } else if Path::new(fix_v1).exists() {
                 if lock_max {
-                    write_lock(&khz.to_string(), "/proc/gpufreq/gpufreq_opp_freq");
+                    write_lock(&khz.to_string(), fix_v1);
                 } else {
-                    write_unlock("0", "/proc/gpufreq/gpufreq_opp_freq");
+                    write_unlock("0", fix_v1);
                 }
             }
             log_debug(
@@ -518,12 +554,19 @@ pub fn apply_gpu_freq_limit() {
 
     if Path::new("/sys/kernel/gpu/gpu_available_frequencies").exists() {
         let freqs = read_freqs("/sys/kernel/gpu/gpu_available_frequencies");
-        if let Some(target_max) = snap_freq_percent(&freqs, limiter) {
+        if let (Some(&min_freq), Some(target_max)) = (freqs.first(), snap_freq_percent(&freqs, limiter)) {
+            let min_path = "/sys/kernel/gpu/gpu_min_clock";
             let max_path = "/sys/kernel/gpu/gpu_max_clock";
-            if lock_max {
-                write_lock(&target_max.to_string(), max_path);
-            } else {
-                write_unlock(&target_max.to_string(), max_path);
+            for (role, val, lock) in plan_gpu_range_writes(min_freq, target_max, lock_max) {
+                let path = if role == "min" { min_path } else { max_path };
+                if !Path::new(path).exists() && role == "min" {
+                    continue;
+                }
+                if lock {
+                    write_lock(&val.to_string(), path);
+                } else {
+                    write_unlock(&val.to_string(), path);
+                }
             }
             log_debug("gpu", &format!("set limit backend=exynos pct={} max={}", limiter, target_max));
         }
@@ -531,12 +574,19 @@ pub fn apply_gpu_freq_limit() {
 
     if let Some(dir) = find_tensor_mali_gpu() {
         let freqs = read_freqs(&format!("{}/available_frequencies", dir));
-        if let Some(target_max) = snap_freq_percent(&freqs, limiter) {
+        if let (Some(&min_freq), Some(target_max)) = (freqs.first(), snap_freq_percent(&freqs, limiter)) {
+            let min_path = format!("{}/scaling_min_freq", dir);
             let max_path = format!("{}/scaling_max_freq", dir);
-            if lock_max {
-                write_lock(&target_max.to_string(), &max_path);
-            } else {
-                write_unlock(&target_max.to_string(), &max_path);
+            for (role, val, lock) in plan_gpu_range_writes(min_freq, target_max, lock_max) {
+                let path = if role == "min" { &min_path } else { &max_path };
+                if !Path::new(path).exists() && role == "min" {
+                    continue;
+                }
+                if lock {
+                    write_lock(&val.to_string(), path);
+                } else {
+                    write_unlock(&val.to_string(), path);
+                }
             }
             log_debug("gpu", &format!("set limit backend=tensor-mali pct={} max={}", limiter, target_max));
         }
@@ -980,5 +1030,29 @@ mod tests {
             compute_game_freq_bounds(&[1_800_000], 1_800_000, 1_800_000, 50, false),
             (1_800_000, 1_800_000)
         );
+    }
+
+    #[test]
+    fn gpu_cap_write_plan_lowers_min_before_max_and_clears_mtk_fixed_opp() {
+        let devfreq_ops = plan_gpu_range_writes(300_000_000, 600_000_000, true);
+        assert_eq!(devfreq_ops.len(), 2);
+        // Min MUST be unlocked/lowered before max is capped so Performance's pinned min_freq never causes -EINVAL.
+        assert_eq!(devfreq_ops[0], ("min", 300_000_000, false));
+        assert_eq!(devfreq_ops[1], ("max", 600_000_000, true));
+
+        let unlock_ops = plan_gpu_range_writes(300_000_000, 900_000_000, false);
+        assert_eq!(unlock_ops[0], ("min", 300_000_000, false));
+        assert_eq!(unlock_ops[1], ("max", 900_000_000, false));
+
+        // When MediaTek GED upper bound is applied, fixed OPP nodes from Performance must be cleared first.
+        assert_eq!(
+            mtk_fixed_opp_clear_spec(true, false),
+            Some(("/proc/gpufreqv2/fix_target_opp_index", "-1"))
+        );
+        assert_eq!(
+            mtk_fixed_opp_clear_spec(false, true),
+            Some(("/proc/gpufreq/gpufreq_opp_freq", "0"))
+        );
+        assert_eq!(mtk_fixed_opp_clear_spec(false, false), None);
     }
 }
