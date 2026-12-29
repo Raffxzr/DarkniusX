@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,6 +60,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -76,6 +79,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -133,7 +137,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.ui.component.ZenithSlider
+import zr.darkniusx.ui.util.FreqInfoParser
+import zr.darkniusx.ui.viewmodel.FreqPreviewRow
 
 
 @Composable
@@ -760,6 +767,346 @@ fun AppsManagerSubscreen(
                                 repeat(3 - rowApps.size) {
                                     Spacer(modifier = Modifier.weight(1f).height(96.dp))
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FreqLimitSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val anyLimited = state.cpuFreqOffsetIndex > 0 || state.gpuFreqOffsetIndex > 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Live Thermal & Active Profile Context Card
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = anyLimited,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = if (anyLimited) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("speed"),
+                            contentDescription = null,
+                            tint = if (anyLimited) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.currentProfileDisplayName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.sidepanel_freq_limit_all_profiles_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest,
+                    contentColor = scheme.onSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("thermostat"),
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${state.tempCelsius}°C",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.isFreqInfoLoading && state.cpuClustersFreqInfo.isEmpty() && state.gpuFreqTableInfo == null) {
+            M3WidgetCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.sidepanel_freq_limit_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (state.freqInfoError != null && state.cpuClustersFreqInfo.isEmpty() && state.gpuFreqTableInfo == null) {
+            M3WidgetCard(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("warning"),
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = state.freqInfoError ?: stringResource(R.string.sidepanel_freq_limit_error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.primaryContainer,
+                    contentColor = scheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { state.refreshFreqInfo(force = true) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_freq_limit_retry),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+        }
+
+        SidePanelFreqLimitCard(
+            icon = "speed",
+            title = stringResource(R.string.freq_offset),
+            selectedIndex = state.cpuFreqOffsetIndex,
+            previewProvider = { idx -> FreqInfoParser.buildCpuFreqPreviews(state.cpuClustersFreqInfo, idx) },
+            onCommit = { idx -> state.updateCpuFreqOffset(idx) }
+        )
+
+        SidePanelFreqLimitCard(
+            icon = "memory",
+            title = stringResource(R.string.gpu_freq_offset),
+            selectedIndex = state.gpuFreqOffsetIndex,
+            previewProvider = { idx -> FreqInfoParser.buildGpuFreqPreviews(state.gpuFreqTableInfo, idx) },
+            onCommit = { idx -> state.updateGpuFreqOffset(idx) }
+        )
+    }
+}
+
+@Composable
+private fun SidePanelFreqLimitCard(
+    icon: String,
+    title: String,
+    selectedIndex: Int,
+    previewProvider: (Int) -> List<FreqPreviewRow>,
+    onCommit: (Int) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val labels = FreqInfoParser.OFFSET_LABELS
+    val maxIndex = (labels.size - 1).coerceAtLeast(1)
+    var sliderValue by remember(selectedIndex) {
+        mutableFloatStateOf(selectedIndex.coerceIn(0, maxIndex).toFloat())
+    }
+    val currentIndex = sliderValue.roundToInt().coerceIn(0, maxIndex)
+    val isLimited = currentIndex > 0
+    val previews = previewProvider(currentIndex)
+
+    M3WidgetCard(
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = ZXSidePanelIcons.get(icon),
+                    contentDescription = null,
+                    tint = if (isLimited) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isLimited) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                contentColor = if (isLimited) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+            ) {
+                Text(
+                    text = if (isLimited) labels[currentIndex] else stringResource(R.string.freq_limit_off_short),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        ZenithSlider(
+            value = sliderValue,
+            onValueChange = { sliderValue = it },
+            onValueChangeFinished = {
+                val snapped = sliderValue.roundToInt().coerceIn(0, maxIndex)
+                sliderValue = snapped.toFloat()
+                onCommit(snapped)
+            },
+            valueRange = 0f..maxIndex.toFloat(),
+            steps = (maxIndex - 1).coerceAtLeast(0),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val tick = if (idx == 0) stringResource(R.string.freq_limit_off_short) else label.removeSuffix("%")
+                val active = idx == currentIndex
+                Text(
+                    text = tick,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (active) scheme.primary else scheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = scheme.surfaceContainerHighest,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (previews.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.freq_limit_preview_unavailable),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    previews.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (row.isLimited) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.freq_limit_mhz_only, row.targetMhz),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = scheme.primary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.freq_limit_of_max_mhz, row.maxMhz),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.freq_limit_max_mhz, row.maxMhz),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = scheme.onSurface
+                                )
                             }
                         }
                     }
