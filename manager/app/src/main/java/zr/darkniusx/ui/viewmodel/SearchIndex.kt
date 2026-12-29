@@ -410,6 +410,15 @@ object SearchIndex {
             keywordsRes = listOf(R.string.str_logs_diagnostics, R.string.str_send_logs)
         ),
         SearchEntry(
+            id = "settings.diagnostics",
+            titleRes = R.string.diag_title,
+            summaryRes = R.string.diag_menu_desc,
+            icon = Icons.Rounded.HealthAndSafety,
+            group = SearchGroup.Settings,
+            target = SearchTarget.Route("tools/diagnostics"),
+            keywordsRes = listOf(R.string.diag_section_daemons, R.string.diag_section_conflicts, R.string.diag_section_zygisk)
+        ),
+        SearchEntry(
             id = "settings.verbose_log",
             titleRes = R.string.allow_verbose_log,
             icon = Icons.Rounded.BugReport,
@@ -926,6 +935,24 @@ object SearchIndex {
             group = SearchGroup.Tools,
             target = SearchTarget.Route("tools/apps"),
             keywordsRes = listOf(R.string.apps_action_freeze, R.string.apps_action_debloat, R.string.apps_action_restore)
+        ),
+        SearchEntry(
+            id = "tools.diagnostics",
+            titleRes = R.string.diag_title,
+            summaryRes = R.string.diag_menu_desc,
+            icon = Icons.Rounded.HealthAndSafety,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/diagnostics"),
+            keywordsRes = listOf(R.string.diag_section_daemons, R.string.diag_section_conflicts, R.string.diag_section_zygisk)
+        ),
+        SearchEntry(
+            id = "tools.backup",
+            titleRes = R.string.tools_item_unified_backup,
+            summaryRes = R.string.tools_item_unified_backup_desc,
+            icon = Icons.Outlined.Cloud,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Pager("tools"),
+            keywordsRes = listOf(R.string.str_backup_restore, R.string.str_tools_configuration_settings)
         ),
         SearchEntry(
             id = "tools.spoof",

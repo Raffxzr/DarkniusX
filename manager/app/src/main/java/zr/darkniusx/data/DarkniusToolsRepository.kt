@@ -341,6 +341,91 @@ data class SpoofImportResponse(
     val status: SpoofStatus = SpoofStatus()
 )
 
+@Serializable
+data class DiagnosticsDaemonEntry(
+    val name: String = "",
+    val running: Boolean = false,
+    val pids: List<Int> = emptyList(),
+    val enabled: Boolean? = null
+)
+
+@Serializable
+data class DiagnosticsBinderIpc(
+    @SerialName("daemon_registered") val daemonRegistered: Boolean = false,
+    @SerialName("sysdaemon_registered") val sysdaemonRegistered: Boolean = false
+)
+
+@Serializable
+data class DiagnosticsDaemons(
+    val service: DiagnosticsDaemonEntry = DiagnosticsDaemonEntry(name = "darkniusx-service"),
+    val appmonitoring: DiagnosticsDaemonEntry = DiagnosticsDaemonEntry(name = "darkniusx-appmonitoring"),
+    val thermalcore: DiagnosticsDaemonEntry = DiagnosticsDaemonEntry(name = "thermalcore"),
+    @SerialName("binder_ipc") val binderIpc: DiagnosticsBinderIpc = DiagnosticsBinderIpc()
+)
+
+@Serializable
+data class DiagnosticsConflicts(
+    @SerialName("module_installed") val moduleInstalled: Boolean = false,
+    @SerialName("azenith_installed") val azenithInstalled: Boolean = false,
+    @SerialName("azenith_active") val azenithActive: Boolean = false,
+    @SerialName("optimizer_installed") val optimizerInstalled: Boolean = false,
+    @SerialName("optimizer_active") val optimizerActive: Boolean = false
+)
+
+@Serializable
+data class DiagnosticsSpoof(
+    @SerialName("experimental_enabled") val experimentalEnabled: Boolean = false,
+    @SerialName("spoofed_app_count") val spoofedAppCount: Int = 0,
+    val zygisk: ZygiskStatus = ZygiskStatus()
+)
+
+@Serializable
+data class DiagnosticsProtectedZone(
+    val name: String = "",
+    @SerialName("zone_type") val zoneType: String = "",
+    @SerialName("temp_c") val tempC: Float? = null
+)
+
+@Serializable
+data class DiagnosticsThermalSafety(
+    @SerialName("experimental_enabled") val experimentalEnabled: Boolean = false,
+    val mode: String = "off",
+    val engaged: Boolean = false,
+    @SerialName("safety_enabled") val safetyEnabled: Boolean = true,
+    @SerialName("safety_temp_c") val safetyTempC: Int = 46,
+    @SerialName("safety_tripped") val safetyTripped: Boolean = false,
+    @SerialName("battery_temp_c") val batteryTempC: Float? = null,
+    @SerialName("cutoff_event_count") val cutoffEventCount: Int = 0,
+    @SerialName("controllable_zone_count") val controllableZoneCount: Int = 0,
+    @SerialName("protected_zones") val protectedZones: List<DiagnosticsProtectedZone> = emptyList()
+)
+
+@Serializable
+data class DiagnosticsConfigFile(
+    val name: String = "",
+    val exists: Boolean = false,
+    @SerialName("valid_json") val validJson: Boolean = true
+)
+
+@Serializable
+data class DiagnosticsConfigs(
+    @SerialName("total_checked") val totalChecked: Int = 0,
+    @SerialName("present_count") val presentCount: Int = 0,
+    @SerialName("corrupt_count") val corruptCount: Int = 0,
+    val files: List<DiagnosticsConfigFile> = emptyList()
+)
+
+@Serializable
+data class DiagnosticsReport(
+    @SerialName("overall_status") val overallStatus: String = "healthy",
+    val warnings: List<String> = emptyList(),
+    val daemons: DiagnosticsDaemons = DiagnosticsDaemons(),
+    val conflicts: DiagnosticsConflicts = DiagnosticsConflicts(),
+    val spoof: DiagnosticsSpoof = DiagnosticsSpoof(),
+    @SerialName("thermal_safety") val thermalSafety: DiagnosticsThermalSafety = DiagnosticsThermalSafety(),
+    val configs: DiagnosticsConfigs = DiagnosticsConfigs()
+)
+
 data class InstalledAppMeta(
     val packageName: String,
     val label: String,
@@ -784,6 +869,9 @@ object DarkniusToolsRepository {
 
     suspend fun thermalClearHistory(): Result<ThermalStatus> =
         executeTool(listOf("thermal", "clear-history"))
+
+    suspend fun diagnosticsStatus(): Result<DiagnosticsReport> =
+        executeTool(listOf("diagnostics", "status"))
 
     suspend fun loadInstalledApps(context: Context): List<InstalledAppMeta> =
         withContext(Dispatchers.IO) {

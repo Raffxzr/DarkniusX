@@ -16,6 +16,7 @@
 
 pub mod apps;
 pub mod cleaner;
+pub mod diagnostics;
 pub mod doze;
 pub mod experimental;
 pub mod flush;
@@ -36,7 +37,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-pub const KNOWN_TOOLS: [&str; 9] = [
+pub const KNOWN_TOOLS: [&str; 10] = [
     "lod",
     "flush",
     "cleaner",
@@ -46,6 +47,7 @@ pub const KNOWN_TOOLS: [&str; 9] = [
     "experimental",
     "spoof",
     "thermal",
+    "diagnostics",
 ];
 
 static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
@@ -262,7 +264,7 @@ pub fn wait_reload_timeout(flag: &AtomicBool, timeout: Duration) -> bool {
 pub fn execute_tool_command(args: &[String]) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal",
+            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal, diagnostics",
         );
     };
 
@@ -280,6 +282,7 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         "experimental" => experimental::handle_cli(&args[1..]),
         "spoof" => spoof::handle_cli(&args[1..]),
         "thermal" => thermal::handle_cli(&args[1..]),
+        "diagnostics" => diagnostics::handle_cli(&args[1..]),
         other => ToolResponse::err(format!("unknown tool subcommand: {other}")),
     }
 }
@@ -440,6 +443,7 @@ mod tests {
         assert!(tools.iter().any(|v| v == "experimental"));
         assert!(tools.iter().any(|v| v == "spoof"));
         assert!(tools.iter().any(|v| v == "thermal"));
+        assert!(tools.iter().any(|v| v == "diagnostics"));
         assert_eq!(dispatch_cli(&help_args), 0);
 
         let unknown_args = vec!["nonexistent".to_string()];

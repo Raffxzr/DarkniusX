@@ -511,6 +511,19 @@ fun SettingsScreen(
                                         }
                                     },
                                     {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.diagnostics") {
+                                            ExpressiveListItem(
+                                                onClick = { navController.navigate("tools/diagnostics") },
+                                                headlineContent = { Text(stringResource(R.string.diag_title)) },
+                                                supportingContent = { Text(stringResource(R.string.diag_menu_desc)) },
+                                                leadingContent = { LeadingIcon(icon = Icons.Rounded.HealthAndSafety) },
+                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                                focusKey = "settings.diagnostics",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
                                         JumpRow(activeId = jumpPulse, entryId = "settings.verbose_log") {
                                             ExpressiveSwitchItem(
                                                 icon = Icons.Rounded.BugReport,

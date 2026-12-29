@@ -122,6 +122,7 @@ import zr.darkniusx.ui.mainscreens.*
 import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.ToolsScreen
 import zr.darkniusx.ui.screens.tools.AppManagerScreen
+import zr.darkniusx.ui.screens.tools.DiagnosticsScreen
 import zr.darkniusx.ui.screens.tools.FlushScreen
 import zr.darkniusx.ui.screens.tools.LodScreen
 import zr.darkniusx.ui.screens.tools.MaintenanceScreen
@@ -1179,6 +1180,11 @@ fun MainScreen(fromTileType: String? = null) {
                     composable("tools/thermal") {
                         zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             ThermalKillerScreen(navController)
+                        }
+                    }
+                    composable("tools/diagnostics") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            DiagnosticsScreen(navController)
                         }
                     }
                 }

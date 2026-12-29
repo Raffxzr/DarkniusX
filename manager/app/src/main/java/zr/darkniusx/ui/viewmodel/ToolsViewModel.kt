@@ -33,6 +33,7 @@ import zr.darkniusx.data.AndroidUserInfo
 import zr.darkniusx.data.AppsListResponse
 import zr.darkniusx.data.CleanerStatus
 import zr.darkniusx.data.DarkniusToolsRepository
+import zr.darkniusx.data.DiagnosticsReport
 import zr.darkniusx.data.DozeStatus
 import zr.darkniusx.data.ExperimentalStatus
 import zr.darkniusx.data.FlushStatus
@@ -62,6 +63,8 @@ class ToolsViewModel : ViewModel() {
     var spoofStatus by mutableStateOf<SpoofStatus?>(null)
         private set
     var thermalStatus by mutableStateOf<ThermalStatus?>(null)
+        private set
+    var diagnosticsReport by mutableStateOf<DiagnosticsReport?>(null)
         private set
     var appsUsers by mutableStateOf<List<AndroidUserInfo>>(emptyList())
         private set
@@ -237,6 +240,10 @@ class ToolsViewModel : ViewModel() {
 
     fun updateThermal(status: ThermalStatus) {
         thermalStatus = status
+    }
+
+    fun updateDiagnostics(report: DiagnosticsReport) {
+        diagnosticsReport = report
     }
 
     fun updateAppsUsers(users: List<AndroidUserInfo>) {
