@@ -235,7 +235,7 @@ fun ScreenWrapper(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = animatedDimAlpha }
+                .graphicsLayer { alpha = if (shouldRunDepthEffects) animatedDimAlpha else 0f }
                 .background(dimColor)
         )
     }

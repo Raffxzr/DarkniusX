@@ -120,15 +120,17 @@ object FreqInfoParser {
     fun loadFreqInfo(): Pair<List<CpuClusterFreqInfo>, GpuFreqTableInfo?> {
         val parsed = runCatching {
             val res = Shell.cmd("/data/adb/modules/DarkniusX/system/bin/darkniusx-service --freq-info").exec()
-            val raw = res.out.joinToString("\n").trim()
-            if (res.isSuccess && raw.startsWith("{")) {
-                parseFreqInfoJson(raw)
+            val jsonLine = res.out.asReversed()
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("{") && it.endsWith("}") }
+            if (res.isSuccess && jsonLine != null) {
+                parseFreqInfoJson(jsonLine)
             } else {
                 null
             }
         }.getOrNull()
 
-        if (parsed != null) {
+        if (parsed != null && (parsed.first.isNotEmpty() || parsed.second != null)) {
             return parsed
         }
 
