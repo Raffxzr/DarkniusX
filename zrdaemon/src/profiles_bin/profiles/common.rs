@@ -39,6 +39,11 @@
 use crate::profiles_bin::utils::*;
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
+
+/// Boot-time snapshot of `/dev/cpuctl/*/{cpu.shares,cpu.weight}` captured once
+/// before Performance elevates game CFS shares, so Balanced restores stock values.
+static INITIAL_CGROUP_SHARES: OnceLock<Vec<(String, String)>> = OnceLock::new();
 
 /// CPU frequency target for the profile.
 #[derive(Clone, Copy)]
@@ -90,6 +95,8 @@ pub struct CommonTweaks {
     pub uclamp_top_latency_sensitive: &'static str,
     /// `/dev/cpuctl/foreground/cpu.uclamp.min`
     pub uclamp_fg_min: &'static str,
+    /// `/dev/cpuctl/foreground/cpu.uclamp.max`
+    pub uclamp_fg_max: &'static str,
     /// `/dev/cpuctl/{background,system-background}/cpu.uclamp.max`
     pub uclamp_bg_max: &'static str,
     /// Whether `stune` and `cpuctl` (`uclamp`) nodes are locked `0444`.
@@ -100,6 +107,10 @@ pub struct CommonTweaks {
     /// LITTLE cluster (`policy0/related_cpus`) when `true` (performance & eco),
     /// or restore them to all present CPUs when `false` (balanced).
     pub restrict_bg_cpuset: bool,
+    /// Enable 100% CPU contention guard (Performance): boost `top-app` CFS
+    /// shares/weight, throttle `background` shares/weight, and tighten the
+    /// background cpuset to a 2-core LITTLE subset when LITTLE has >2 cores.
+    pub cpu_contention_guard: bool,
     /// `/sys/module/battery_saver/parameters/enabled`, numeric form (`0`/`1`)
     pub battery_saver: &'static str,
     /// The same value in boolean form (`N`/`Y`) for non-numeric nodes.
@@ -163,7 +174,11 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
             &format!("{}/cpu.uclamp.min", cpuctl_fg),
             lock_sg,
         );
-        write_unlock_core("max", &format!("{}/cpu.uclamp.max", cpuctl_fg), lock_sg);
+        write_unlock_core(
+            tweaks.uclamp_fg_max,
+            &format!("{}/cpu.uclamp.max", cpuctl_fg),
+            lock_sg,
+        );
         write_unlock_core("0", &format!("{}/cpu.uclamp.latency_sensitive", cpuctl_fg), lock_sg);
     }
     for group in &["background", "system-background"] {
@@ -175,12 +190,22 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         }
     }
 
+    // CFS CPU shares / weight contention guard: under 100% CPU saturation,
+    // uclamp steers frequency/placement while cpu.shares/cpu.weight decides
+    // actual scheduler time-slice allocation between cgroups.
+    apply_cgroup_cfs_shares(tweaks.cpu_contention_guard, lock_sg);
+
     // cpuset cluster masking (adopted from Uperf): isolate background and
-    // system-background tasks to the LITTLE cluster in Performance (so they do
-    // not steal big/prime core cycles mid-game) and Eco (so they do not wake
-    // high-power clusters), and restore full masks in Balanced.
-    let (all_cpus, little_cpus) = resolve_cpuset_masks();
-    let bg_cpus = if tweaks.restrict_bg_cpuset { &little_cpus } else { &all_cpus };
+    // system-background tasks to a tight 2-core LITTLE subset in Performance
+    // (freeing remaining LITTLE + BIG/Prime cores for the game), the full
+    // LITTLE cluster in Eco, and restore all present CPUs in Balanced.
+    let (all_cpus, little_ids) = resolve_cpuset_masks();
+    let bg_cpus = if tweaks.restrict_bg_cpuset {
+        compute_bg_cpuset_subset(&little_ids, tweaks.cpu_contention_guard)
+            .unwrap_or_else(|| "0-1".to_string())
+    } else {
+        all_cpus.clone()
+    };
     for group in &["top-app", "foreground"] {
         let path = format!("/dev/cpuset/{}/cpus", group);
         if Path::new(&path).exists() {
@@ -195,9 +220,9 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
         let path = format!("/dev/cpuset/{}/cpus", group);
         if Path::new(&path).exists() {
             if tweaks.restrict_bg_cpuset {
-                write_lock(bg_cpus, &path);
+                write_lock(&bg_cpus, &path);
             } else {
-                write_unlock(bg_cpus, &path);
+                write_unlock(&bg_cpus, &path);
             }
         }
     }
@@ -288,13 +313,10 @@ pub fn clear_background_apps_if_enabled() {
     }
 }
 
-/// Resolve `(all_cpus, little_cpus)` in kernel cpulist format (e.g. `("0-7", "0-3")`).
-///
-/// Reads `/sys/devices/system/cpu/present` (falling back to `possible`, then `"0-7"`)
-/// for `all_cpus`, and `/sys/devices/system/cpu/cpufreq/policy0/related_cpus` for the
-/// LITTLE cluster (converting space-separated core IDs into `"first-last"` when
-/// contiguous or comma-separated `"0,1,2,3"` otherwise).
-fn resolve_cpuset_masks() -> (String, String) {
+/// Resolve `(all_cpus, little_core_ids)` where `all_cpus` is in kernel cpulist
+/// format (e.g. `"0-7"`) and `little_core_ids` is the sorted unique list of
+/// LITTLE cluster CPU IDs from `policy0/related_cpus`.
+fn resolve_cpuset_masks() -> (String, Vec<u32>) {
     let all_cpus = fs::read_to_string("/sys/devices/system/cpu/present")
         .or_else(|_| fs::read_to_string("/sys/devices/system/cpu/possible"))
         .map(|s| s.trim().to_string())
@@ -302,30 +324,168 @@ fn resolve_cpuset_masks() -> (String, String) {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "0-7".to_string());
 
-    let little_cpus = fs::read_to_string("/sys/devices/system/cpu/cpufreq/policy0/related_cpus")
+    let little_ids = fs::read_to_string("/sys/devices/system/cpu/cpufreq/policy0/related_cpus")
         .ok()
-        .and_then(|raw| {
-            let mut ids: Vec<u32> = raw
-                .split_whitespace()
-                .filter_map(|tok| tok.parse::<u32>().ok())
-                .collect();
-            ids.sort_unstable();
-            ids.dedup();
-            match (ids.first(), ids.last()) {
-                (Some(&first), Some(_)) if ids.len() == 1 => Some(first.to_string()),
-                (Some(&first), Some(&last)) if (last - first + 1) as usize == ids.len() => {
-                    Some(format!("{}-{}", first, last))
-                }
-                (Some(_), Some(_)) => Some(
-                    ids.iter()
-                        .map(|n| n.to_string())
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ),
-                _ => None,
-            }
-        })
-        .unwrap_or_else(|| "0-3".to_string());
+        .map(|raw| parse_cpu_ids(&raw))
+        .filter(|ids| !ids.is_empty())
+        .unwrap_or_else(|| vec![0, 1, 2, 3]);
 
-    (all_cpus, little_cpus)
+    (all_cpus, little_ids)
+}
+
+/// Parse space-, comma-, or range-separated CPU IDs (e.g. `"0 1 2 3"` or `"0-5"`).
+pub fn parse_cpu_ids(raw: &str) -> Vec<u32> {
+    let mut ids = Vec::new();
+    for token in raw.split(|c: char| c.is_whitespace() || c == ',') {
+        let tok = token.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        if let Some((start_s, end_s)) = tok.split_once('-') {
+            if let (Ok(start), Ok(end)) = (start_s.trim().parse::<u32>(), end_s.trim().parse::<u32>()) {
+                if start <= end && (end - start) <= 128 {
+                    ids.extend(start..=end);
+                }
+            }
+        } else if let Ok(id) = tok.parse::<u32>() {
+            ids.push(id);
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Format sorted CPU IDs into compact Linux cpulist notation (`"0"`, `"0-3"`, or `"0,2,4"`).
+pub fn format_cpu_list(ids: &[u32]) -> Option<String> {
+    let (&first, &last) = (ids.first()?, ids.last()?);
+    if ids.len() == 1 {
+        Some(first.to_string())
+    } else if (last - first + 1) as usize == ids.len() {
+        Some(format!("{}-{}", first, last))
+    } else {
+        Some(
+            ids.iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        )
+    }
+}
+
+/// Compute the background cpuset string from LITTLE cluster core IDs.
+/// When `tight` is true (Performance contention guard) and the LITTLE cluster
+/// has more than 2 cores (e.g. 6+2 or 4+4), caps background tasks to the first
+/// 2 LITTLE cores so the remaining LITTLE + BIG/Prime cores stay uncontested.
+pub fn compute_bg_cpuset_subset(little_ids: &[u32], tight: bool) -> Option<String> {
+    if little_ids.is_empty() {
+        return None;
+    }
+    if tight && little_ids.len() > 2 {
+        format_cpu_list(&little_ids[..2])
+    } else {
+        format_cpu_list(little_ids)
+    }
+}
+
+/// Return target `(cpu.shares, cpu.weight)` values for each cgroup during Performance.
+pub fn perf_cgroup_share_targets(group: &str) -> Option<(&'static str, &'static str)> {
+    match group {
+        "top-app" => Some(("20480", "10000")),
+        "foreground" => Some(("4096", "800")),
+        "background" | "system-background" => Some(("128", "20")),
+        _ => None,
+    }
+}
+
+fn snapshot_cgroup_shares() {
+    INITIAL_CGROUP_SHARES.get_or_init(|| {
+        let mut entries = Vec::new();
+        for group in &["top-app", "foreground", "background", "system-background"] {
+            for knob in &["cpu.shares", "cpu.weight"] {
+                let path = format!("/dev/cpuctl/{}/{}", group, knob);
+                if let Ok(raw) = fs::read_to_string(&path) {
+                    let trimmed = raw.trim();
+                    if !trimmed.is_empty() {
+                        entries.push((path, trimmed.to_string()));
+                    }
+                }
+            }
+        }
+        entries
+    });
+}
+
+fn apply_cgroup_cfs_shares(enable_guard: bool, lock: bool) {
+    snapshot_cgroup_shares();
+    if enable_guard {
+        for group in &["top-app", "foreground", "background", "system-background"] {
+            let Some((shares, weight)) = perf_cgroup_share_targets(group) else {
+                continue;
+            };
+            let shares_path = format!("/dev/cpuctl/{}/cpu.shares", group);
+            if Path::new(&shares_path).exists() {
+                write_unlock_core(shares, &shares_path, lock);
+            }
+            let weight_path = format!("/dev/cpuctl/{}/cpu.weight", group);
+            if Path::new(&weight_path).exists() {
+                write_unlock_core(weight, &weight_path, lock);
+            }
+        }
+    } else if let Some(entries) = INITIAL_CGROUP_SHARES.get() {
+        for (path, val) in entries {
+            write_unlock(val, path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cpu_ids_handles_spaces_ranges_and_commas() {
+        assert_eq!(parse_cpu_ids("0 1 2 3 4 5"), vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(parse_cpu_ids("0-3"), vec![0, 1, 2, 3]);
+        assert_eq!(parse_cpu_ids("0,2,4,2"), vec![0, 2, 4]);
+        assert!(parse_cpu_ids("").is_empty());
+    }
+
+    #[test]
+    fn compute_bg_cpuset_subset_protects_2_core_minimum_and_tightens_large_little_clusters() {
+        // 6+2 SoC (e.g. Helio G99 / MT6789): policy0 = 0-5
+        let six_little = vec![0, 1, 2, 3, 4, 5];
+        assert_eq!(compute_bg_cpuset_subset(&six_little, true).as_deref(), Some("0-1"));
+        assert_eq!(compute_bg_cpuset_subset(&six_little, false).as_deref(), Some("0-5"));
+
+        // 4+4 / 4+3+1 SoC: policy0 = 0-3
+        let four_little = vec![0, 1, 2, 3];
+        assert_eq!(compute_bg_cpuset_subset(&four_little, true).as_deref(), Some("0-1"));
+        assert_eq!(compute_bg_cpuset_subset(&four_little, false).as_deref(), Some("0-3"));
+
+        // 2+6 SoC: policy0 = 0-1 (stays at 2 cores so system services do not stall)
+        let two_little = vec![0, 1];
+        assert_eq!(compute_bg_cpuset_subset(&two_little, true).as_deref(), Some("0-1"));
+
+        // Single-core edge case and non-contiguous cores
+        assert_eq!(compute_bg_cpuset_subset(&[0], true).as_deref(), Some("0"));
+        assert_eq!(compute_bg_cpuset_subset(&[0, 2, 4], true).as_deref(), Some("0,2"));
+        assert_eq!(compute_bg_cpuset_subset(&[], true), None);
+    }
+
+    #[test]
+    fn perf_cgroup_share_targets_prioritize_top_app_over_foreground_and_background() {
+        let (top_s, top_w) = perf_cgroup_share_targets("top-app").unwrap();
+        let (fg_s, fg_w) = perf_cgroup_share_targets("foreground").unwrap();
+        let (bg_s, bg_w) = perf_cgroup_share_targets("background").unwrap();
+        let (sbg_s, sbg_w) = perf_cgroup_share_targets("system-background").unwrap();
+
+        assert!(top_s.parse::<u32>().unwrap() > fg_s.parse::<u32>().unwrap());
+        assert!(fg_s.parse::<u32>().unwrap() > bg_s.parse::<u32>().unwrap());
+        assert_eq!(bg_s, sbg_s);
+
+        assert!(top_w.parse::<u32>().unwrap() > fg_w.parse::<u32>().unwrap());
+        assert!(fg_w.parse::<u32>().unwrap() > bg_w.parse::<u32>().unwrap());
+        assert_eq!(bg_w, sbg_w);
+    }
 }
