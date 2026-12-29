@@ -302,22 +302,15 @@ pub fn main_daemon() -> c_int {
             ctx.profile.cur_mode as i32,
         );
         if balance_sig != ctx.last_balance_sig {
-            let in_balance_or_eco = real_screen_state
-                && (ctx.profile.cur_mode == ProfileMode::BalancedProfile
-                    || ctx.profile.cur_mode == ProfileMode::EcoMode);
-            let cpu_resetting = freqoffset == "Disabled"
-                && ctx.last_freqoffset_str() != "Disabled"
-                && ctx.last_freqoffset_str() != "Initial";
-            let gpu_resetting = gpu_freqoffset == "Disabled"
-                && ctx.last_gpu_freqoffset != "Disabled"
-                && ctx.last_gpu_freqoffset != "Initial";
-            let should_apply = in_balance_or_eco
-                && (freqoffset != "Disabled"
-                    || gpu_freqoffset != "Disabled"
-                    || cpu_resetting
-                    || gpu_resetting);
-            if should_apply {
-                crate::profiles_bin::run_detached(&["applyfreqbalance"]);
+            if let Some(cmd) = select_live_freq_reapply_cmd(
+                ctx.profile.cur_mode,
+                real_screen_state,
+                freqoffset,
+                ctx.last_freqoffset_str(),
+                gpu_freqoffset,
+                &ctx.last_gpu_freqoffset,
+            ) {
+                crate::profiles_bin::run_detached(&[cmd]);
             }
             ctx.last_balance_sig = balance_sig;
         }
@@ -743,6 +736,34 @@ pub fn main_daemon() -> c_int {
     0
 }
 
+pub(crate) fn select_live_freq_reapply_cmd(
+    cur_mode: ProfileMode,
+    screen_on: bool,
+    freqoffset: &str,
+    prev_freqoffset: &str,
+    gpu_freqoffset: &str,
+    prev_gpu_freqoffset: &str,
+) -> Option<&'static str> {
+    if !screen_on {
+        return None;
+    }
+    let cmd = match cur_mode {
+        ProfileMode::BalancedProfile | ProfileMode::EcoMode => "applyfreqbalance",
+        ProfileMode::PerformanceProfile => "applyfreqgame",
+        ProfileMode::PerfCommon => return None,
+    };
+    let cpu_resetting =
+        freqoffset == "Disabled" && prev_freqoffset != "Disabled" && prev_freqoffset != "Initial";
+    let gpu_resetting = gpu_freqoffset == "Disabled"
+        && prev_gpu_freqoffset != "Disabled"
+        && prev_gpu_freqoffset != "Initial";
+    if freqoffset != "Disabled" || gpu_freqoffset != "Disabled" || cpu_resetting || gpu_resetting {
+        Some(cmd)
+    } else {
+        None
+    }
+}
+
 fn is_app_priority_enabled(ctx: &DaemonContext) -> bool {
     IS_TRUE!(ctx.opts_app_priority())
         || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
@@ -782,5 +803,132 @@ fn binder_companion_lock_watcher(lock_path: String, pipe_write: i32) {
     let signal_byte: u8 = 1;
     unsafe {
         libc::write(pipe_write, &signal_byte as *const u8 as *const _, 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_freq_reapply_runs_applyfreqgame_in_performance_for_set_and_reset() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "80",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "70",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "Disabled",
+                "70",
+            ),
+            Some("applyfreqgame")
+        );
+    }
+
+    #[test]
+    fn live_freq_reapply_runs_applyfreqbalance_in_balanced_and_eco() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::BalancedProfile,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqbalance")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::EcoMode,
+                true,
+                "Disabled",
+                "Disabled",
+                "60",
+                "Disabled",
+            ),
+            Some("applyfreqbalance")
+        );
+    }
+
+    #[test]
+    fn live_freq_reapply_skips_when_screen_off_perfcommon_or_unchanged_disabled() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                false,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerfCommon,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Initial",
+                "Disabled",
+                "Initial",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::BalancedProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
     }
 }
