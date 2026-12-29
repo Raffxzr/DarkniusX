@@ -40,8 +40,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import zr.darkniusx.data.FlushResult
+import zr.darkniusx.data.ThermalStatus
 import zr.darkniusx.ui.component.RESET_DEFAULT_MESSAGE
 import zr.darkniusx.ui.component.RESET_DEFAULT_TITLE
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
+import zr.darkniusx.ui.util.FreqInfoParser
+import zr.darkniusx.ui.viewmodel.CpuClusterFreqInfo
+import zr.darkniusx.ui.viewmodel.GpuFreqTableInfo
 
 data class SidePanelQuickTool(
     val id: String,
@@ -247,6 +254,7 @@ class ZXSidePanelStateHolder {
             add("speedometers")
             add("fpsHeader")
             add("profileSwitch")
+            add("freqLimit")
             add("refreshRate")
             add("nowPlaying")
             if (isScreenRecordSupported) add("screenRecord")
@@ -275,6 +283,7 @@ class ZXSidePanelStateHolder {
     var blurSupported by mutableStateOf(false)
     var colorMode by mutableIntStateOf(3)
     var keyColor by mutableIntStateOf(0)
+    var pageTransitionStyle by mutableStateOf(PageTransitionStyle.DEPTH_ZOOM)
 
     var liveMonitor by mutableStateOf(SidePanelLiveMonitorState())
     val floatingHudVisible: Boolean
@@ -456,7 +465,37 @@ class ZXSidePanelStateHolder {
     var onVolumeCommittedRequest: ((Int, Boolean) -> Unit)? = null
     var onQuickToolActionRequest: ((String, Boolean) -> Unit)? = null
     var isRamFlushing by mutableStateOf(false)
+    var ramFlushModeRunning by mutableStateOf<String?>(null)
+    var ramTotalMb by mutableLongStateOf(0L)
+    var ramAvailableMb by mutableLongStateOf(0L)
+    var ramUsedMb by mutableLongStateOf(0L)
+    var ramWhitelistCount by mutableIntStateOf(0)
+    var lastFlushResult by mutableStateOf<FlushResult?>(null)
+    var isRamStatusLoading by mutableStateOf(false)
+    var ramStatusError by mutableStateOf<String?>(null)
     var onRamFlushRequest: ((String) -> Unit)? = null
+    var onRefreshRamStatus: (() -> Unit)? = null
+
+    var cpuFreqOffsetIndex by mutableIntStateOf(0)
+    var gpuFreqOffsetIndex by mutableIntStateOf(0)
+    var cpuClustersFreqInfo by mutableStateOf<List<CpuClusterFreqInfo>>(emptyList())
+    var gpuFreqTableInfo by mutableStateOf<GpuFreqTableInfo?>(null)
+    var isFreqInfoLoading by mutableStateOf(false)
+    var freqInfoError by mutableStateOf<String?>(null)
+    var onCpuFreqOffsetChanged: ((Int) -> Unit)? = null
+    var onGpuFreqOffsetChanged: ((Int) -> Unit)? = null
+    var onRefreshFreqInfo: ((Boolean) -> Unit)? = null
+
+    var thermalStatus by mutableStateOf<ThermalStatus?>(null)
+    var isThermalLoading by mutableStateOf(false)
+    var isThermalMutating by mutableStateOf(false)
+    var thermalError by mutableStateOf<String?>(null)
+    var onRefreshThermalStatus: (() -> Unit)? = null
+    var onSetThermalMode: ((String) -> Unit)? = null
+    var onToggleThermalActiveGame: ((String) -> Unit)? = null
+    var onThermalRestore: (() -> Unit)? = null
+
+    var onSubscreenOpened: ((String) -> Unit)? = null
     var onAntiInterferenceChangedRequest: ((String, Boolean) -> Unit)? = null
     var onDisplayFilterChangedRequest: (() -> Unit)? = null
     var onMediaActionRequest: ((String) -> Unit)? = null
@@ -508,6 +547,15 @@ class ZXSidePanelStateHolder {
             category = "overview",
             titleRes = R.string.sidepanel_widget_profile_switch_title,
             subtitleRes = R.string.sidepanel_widget_profile_switch_desc
+        ),
+        "freqLimit" to SidePanelWidgetMeta(
+            id = "freqLimit",
+            title = "Limit Freq",
+            subtitle = "Live CPU & GPU frequency caps",
+            icon = "speed",
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_freq_limit_title,
+            subtitleRes = R.string.sidepanel_widget_freq_limit_desc
         ),
         "refreshRate" to SidePanelWidgetMeta(
             id = "refreshRate",
@@ -638,6 +686,7 @@ class ZXSidePanelStateHolder {
         screenRecFloatingIndicator = prefs.getBoolean("gs_rec_floating_indicator", true)
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
+        pageTransitionStyle = PageTransitionStyle.fromKey(prefs.getString(PREF_PAGE_TRANSITION_STYLE, null))
         customImageUri = prefs.getString("gamespace_sidepanel_image_uri", null)
         customImageScaleType = prefs.getInt("gamespace_sidepanel_image_scale", 0)
         loadWidgetLayoutPreferences()
@@ -921,6 +970,7 @@ class ZXSidePanelStateHolder {
         appsPickMode = false
         resetConfirm = null
         activeSubscreen = subscreenName
+        onSubscreenOpened?.invoke(subscreenName)
     }
 
     fun closeSubscreen() {
@@ -961,7 +1011,62 @@ class ZXSidePanelStateHolder {
                 onQuickAppsChanged?.invoke(quickApps.toList())
                 showToastRes(R.string.sidepanel_toast_shortcuts_reset, "App shortcuts reset", "restart_alt")
             }
+            "freqLimit" -> {
+                resetFreqLimits()
+            }
         }
+    }
+
+    fun updateCpuFreqOffset(index: Int) {
+        val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
+        cpuFreqOffsetIndex = clamped
+        onCpuFreqOffsetChanged?.invoke(clamped)
+    }
+
+    fun updateGpuFreqOffset(index: Int) {
+        val clamped = index.coerceIn(0, FreqInfoParser.OFFSET_LABELS.lastIndex)
+        gpuFreqOffsetIndex = clamped
+        onGpuFreqOffsetChanged?.invoke(clamped)
+    }
+
+    fun resetFreqLimits() {
+        cpuFreqOffsetIndex = 0
+        gpuFreqOffsetIndex = 0
+        onCpuFreqOffsetChanged?.invoke(0)
+        onGpuFreqOffsetChanged?.invoke(0)
+        showToastRes(
+            R.string.sidepanel_freq_limit_reset_toast,
+            "CPU & GPU frequency limits reset",
+            "restart_alt"
+        )
+    }
+
+    fun refreshFreqInfo(force: Boolean = false) {
+        onRefreshFreqInfo?.invoke(force)
+    }
+
+    fun refreshRamStatus() {
+        onRefreshRamStatus?.invoke()
+    }
+
+    fun refreshThermalStatus() {
+        onRefreshThermalStatus?.invoke()
+    }
+
+    fun setThermalMode(mode: String) {
+        if (isThermalMutating) return
+        onSetThermalMode?.invoke(mode)
+    }
+
+    fun toggleThermalActiveGame() {
+        val pkg = activeGamePackage?.trim().orEmpty()
+        if (pkg.isEmpty() || isThermalMutating) return
+        onToggleThermalActiveGame?.invoke(pkg)
+    }
+
+    fun restoreThermal() {
+        if (isThermalMutating) return
+        onThermalRestore?.invoke()
     }
 
     fun startWidgetDrag(
@@ -1196,7 +1301,11 @@ class ZXSidePanelStateHolder {
 
     fun triggerRamFlush(mode: String) {
         if (isRamFlushing) return
-        val normalized = if (mode == "aggressive") "aggressive" else "safe"
+        val normalized = when (mode.trim().lowercase()) {
+            "aggressive" -> "aggressive"
+            "extreme" -> "extreme"
+            else -> "safe"
+        }
         val callback = onRamFlushRequest
         if (callback == null) {
             showToast("RAM Flush service unavailable", "cleaning_services")

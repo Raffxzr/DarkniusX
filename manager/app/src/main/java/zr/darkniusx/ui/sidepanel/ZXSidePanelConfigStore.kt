@@ -639,6 +639,15 @@ object ZXSidePanelConfigStore {
                 titleRes = zr.darkniusx.R.string.sidepanel_widget_profile_switch_title,
                 subtitleRes = zr.darkniusx.R.string.sidepanel_widget_profile_switch_desc
             ),
+            "freqLimit" to SidePanelWidgetMeta(
+                id = "freqLimit",
+                title = "Limit Freq",
+                subtitle = "Live CPU & GPU frequency caps",
+                icon = "speed",
+                category = "overview",
+                titleRes = zr.darkniusx.R.string.sidepanel_widget_freq_limit_title,
+                subtitleRes = zr.darkniusx.R.string.sidepanel_widget_freq_limit_desc
+            ),
             "refreshRate" to SidePanelWidgetMeta(
                 id = "refreshRate",
                 title = "Refresh Rate",
