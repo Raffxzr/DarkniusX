@@ -318,6 +318,8 @@ pub struct GameState {
     pub session_pid: i32,
     pub prelaunch_until_ms: u64,
     pub prelaunched_pkg: Option<String>,
+    /// Monotonic-like epoch ms timestamp of the last game thread priority sweep.
+    pub last_prio_refresh_ms: u64,
 }
 
 /// Power-related state (screen-off grace period, App Timeout)
