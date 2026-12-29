@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Standalone `preload` binary compiling only pure `std` + `libc` modules without
-//! Android FFI, so `cargo test --bin preload` and `tests/preload_diff.sh` run on Linux hosts and Termux.
+//! Lightweight standalone test binary for `preload` (Stage 2 differential harness).
+//!
+//! Compiles only the pure `std + libc` preload modules without pulling in
+//! Android-only `liblog` / bionic system-property FFI, so `cargo test --bin preload`
+//! and `tests/preload_diff.sh` work on plain Linux hosts as well as Termux.
 
 #[path = "preload/cli.rs"]
 mod cli;
@@ -49,7 +51,7 @@ fn main() {
         .and_then(|n| n.to_str())
         .unwrap_or("");
 
-    let rc = if matches!(prog, "sys.darkniusx-preloadbin" | "darkniusx-preloadbin" | "preloadbin" | "vmtouch") {
+    let rc = if matches!(prog, "darkniusx-preloadbin" | "preloadbin" | "vmtouch") {
         cli::run_cli(&args[1..], cli::CliMode::StrictCompat)
     } else if args.get(1).and_then(|s| s.to_str()) == Some("preload") {
         cli::run_cli(&args[2..], cli::CliMode::Subcommand)

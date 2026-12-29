@@ -29,6 +29,7 @@ fn profile_mode_name(mode: ProfileMode) -> &'static str {
     }
 }
 
+// Called from profile.rs via crate::config::state::save_daemon_state
 pub fn save_daemon_state(ctx: &crate::core::DaemonContext) {
     let content = format!(
         "saved_renderer={}\n\
@@ -127,11 +128,10 @@ pub fn restore_daemon_state(ctx: &mut crate::core::DaemonContext) {
 
     fileops::remove_file_best_effort(DAEMON_STATE_FILE);
 
-    log_info!("state", "state restored renderer={} refresh={} mode={} bypass={} bypass_charging={} pixel_lod_applied={}",
+    log_info!("state", "state restored renderer={} refresh={} mode={} bypass={} bypass_charging={}",
         ctx.saved_renderer_str(), ctx.display.saved_refresh_rate,
         profile_mode_name(ctx.profile.cur_mode),
         if ctx.bypass.bypass_applied { 1 } else { 0 },
-        ctx.opts_bypass_charging(),
-        if ctx.render.pixel_lod_applied { 1 } else { 0 }
+        ctx.opts_bypass_charging()
     );
 }

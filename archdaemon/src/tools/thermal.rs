@@ -797,28 +797,40 @@ impl ThermalPlatform for LiveThermalPlatform {
     }
 
     fn is_thermalcore_running(&self) -> bool {
-        !find_matching_pids(THERMALCORE_PROC_NAME).is_empty()
+        !crate::thermalcore_bin::loop_pids().is_empty()
+            || !find_matching_pids(THERMALCORE_PROC_NAME).is_empty()
     }
 
     fn stop_thermalcore(&mut self) -> Result<(), String> {
-        let pids = find_matching_pids(THERMALCORE_PROC_NAME);
+        let mut pids = crate::thermalcore_bin::loop_pids();
+        pids.extend(find_matching_pids(THERMALCORE_PROC_NAME));
+        pids.sort_unstable();
+        pids.dedup();
         if pids.is_empty() {
             return Ok(());
         }
-        for pid in pids {
-            let _ = unsafe { libc::kill(pid, libc::SIGTERM) };
+        for pid in &pids {
+            let _ = unsafe { libc::kill(*pid, libc::SIGTERM) };
         }
         for _ in 0..10 {
             thread::sleep(Duration::from_millis(50));
-            if find_matching_pids(THERMALCORE_PROC_NAME).is_empty() {
+            if crate::thermalcore_bin::loop_pids().is_empty()
+                && find_matching_pids(THERMALCORE_PROC_NAME).is_empty()
+            {
                 return Ok(());
             }
         }
-        for pid in find_matching_pids(THERMALCORE_PROC_NAME) {
+        let mut remaining = crate::thermalcore_bin::loop_pids();
+        remaining.extend(find_matching_pids(THERMALCORE_PROC_NAME));
+        remaining.sort_unstable();
+        remaining.dedup();
+        for pid in remaining {
             let _ = unsafe { libc::kill(pid, libc::SIGKILL) };
         }
         thread::sleep(Duration::from_millis(100));
-        if find_matching_pids(THERMALCORE_PROC_NAME).is_empty() {
+        if crate::thermalcore_bin::loop_pids().is_empty()
+            && find_matching_pids(THERMALCORE_PROC_NAME).is_empty()
+        {
             Ok(())
         } else {
             Err("darkniusx-thermalcore still running after SIGKILL".to_string())

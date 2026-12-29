@@ -25,7 +25,6 @@ pub mod size;
 pub mod stats;
 pub mod walker;
 
-use crate::shell::execute_command;
 use crate::{log_debug, log_preload, log_warn};
 
 use std::fs;
@@ -54,7 +53,9 @@ impl PreloadObserver for DaemonPreloadObserver {
     }
 }
 
-/// Preload a package's arm64 libs (or APK fallback) in-process via SIGBUS-safe `pread`.
+// ---------------------------------------------------------------------------
+// GamePreload (native in-process execution, SIGBUS-safe Pread strategy)
+// ---------------------------------------------------------------------------
 #[allow(non_snake_case)]
 pub fn GamePreload(package: &str) {
     std::thread::sleep(std::time::Duration::from_secs(5));
@@ -64,9 +65,17 @@ pub fn GamePreload(package: &str) {
         return;
     }
 
-    let apk_path = match execute_command(&format!(
-        "cmd package path {package} | head -n1 | cut -d: -f2"
-    )) {
+    let apk_path = match crate::rbinder::shell_command_capture("package", &["path", package])
+        .filter(|r| r.exit_code == 0)
+        .map(|r| r.output)
+        .or_else(|| crate::shell::capture_tool("cmd", &["package", "path", package]))
+        .and_then(|out| {
+            out.lines()
+                .next()
+                .map(|l| l.trim().trim_start_matches("package:").trim().to_string())
+        })
+        .filter(|p| !p.is_empty())
+    {
         Some(p) => p,
         None => {
             log_warn!("preload", "apk path lookup failed pkg={package}");

@@ -27,7 +27,14 @@ cleanup_modules() {
         resetprop --delete "$prop" 2>/dev/null
     done
 
-    for prop in persist.sys.rynx.learning_enabled persist.sys.rynx.thermalcore-bigdata.path; do
+    for prop in \
+        persist.sys.rynx.learning_enabled \
+        persist.sys.rynx.thermalcore-bigdata.path \
+        persist.sys.rynx.thermal_path \
+        persist.sys.rynx.actuator \
+        persist.sys.rynx.thermalcore-debug \
+        persist.sys.rianixia.learning_enabled \
+        persist.sys.rianixia.thermalcore-bigdata.path; do
         resetprop -p --delete "$prop"
     done
 
@@ -37,7 +44,9 @@ cleanup_modules() {
 
     rm -rf \
         "/data/adb/.config/DarkniusX" \
-        "/data/data/zr.darkniusx"
+        "/data/data/zr.darkniusx" \
+        "/data/local/tmp/darkniusx_screenrec" \
+        "/data/local/tmp/darkniusx_gamelist"
 
     for dir in "/data/adb/ap/bin" "/data/adb/ksu/bin"; do
         rm -rf "$dir/dx"
@@ -46,9 +55,10 @@ cleanup_modules() {
 }
 
 if [ -f /data/adb/modules/DarkniusX/disable ]; then
-    cat /data/adb/modules/DarkniusX/module.prop.orig > /data/adb/modules/DarkniusX/module.prop
-    rm /data/adb/service.d/.darkniusx_cleanup.sh
+    [ -f /data/adb/modules/DarkniusX/module.prop.orig ] && \
+        cp -f /data/adb/modules/DarkniusX/module.prop.orig /data/adb/modules/DarkniusX/module.prop
+    rm -f /data/adb/service.d/.darkniusx_cleanup.sh
 elif [ ! -d /data/adb/modules/DarkniusX ]; then
     cleanup_modules
-    rm /data/adb/service.d/.darkniusx_cleanup.sh
+    rm -f /data/adb/service.d/.darkniusx_cleanup.sh
 fi

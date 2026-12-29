@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,24 +15,20 @@
 //! Core types shared across the daemon.
 
 use archconfig::DarkniusConfig;
+use std::collections::HashMap;
+use std::os::raw::c_int;
+
+pub const MAX_GAME_PIDS: usize = 8;
+
+pub const LOG_TAG: &str = "DarkniusX";
+pub const LOG_TAG_PROFILE: &str = "DarkniusX_Profiles";
+pub const NOTIFY_TITLE: &str = "DarkniusX";
+
 pub const CONFIG_ROOT: &str = archconfig::CONFIG_ROOT;
 pub const API_DIR: &str = archconfig::API_DIR;
 pub const TOOLS_DIR: &str = archconfig::TOOLS_DIR;
-use std::os::raw::c_int;
 
-pub const MAX_DATA_LENGTH: usize = 2048;
-pub const MAX_COMMAND_LENGTH: usize = 600;
-pub const MAX_OUTPUT_LENGTH: usize = 256;
-pub const MAX_PATH_LENGTH: usize = 256;
-pub const MAX_LINE: usize = 512;
-pub const MAX_PACKAGE: usize = 128;
-pub const MAX_GAME_PIDS: usize = 8;
-
-pub const NOTIFY_TITLE: &str = "DarkniusX";
-pub const LOG_TAG: &str = "DarkniusX";
-pub const LOG_TAG_PROFILE: &str = "DarkniusX_Profiles";
-
-pub const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/API/.lock";
+pub const LOCK_FILE: &str = "/data/adb/.config/DarkniusX/.lock";
 pub const LOG_FILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusX.log";
 pub const LOG_VFILE: &str = "/data/adb/.config/DarkniusX/debug/DarkniusXVerbose.log";
 pub const LOG_FILE_PRELOAD: &str = "/data/adb/.config/DarkniusX/preload/DarkniusXPR.log";
@@ -42,27 +37,23 @@ pub const LOG_MAX_BYTES: usize = 512 * 1024;
 pub const LOG_KEEP_FILES: i32 = 2;
 
 pub const PROFILE_MODE: &str = "/data/adb/.config/DarkniusX/API/current_profile";
-pub const PROFILE_MODE_APP: &str = "/data/data/zr.darkniusx/API/current_profile";
 pub const GAME_INFO: &str = "/data/adb/.config/DarkniusX/API/gameinfo";
-pub const GAME_INFO_APP: &str = "/data/data/zr.darkniusx/API/gameinfo";
 pub const GAMELIST: &str = "/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json";
 pub const GAMELIST_APP: &str = "/data/data/zr.darkniusx/API/darkniusxApplist.json";
 pub const DAEMON_MODES: &str = "/data/adb/.config/DarkniusX/API/current_modes";
-pub const DAEMON_MODES_APP: &str = "/data/data/zr.darkniusx/API/current_modes";
 pub const MODULE_PROP: &str = "/data/adb/modules/DarkniusX/module.prop";
-pub const MODULE_UPDATE: &str = "/data/adb/modules/DarkniusX/update";
-pub const MODULE_REMOVE: &str = "/data/adb/modules/DarkniusX/remove";
 pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/DarkniusX/bypasschgconfig";
-pub const APP_MONITOR_FILE: &str = "/data/adb/.config/DarkniusX/app_status";
+pub const SYSTEM_STATUS_FILE: &str = "/data/adb/.config/DarkniusX/API/system_status";
 pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/DarkniusX/daemon_state";
-pub const JAVA_LOCK_PATH: &str = "/data/adb/.config/DarkniusX/java.lock";
+pub const BINDER_COMPANION_LOCK_PATH: &str = "/data/adb/.config/DarkniusX/binder_companion.lock";
 pub const PRELAUNCH_FILE: &str = "/data/adb/.config/DarkniusX/prelaunch";
 
-pub const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
-
 pub const MY_PATH: &str =
-    "PATH=/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
+    "/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
 
+// ---------------------------------------------------------------------------
+// Helper macros (operate on &str)
+// ---------------------------------------------------------------------------
 #[macro_export]
 macro_rules! IS_TRUE {
     ($v:expr) => {
@@ -84,6 +75,9 @@ macro_rules! IS_DEFAULT {
     };
 }
 
+// ---------------------------------------------------------------------------
+// LogLevel
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum LogLevel {
@@ -106,6 +100,9 @@ impl LogLevel {
     }
 }
 
+// ---------------------------------------------------------------------------
+// ProfileMode
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum ProfileMode {
@@ -136,6 +133,9 @@ impl ProfileMode {
     }
 }
 
+// ---------------------------------------------------------------------------
+// GameConfig
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct GameConfig {
     pub package: [u8; 128],
@@ -180,12 +180,16 @@ impl GameConfig {
         let n = bytes.len().min(field.len().saturating_sub(1));
         field[..n].copy_from_slice(&bytes[..n]);
         field[n] = 0;
+        // clear the rest
         for b in &mut field[n + 1..] {
             *b = 0;
         }
     }
 }
 
+// ---------------------------------------------------------------------------
+// SystemStateCache
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct SystemStateCache {
     pub focused_app: [u8; 128],
@@ -219,12 +223,16 @@ impl SystemStateCache {
         unsafe { std::str::from_utf8_unchecked(&self.focused_app[..len]) }
     }
 
+    #[cfg(test)]
     pub fn app_name_str(&self) -> &str {
         let len = self.app_name.iter().position(|&b| b == 0).unwrap_or(self.app_name.len());
         unsafe { std::str::from_utf8_unchecked(&self.app_name[..len]) }
     }
 }
 
+// ---------------------------------------------------------------------------
+// BypassNode
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct BypassNode {
     pub name: &'static str,
@@ -233,11 +241,11 @@ pub struct BypassNode {
     pub off_val: &'static str,
 }
 
-#[derive(Debug)]
-pub struct PreloadArgs {
-    pub package: [u8; 256],
-}
+// ---------------------------------------------------------------------------
+// Sub-structs for DaemonContext (modularity)
+// ---------------------------------------------------------------------------
 
+/// Display-related state (screen, refresh rate, zen mode)
 #[derive(Debug, Clone)]
 pub struct DisplayState {
     pub prev_screen_state: i32,
@@ -255,6 +263,7 @@ impl Default for DisplayState {
     }
 }
 
+/// Profile-related state (current mode, saved renderer)
 #[derive(Debug, Clone)]
 pub struct ProfileState {
     pub cur_mode: ProfileMode,
@@ -272,11 +281,18 @@ impl Default for ProfileState {
     }
 }
 
+/// Standby charging state
 #[derive(Debug, Clone)]
 pub struct BypassState {
     pub bypass_applied: bool,
     /// Session target battery percentage locked at the start of a charging game session (-1 when inactive).
     pub target_level: i32,
+    /// Temporary per-session standby charge override set from Sidepanel.
+    /// Does not modify global `config.json` or per-app `applist.json`; cleared automatically
+    /// whenever the active game session ends or switches to another package.
+    pub session_override: Option<bool>,
+    /// Package name that owns `session_override`.
+    pub session_pkg: Option<String>,
 }
 
 impl Default for BypassState {
@@ -284,20 +300,27 @@ impl Default for BypassState {
         Self {
             bypass_applied: false,
             target_level: -1,
+            session_override: None,
+            session_pkg: None,
         }
     }
 }
 
+/// Game-related state (detected game, PIDs)
 #[derive(Debug, Clone, Default)]
 pub struct GameState {
     pub gamestart: Option<String>,
     pub active_app_name: Option<String>,
     pub game_pids: [i32; MAX_GAME_PIDS],
     pub game_pid_count: i32,
+    /// pid of the sysdaemon-owned session (the pid that triggered
+    /// gameinfo); 0 when no session / prelaunch only.
+    pub session_pid: i32,
     pub prelaunch_until_ms: u64,
     pub prelaunched_pkg: Option<String>,
 }
 
+/// Power-related state (screen-off grace period, App Timeout)
 #[derive(Debug, Clone)]
 pub struct PowerState {
     pub grace_period_active: bool,
@@ -321,7 +344,7 @@ impl Default for PowerState {
     }
 }
 
-/// Snapshot of a package's pre-existing GameManager state before AZenith modifies it.
+/// Snapshot of a package's pre-existing GameManager state before DarkniusX modifies it.
 #[derive(Debug, Clone, Default)]
 pub struct GameSnapshot {
     pub parsed_ok: bool,
@@ -335,6 +358,7 @@ pub struct GameSnapshot {
     pub prev_device_config: Option<String>,
 }
 
+/// Renderer/resolution state
 #[derive(Debug, Clone, Default)]
 pub struct RenderState {
     pub has_applied_renderer: bool,
@@ -343,28 +367,39 @@ pub struct RenderState {
     pub used_legacy_fallback: bool,
     pub used_downscale_cmd: bool,
     pub is_restarting_renderer: bool,
-    /// Set once the manual-mode sidepanel has been broadcast for the active game; cleared on game change.
+    /// True once the manual-mode sidepanel has been broadcast for the
+    /// active game; reset whenever the tracked game changes or is dropped.
     pub manual_sidepanel_shown: bool,
     /// Tracks the last package for which initial resolution SDK info was logged.
     pub last_resolution_log_pkg: Option<String>,
+    /// Pre-apply game mode/config snapshot for safe restoration.
     pub resolution_snapshot: Option<GameSnapshot>,
+    /// Tracks which renderer each live game PID was already started with so
+    /// switching back to a still-running game skips redundant force-stop/restarts.
+    pub applied_renderer_by_pid: HashMap<i32, String>,
 }
 
+// ---------------------------------------------------------------------------
+// DaemonContext
+// ---------------------------------------------------------------------------
 #[derive(Debug, Clone)]
 pub struct DaemonContext {
     pub is_initialize_complete: bool,
     pub dnd_enabled: bool,
     pub need_profile_checkup: bool,
     pub pid_retries: i32,
-    pub java_lock_path: String,
+    pub binder_companion_lock_path: String,
     pub config: DarkniusConfig,
     pub last_freqoffset: [u8; crate::android_ffi::PROP_VALUE_MAX],
-    /// Last `(freqoffset, screen, profile)` signature to run `applyfreqbalance` only on transitions.
+    /// Signature of the inputs that dictate whether `applyfreqbalance` must be
+    /// re-applied (freqoffset value, screen state, profile mode). Used to turn
+    /// the old per-tick fork into a transition-only one.
     pub last_balance_sig: String,
     pub prev_ai_state: [u8; 16],
     pub opts: GameConfig,
     pub current_system_cache: SystemStateCache,
 
+    // Composed sub-states
     pub display: DisplayState,
     pub profile: ProfileState,
     pub bypass: BypassState,
@@ -380,7 +415,7 @@ impl DaemonContext {
             dnd_enabled: false,
             need_profile_checkup: false,
             pid_retries: 0,
-            java_lock_path: JAVA_LOCK_PATH.to_string(),
+            binder_companion_lock_path: BINDER_COMPANION_LOCK_PATH.to_string(),
             config: DarkniusConfig::default(),
             last_freqoffset: [0; crate::android_ffi::PROP_VALUE_MAX],
             last_balance_sig: String::new(),
@@ -394,9 +429,11 @@ impl DaemonContext {
             power: PowerState::default(),
             render: RenderState::default(),
         };
+        // last_freqoffset = "Initial"
         let init = b"Initial";
         ctx.last_freqoffset[..init.len()].copy_from_slice(init);
         ctx.last_freqoffset[init.len()] = 0;
+        // prev_ai_state = "0"
         ctx.prev_ai_state[0] = b'0';
         ctx.prev_ai_state[1] = 0;
         ctx
@@ -460,34 +497,29 @@ impl DaemonContext {
     pub fn opts_pixel_lod(&self) -> &str {
         self.opts.field_as_str(&self.opts.pixel_lod)
     }
-
-    pub fn set_opts_field(&mut self, field: &mut [u8], value: &str) {
-        GameConfig::set_field(field, value);
-    }
 }
 
+// ---------------------------------------------------------------------------
+// Globals (mirroring context.c)
+// ---------------------------------------------------------------------------
 use std::sync::OnceLock;
 
 pub static G_GAME_CACHE: OnceLock<std::sync::RwLock<Vec<GameConfig>>> = OnceLock::new();
 pub static G_GAME_CACHE_COUNT: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
 pub static CACHE_MUTEX: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
-pub static JAVA_LOCK_PIPE_WRITE: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
-pub static JAVA_LOCK_PIPE_READ: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
-pub static JAVA_DAEMON_DIED: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+pub static BINDER_COMPANION_LOCK_PIPE_WRITE: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
+pub static BINDER_COMPANION_LOCK_PIPE_READ: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
+pub static BINDER_COMPANION_DIED: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
 pub static CUSTOM_LOG_TAG: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
 
 pub fn init_globals() {
     let _ = G_GAME_CACHE.set(std::sync::RwLock::new(Vec::new()));
     let _ = G_GAME_CACHE_COUNT.set(std::sync::atomic::AtomicI32::new(0));
     let _ = CACHE_MUTEX.set(std::sync::Mutex::new(()));
-    let _ = JAVA_LOCK_PIPE_WRITE.set(std::sync::atomic::AtomicI32::new(-1));
-    let _ = JAVA_LOCK_PIPE_READ.set(std::sync::atomic::AtomicI32::new(-1));
-    let _ = JAVA_DAEMON_DIED.set(std::sync::atomic::AtomicBool::new(false));
+    let _ = BINDER_COMPANION_LOCK_PIPE_WRITE.set(std::sync::atomic::AtomicI32::new(-1));
+    let _ = BINDER_COMPANION_LOCK_PIPE_READ.set(std::sync::atomic::AtomicI32::new(-1));
+    let _ = BINDER_COMPANION_DIED.set(std::sync::atomic::AtomicBool::new(false));
     let _ = CUSTOM_LOG_TAG.set(std::sync::Mutex::new(None));
-}
-
-pub fn game_cache() -> Option<&'static std::sync::RwLock<Vec<GameConfig>>> {
-    G_GAME_CACHE.get()
 }
 
 pub fn game_cache_count() -> i32 {
@@ -503,15 +535,15 @@ pub fn set_game_cache_count(v: i32) {
     }
 }
 
-pub fn java_daemon_died() -> bool {
-    JAVA_DAEMON_DIED
+pub fn binder_companion_died() -> bool {
+    BINDER_COMPANION_DIED
         .get()
         .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(false)
 }
 
-pub fn set_java_daemon_died(v: bool) {
-    if let Some(c) = JAVA_DAEMON_DIED.get() {
+pub fn set_binder_companion_died(v: bool) {
+    if let Some(c) = BINDER_COMPANION_DIED.get() {
         c.store(v, std::sync::atomic::Ordering::Relaxed);
     }
 }

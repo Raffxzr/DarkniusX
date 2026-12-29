@@ -21,6 +21,7 @@ need_integrity=(
 	"mainfiles/action.sh"
 	"mainfiles/cleanup.sh"
 	"mainfiles/uninstall.sh"
+	"mainfiles/sepolicy.rule"
 	"mainfiles/module.prop"
 	"mainfiles/module.banner.jpg"
 	"mainfiles/darkniusxApplist.json"
@@ -49,12 +50,7 @@ mkdir -p mainfiles/system/bin
 
 cp archdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-service mainfiles/libs/arm64-v8a/darkniusx-service 2>/dev/null || true
 cp archdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-service mainfiles/libs/armeabi-v7a/darkniusx-service 2>/dev/null || true
-cp thermalcore/target/aarch64-linux-android/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/arm64-v8a/darkniusx-thermalcore 2>/dev/null || true
-cp binprofiles/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/arm64-v8a/darkniusx-profilesettings 2>/dev/null || true
 cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/arm64-v8a/darkniusx-appmonitoring 2>/dev/null || true
-
-cp thermalcore/target/armv7-linux-androideabi/$RUST_PROFILE/rianixia-thermalcore mainfiles/libs/armeabi-v7a/darkniusx-thermalcore 2>/dev/null || true
-cp binprofiles/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-profilesettings mainfiles/libs/armeabi-v7a/darkniusx-profilesettings 2>/dev/null || true
 cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/darkniusx-appmonitoring mainfiles/libs/armeabi-v7a/darkniusx-appmonitoring 2>/dev/null || true
 
 cp "zygisk_spoof/target/aarch64-linux-android/$RUST_PROFILE/libdarkniusx_zygisk.so" mainfiles/zygisk/arm64-v8a.so

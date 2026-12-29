@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,14 +19,16 @@ use crate::core::{
 };
 use crate::io::check_running_state;
 use crate::log::{external_log, external_vlog};
-use crate::{log_error, log_fatal, log_info, log_warn};
-use crate::shell::systemv;
+use crate::{log_fatal, log_info, log_warn};
 use crate::sysprop::set;
 use crate::fileops;
 use crate::util::notify;
 
 use std::os::raw::c_int;
 
+// ---------------------------------------------------------------------------
+// handle_config_get / handle_config_set
+// ---------------------------------------------------------------------------
 pub fn handle_config_get(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].is_empty() {
         eprintln!("Usage: --config-get <KEY>");
@@ -83,12 +84,101 @@ pub fn handle_tool(args: &[String]) -> c_int {
     crate::tools::dispatch_cli(args) as c_int
 }
 
+// ---------------------------------------------------------------------------
+// handle_utility_call — former darkniusx-profilesettings commands, now
+// flags on this CLI (zx --set-governor <gov>, zx --set-render <type>, ...).
+// `arg` is "" for the no-argument commands.
+// ---------------------------------------------------------------------------
+pub fn handle_utility_call(cmd: &str, arg: &str) -> c_int {
+    use crate::profiles_bin::utility;
+    match cmd {
+        "--set-governor" | "--set-performance-governor" => utility::setsgov(arg),
+        "--set-io-scheduler" => utility::sets_io(arg),
+        "--set-mali-governor" => utility::sets_mali_gov(arg),
+        "--set-thermalcore" => utility::setthermalcore(arg),
+        "--check-mali-path" => utility::check_mali_path(),
+        "--fstrim" => utility::fstrim(),
+        "--enable-dnd" => utility::enable_dnd(),
+        "--disable-dnd" => utility::disable_dnd(),
+        "--set-refresh-rates" => utility::setrefreshrates(arg),
+        "--set-render" => utility::setrender(arg),
+        "--prefs" => {
+            crate::profiles_bin::prefs::prefsettings();
+            unsafe { libc::sync() };
+        }
+        _ => return 1,
+    }
+    0
+}
+
+/// Per-package fps rules file read by sysdaemon's fps supervisor.
+pub const FPS_RULES_PATH: &str = "/data/adb/.config/DarkniusX/debug/fps_rules";
+
+// ---------------------------------------------------------------------------
+// handle_add_rules
+// ---------------------------------------------------------------------------
+pub fn handle_add_rules(argc: i32, argv: &[&str]) -> c_int {
+    if argc < 4 || argv[2].trim().is_empty() || argv[3].trim().is_empty() {
+        eprintln!("Usage: -aR <PACKAGE> <RULE>");
+        return 1;
+    }
+    let pkg = argv[2].trim();
+    let rule_arg = argv[3].trim();
+    let rule = if rule_arg.eq_ignore_ascii_case("nouprobe") {
+        "noUprobe"
+    } else {
+        eprintln!("ERROR: unknown fps rule {rule_arg} (known: noUprobe)");
+        return 1;
+    };
+
+    let existing = std::fs::read_to_string(FPS_RULES_PATH).unwrap_or_default();
+    let mut lines: Vec<String> = existing
+        .lines()
+        .filter(|line| {
+            let mut it = line.split_whitespace();
+            it.next().is_some_and(|p| p != pkg)
+        })
+        .map(str::to_string)
+        .collect();
+    lines.push(format!("{pkg} {rule}"));
+
+    if let Some(parent) = std::path::Path::new(FPS_RULES_PATH).parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            eprintln!("ERROR: failed to create rules dir: {err}");
+            return 1;
+        }
+    }
+    if let Err(err) = std::fs::write(FPS_RULES_PATH, format!("{}\n", lines.join("\n"))) {
+        eprintln!("ERROR: failed to write fps rules: {err}");
+        return 1;
+    }
+    println!("fps rule added: {pkg} {rule}");
+    0
+}
+
+// ---------------------------------------------------------------------------
+// handle_prelaunch
+// ---------------------------------------------------------------------------
+fn is_pkg_in_applist(pkg: &str) -> bool {
+    let Ok(raw) = std::fs::read_to_string(crate::core::GAMELIST) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.as_object().map(|m| m.contains_key(pkg)))
+        .unwrap_or(false)
+}
+
 pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].trim().is_empty() {
         eprintln!("Usage: --prelaunch <PACKAGE_NAME>");
         return 1;
     }
     let pkg = argv[2].trim();
+    if !is_pkg_in_applist(pkg) {
+        eprintln!("ERROR: package '{pkg}' is not in applist");
+        return 1;
+    }
     let target = crate::core::PRELAUNCH_FILE;
     let tmp = format!("{target}.tmp");
     if let Err(e) = std::fs::write(&tmp, format!("{pkg}\n")).and_then(|_| std::fs::rename(&tmp, target)) {
@@ -97,7 +187,8 @@ pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
         return 1;
     }
 
-    // Wait for the daemon's inotify handler to apply overrides and unlink `PRELAUNCH_FILE` as ack.
+    // Wait for archdaemon's inotify handler to apply renderer/downscale/per-app overrides
+    // and unlink PRELAUNCH_FILE as acknowledgement before `am start` runs.
     let start = std::time::Instant::now();
     let timeout = std::time::Duration::from_millis(2500);
     while std::path::Path::new(target).exists() {
@@ -110,6 +201,35 @@ pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
+// ---------------------------------------------------------------------------
+// handle_generate_game_list
+// ---------------------------------------------------------------------------
+pub fn handle_generate_game_list() -> c_int {
+    match crate::gamelist::generate_game_list() {
+        Ok(Some(count)) => {
+            println!(
+                "game list generated: {count} game(s) -> {}",
+                crate::core::GAMELIST
+            );
+            0
+        }
+        Ok(None) => {
+            println!(
+                "game list already exists, skipping: {}",
+                crate::core::GAMELIST
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("ERROR: failed to generate game list: {e}");
+            1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// handle_profile
+// ---------------------------------------------------------------------------
 pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].is_empty() {
         eprintln!("ERROR: Missing profile number. Use --profile <1|2|3>");
@@ -137,6 +257,8 @@ pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
             } else {
                 set("sys.darkniusx.litemode", "0");
             }
+            // Need DaemonContext for run_profiler - but this is CLI-only
+            // For CLI, we call run_profiler with a temporary context
             let mut ctx = crate::core::DaemonContext::new();
             ctx.config = cfg;
             crate::profile::run_profiler(ProfileMode::PerformanceProfile as i32, &mut ctx);
@@ -168,6 +290,9 @@ pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
+// ---------------------------------------------------------------------------
+// handle_log
+// ---------------------------------------------------------------------------
 pub fn handle_log(argc: i32, argv: &[&str]) -> c_int {
     if argc < 5 {
         eprintln!("Usage: --log <TAG> <LEVEL> <MESSAGE>\nLevels: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR, 4=FATAL");
@@ -195,6 +320,9 @@ pub fn handle_log(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
+// ---------------------------------------------------------------------------
+// handle_verboselog
+// ---------------------------------------------------------------------------
 pub fn handle_verboselog(argc: i32, argv: &[&str]) -> c_int {
     if argc < 5 {
         eprintln!("Usage: --log <TAG> <LEVEL> <MESSAGE>\nLevels: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR, 4=FATAL");
@@ -222,13 +350,19 @@ pub fn handle_verboselog(argc: i32, argv: &[&str]) -> c_int {
     0
 }
 
+// ---------------------------------------------------------------------------
+// printversion
+// ---------------------------------------------------------------------------
 pub fn printversion() {
     println!("{}", crate::module::full_version());
 }
 
+// ---------------------------------------------------------------------------
+// print_help
+// ---------------------------------------------------------------------------
 pub fn print_help() {
     let ver = crate::module::full_version();
-    println!("DarkniusX Daemon CLI (forked from AZenith by @Zexshia)");
+    println!("DarkniusX Daemon CLI (by @Zexshia)");
     println!("Version: {}", ver);
     println!();
     println!("Usage: darkniusx-service [options]");
@@ -260,13 +394,39 @@ pub fn print_help() {
     println!("            --config-get <KEY> Read a configuration field from config.json");
     println!("            --config-set <KEY> <VAL>");
     println!("                               Update a configuration field in config.json");
+    println!("     -aR,   --add-rules <PKG> <RULE>");
+    println!("                               Add a per-package fps rule (known: noUprobe)");
+    println!("            --set-governor <GOV> Set CPU governor now (alias --set-performance-governor)");
+    println!("            --set-io-scheduler <SCHED>");
+    println!("                               Set block I/O scheduler now");
+    println!("            --set-mali-governor <GOV>");
+    println!("                               Set Mali GPU governor now");
+    println!("            --set-thermalcore <0|1>");
+    println!("                               Start/stop thermalcore daemon");
+    println!("            --check-mali-path  Print whether a Mali GPU devfreq path exists");
+    println!("            --fstrim           Trim filesystems now");
+    println!("            --enable-dnd / --disable-dnd");
+    println!("                               Toggle Do Not Disturb now");
+    println!("            --set-refresh-rates <HZ>");
+    println!("                               Apply a display refresh rate now");
+    println!("            --set-render <TYPE> Set HWUI/RenderEngine renderer now");
+    println!("            --prefs            Apply preference tweaks now");
+    println!("            --thermal-simulate <FILE>");
+    println!("                               Run thermal simulator on a trace file");
+    println!("            --thermal-replay <FILE>");
+    println!("                               Replay a thermal-decisions.jsonl log offline");
+    println!("            --thermal-train-bandit <FILE> <OUTPUT>");
+    println!("                               Build a bandit prior from replay windows");
+    println!("            --thermal-collect  Run thermal dataset collector (observe-only)");
     println!("     -pl,   --prelaunch <PKG>  Apply per-app config before launching a game");
+    println!("            --generate-game-list");
+    println!("                               Generate applist from installed game apps (first install only)");
     println!();
     println!("     preload [OPTIONS] <PATHS> Run vmtouch-compatible page-cache preloader");
     println!("                               Use 'darkniusx-service preload --help' for options");
     println!();
     println!("     tool <SUBCMD> [ARGS...]   Run DarkniusX utility tools with JSON output");
-    println!("                               Subcommands: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof");
+    println!("                               Subcommands: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal");
     println!();
     println!("     -V,    --version          Show DarkniusX current version");
     println!();
@@ -279,8 +439,13 @@ pub fn print_help() {
     println!("     darkniusx-service --help");
 }
 
+// ---------------------------------------------------------------------------
+// require_daemon_running
+// ---------------------------------------------------------------------------
 pub fn require_daemon_running() -> bool {
-    // check_running_state() acquires the lock, so true means no daemon is running.
+    // check_running_state() returns true when it can acquire the lock,
+    // i.e. when no daemon holds it (daemon not running). It returns false
+    // when the daemon holds the lock (daemon running).
     if check_running_state() {
         eprintln!("\u{1b}[31mERROR:\u{1b}[0m DarkniusX daemon is not running.\nRun: darkniusx-service --run");
         return false;
@@ -288,7 +453,11 @@ pub fn require_daemon_running() -> bool {
     true
 }
 
+// ---------------------------------------------------------------------------
+// clearlogs
+// ---------------------------------------------------------------------------
 pub fn clearlogs() {
+    // Remove debug log files matching DarkniusX*.*
     if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX/debug") {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -299,6 +468,7 @@ pub fn clearlogs() {
             }
         }
     }
+    // Remove sysmon files
     if let Ok(entries) = std::fs::read_dir("/data/adb/.config/DarkniusX") {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -310,22 +480,29 @@ pub fn clearlogs() {
         }
     }
     log_info!("cli", "cleared all log files and rotated generations");
-    systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
+    crate::shell::am_broadcast(
+        "zr.darkniusx.ACTION_MANAGE",
+        "zr.darkniusx/.receiver.ZenithReceiver",
+        &["--ez", "clearall", "true"],
+    );
 }
 
+// ---------------------------------------------------------------------------
+// restart_service
+// ---------------------------------------------------------------------------
 pub fn restart_service() -> c_int {
     if unsafe { libc::daemon(0, 0) } != 0 {
         log_fatal!("restart", "daemonize failed errno={}", std::io::Error::last_os_error());
         return 1;
     }
-    let status = systemv("/data/adb/modules/DarkniusX/system/bin/darkniusx-profilesettings restartservice");
-    if status != 0 {
-        log_error!("restart", "restart command failed exit={status}");
-        return status.max(1);
-    }
+    // Direct in-process call from this detached child: no sub-binary.
+    crate::profiles_bin::utility::restartservice();
     0
 }
 
+// ---------------------------------------------------------------------------
+// shownotifications
+// ---------------------------------------------------------------------------
 pub fn shownotifications() {
     let Ok(fp) = std::fs::File::open(PROFILE_MODE) else {
         return;
@@ -344,10 +521,20 @@ pub fn shownotifications() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// hidenotifications
+// ---------------------------------------------------------------------------
 pub fn hidenotifications() {
-    systemv("su -c \"am broadcast -a zr.darkniusx.ACTION_MANAGE -n zr.darkniusx/.receiver.ZenithReceiver --ez clearall true >/dev/null 2>&1\"");
+    crate::shell::am_broadcast(
+        "zr.darkniusx.ACTION_MANAGE",
+        "zr.darkniusx/.receiver.ZenithReceiver",
+        &["--ez", "clearall", "true"],
+    );
 }
 
+// ---------------------------------------------------------------------------
+// expose_telemetry_access
+// ---------------------------------------------------------------------------
 pub fn expose_telemetry_access() {
     let cpu_nodes = [
         "scaling_cur_freq", "cpuinfo_cur_freq",
@@ -375,26 +562,49 @@ pub fn expose_telemetry_access() {
         "cur_freq", "max_freq", "min_freq", "load", "utilization",
     ];
 
-    fileops::create_dir_all_best_effort("/data/data/zr.darkniusx/API");
+    // Never create the app data dir as root: if the manager APK is not
+    // installed yet, a root-owned /data/data/zr.darkniusx survives install
+    // on some ROMs and the app can no longer write its own data dir.
+    if std::path::Path::new("/data/data/zr.darkniusx").exists() {
+        fileops::create_dir_all_best_effort("/data/data/zr.darkniusx/API");
+    }
     fileops::create_dir_all_best_effort("/data/adb/.config/DarkniusX/API");
     archconfig::sync_mirror();
-    let mirror_pairs = [
-        ("/data/adb/.config/DarkniusX/API/current_profile", "/data/data/zr.darkniusx/API/current_profile"),
-        ("/data/adb/.config/DarkniusX/API/gameinfo", "/data/data/zr.darkniusx/API/gameinfo"),
-        ("/data/adb/.config/DarkniusX/API/current_modes", "/data/data/zr.darkniusx/API/current_modes"),
-        ("/data/adb/.config/DarkniusX/API/record_state", "/data/data/zr.darkniusx/API/record_state"),
-        ("/data/adb/.config/DarkniusX/API/current_fps", "/data/data/zr.darkniusx/API/current_fps"),
-        ("/data/adb/.config/DarkniusX/app_status", "/data/data/zr.darkniusx/API/app_status"),
-        ("/data/adb/.config/DarkniusX/gamelist/darkniusxApplist.json", "/data/data/zr.darkniusx/API/darkniusxApplist.json"),
-    ];
-    for (src, dst) in &mirror_pairs {
-        if let Ok(content) = std::fs::read_to_string(src) {
-            let _ = crate::io::write2file(dst, false, false, &content);
-        }
+    if let Ok(content) = std::fs::read_to_string(crate::core::GAMELIST) {
+        let _ = crate::io::write2file(crate::core::GAMELIST_APP, false, false, &content);
+    }
+    // Remove legacy transient IPC mirrors superseded by rsbinder services.
+    for obsolete in [
+        "/data/data/zr.darkniusx/API/current_profile",
+        "/data/data/zr.darkniusx/API/gameinfo",
+        "/data/data/zr.darkniusx/API/current_modes",
+        "/data/data/zr.darkniusx/API/record_state",
+        "/data/data/zr.darkniusx/API/screenrec_state",
+        "/data/data/zr.darkniusx/API/current_fps",
+        "/data/data/zr.darkniusx/API/system_status",
+        "/data/data/zr.darkniusx/API/rr_modes.json",
+    ] {
+        let _ = std::fs::remove_file(obsolete);
     }
     chmod("/data/data/zr.darkniusx/API", 0o777);
     chmodg("/data/data/zr.darkniusx/API/*", 0o644);
     chmodg("/data/adb/.config/DarkniusX/API/*", 0o644);
+
+    // Repair root-owned shared_prefs left behind by older sysdaemon builds so
+    // SharedPreferences (e.g. app_prefs.xml / settings.xml) remain writable.
+    if let (Ok(app_meta), Ok(sp_meta)) = (
+        std::fs::metadata("/data/data/zr.darkniusx"),
+        std::fs::metadata("/data/data/zr.darkniusx/shared_prefs"),
+    ) {
+        use std::os::unix::fs::MetadataExt;
+        if app_meta.uid() != 0 && sp_meta.uid() == 0 {
+            let owner = format!("{}:{}", app_meta.uid(), app_meta.gid());
+            crate::shell::run_tool("chown", &["-R", &owner, "/data/data/zr.darkniusx/shared_prefs"]);
+            chmod("/data/data/zr.darkniusx/shared_prefs", 0o771);
+            crate::shell::run_tool("restorecon", &["-R", "/data/data/zr.darkniusx/shared_prefs"]);
+            log_info!("cli", "repaired root-owned shared_prefs owner={owner}");
+        }
+    }
 
     for node in &cpu_nodes {
         let path = format!("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/{node}");
@@ -418,33 +628,164 @@ pub fn expose_telemetry_access() {
     log_info!("cli", "telemetry access exposed");
 }
 
+// ---------------------------------------------------------------------------
+// grant_app_permissions
+// ---------------------------------------------------------------------------
+fn binder_grant_runtime(pkg: &str, perm: &str, user_id: i32) -> bool {
+    let code = crate::codes::code(crate::codes::Q_PM_GRANT);
+    if code != 0 {
+        if let Some(svc) = crate::rbinder::service("package") {
+            if crate::rbinder::transact("package", &svc, code, |parcel| {
+                let _ = parcel.write(pkg);
+                let _ = parcel.write(perm);
+                let _ = parcel.write_i32(user_id);
+            })
+            .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    crate::shell::run_tool("pm", &["grant", pkg, perm])
+}
+
+fn binder_appops_set(pkg: &str, opstr: &str, uid: Option<i32>) -> bool {
+    // MODE_ALLOWED = 0. Op codes resolve from AppOpsManager static ints;
+    // the numeric pass-through ("10022") stays a literal.
+    let op_code: i32 = if opstr == "10022" {
+        10022
+    } else {
+        let query: &'static str = match opstr {
+            "query_all_packages" => "android.app.AppOpsManager::OP_QUERY_ALL_PACKAGES",
+            "GET_INSTALLED_APPS" => "android.app.AppOpsManager::OP_GET_INSTALLED_APPS",
+            other => crate::codes::OP_QUERIES
+                .iter()
+                .find(|(k, _)| *k == other)
+                .map(|(_, q)| *q)
+                .unwrap_or(""),
+        };
+        if query.is_empty() {
+            0
+        } else {
+            crate::codes::code(query) as i32
+        }
+    };
+    if op_code != 0 {
+        if let Some(uid) = uid {
+            let code = crate::codes::code(crate::codes::Q_APPOPS_SETMODE);
+            if code != 0 {
+                if let Some(svc) = crate::rbinder::service("appops") {
+                    if crate::rbinder::transact("appops", &svc, code, |parcel| {
+                        let _ = parcel.write_i32(op_code);
+                        let _ = parcel.write_i32(uid);
+                        let _ = parcel.write(pkg);
+                        let _ = parcel.write_i32(0);
+                    })
+                    .is_some()
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    crate::shell::run_tool("appops", &["set", pkg, opstr, "allow"])
+}
+
+fn binder_add_whitelist(pkg: &str, user_id: i32) -> bool {
+    let mut code = crate::codes::code(crate::codes::Q_DEVICEIDLE_WL);
+    if code == 0 {
+        code = crate::codes::code(crate::codes::Q_DEVICEIDLE_WL_LEGACY);
+    }
+    if code != 0 {
+        if let Some(svc) = crate::rbinder::service("deviceidle") {
+            if crate::rbinder::transact("deviceidle", &svc, code, |parcel| {
+                let pkgs = [pkg];
+                let _ = parcel.write_slice_size(Some(&pkgs));
+                for one in pkgs {
+                    let _ = parcel.write(one);
+                }
+                let _ = parcel.write_i32(user_id);
+            })
+            .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    let entry = format!("+{pkg}");
+    crate::shell::run_tool("dumpsys", &["deviceidle", "whitelist", &entry])
+}
+
 pub fn grant_app_permissions() {
-    systemv("pm grant zr.darkniusx android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.POST_NOTIFICATIONS >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.READ_MEDIA_IMAGES >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.PACKAGE_USAGE_STATS >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.BATTERY_STATS >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx android.permission.DUMP >/dev/null 2>&1");
+    let pkg = "zr.darkniusx";
+    let user_id = crate::util::current_user_id();
+    let uid = std::fs::metadata("/data/data/zr.darkniusx").ok().map(|m| {
+        use std::os::unix::fs::MetadataExt;
+        m.uid() as i32
+    });
 
-    systemv("appops set zr.darkniusx SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx WRITE_SETTINGS allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx GET_USAGE_STATS allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx RUN_IN_BACKGROUND allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1");
+    const PERMS: [&str; 9] = [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.WRITE_SECURE_SETTINGS",
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.BATTERY_STATS",
+        "android.permission.DUMP",
+        "android.permission.QUERY_ALL_PACKAGES",
+        "com.android.permission.GET_INSTALLED_APPS",
+    ];
+    for perm in PERMS {
+        binder_grant_runtime(pkg, perm, user_id);
+    }
+    const OPS: [&str; 11] = [
+        "SYSTEM_ALERT_WINDOW",
+        "WRITE_SETTINGS",
+        "GET_USAGE_STATS",
+        "RUN_IN_BACKGROUND",
+        "RUN_ANY_IN_BACKGROUND",
+        "ACCESS_RESTRICTED_SETTINGS",
+        "android:query_all_packages",
+        "query_all_packages",
+        "android:get_installed_apps",
+        "GET_INSTALLED_APPS",
+        "10022",
+    ];
+    for op in OPS {
+        binder_appops_set(pkg, op, uid);
+    }
 
-    systemv("pm grant zr.darkniusx android.permission.QUERY_ALL_PACKAGES >/dev/null 2>&1");
-    systemv("pm grant zr.darkniusx com.android.permission.GET_INSTALLED_APPS >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx android:query_all_packages allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx query_all_packages allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx android:get_installed_apps allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx GET_INSTALLED_APPS allow >/dev/null 2>&1");
-    systemv("appops set zr.darkniusx 10022 allow >/dev/null 2>&1");
-
-    systemv("dumpsys deviceidle whitelist +zr.darkniusx >/dev/null 2>&1");
+    binder_add_whitelist(pkg, user_id);
+    crate::shell::run_tool(
+        "cmd",
+        &[
+            "notification",
+            "allow_listener",
+            "zr.darkniusx/zr.darkniusx.ui.sidepanel.ZXSidePanelMediaListenerService",
+        ],
+    );
 
     log_info!("cli", "app permissions granted");
+}
+
+pub fn set_display_brightness(fraction: f32) -> bool {
+    let clamped = fraction.clamp(0.01, 1.0);
+    let code = crate::codes::code(crate::codes::Q_DISPLAY_SET_BRIGHTNESS);
+    if code != 0 {
+        if let Some(svc) = crate::rbinder::service("display") {
+            if crate::rbinder::transact("display", &svc, code, |parcel| {
+                let _ = parcel.write_i32(0); // Display.DEFAULT_DISPLAY
+                let _ = parcel.write(&clamped);
+            })
+            .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    let val_str = format!("{clamped:.4}");
+    crate::shell::run_tool("cmd", &["display", "set-brightness", &val_str])
 }
 
 fn chmod(path: &str, mode: u32) {

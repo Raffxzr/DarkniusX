@@ -22,7 +22,9 @@ pub fn sample_once(sess: &mut Session, t: i64) {
     let mut row = Sample::new(t);
     row.fps = read_fps().unwrap_or(-1);
     row.refresh_hz = read_refresh_hz().unwrap_or(-1);
-    // Must run after reading `refresh_hz` so jank counting uses this tick's display rate.
+    // Frametime delta for this tick (needs this tick's refresh_hz for
+    // jank). -1/-1 on missing/stale/unparsable/none/gen-reset ticks;
+    // log the exact reason so a bad row is never a mystery.
     let now = now_ms();
     let dt_ms = if sess.last_sample_ms == 0 { 0 } else { now - sess.last_sample_ms };
     sess.last_sample_ms = now;
@@ -45,8 +47,13 @@ pub fn sample_once(sess: &mut Session, t: i64) {
     row.cpu_temp = sess.cpu_temp_path.as_ref().and_then(read_int).filter(|v| *v != 0).map(mc_to_deg_tenths).unwrap_or(-1);
     row.bat_temp = max_temp(&sess.bat_temps).or_else(|| read_bat_temp_supply()).map(mc_to_deg_tenths).unwrap_or(-1);
 
-    // Reads live current-frequency nodes (flat values occur when profiles pin OPPs).
-    // Failed reads or offline policies (0) record -1 rather than a stale value.
+    // All three frequency columns are *current* values read every tick:
+    // cpufreq `scaling_cur_freq` for the CPU policies and GED
+    // `current_freqency` for the GPU (never a max/limit node). A constant
+    // value within a session is therefore real: the performance profile pins
+    // each CPU cluster through PPM hard_userlimit (min == max), and the GPU
+    // tends to stay at its top OPP while a game is running. A failed read or
+    // an offline policy (0) is written as -1, never a stale value.
     row.gpu_freq = sess.gpu_freq_src.as_ref().and_then(|s| s.read()).unwrap_or(-1);
     row.gpu_load = sess.gpu_load_src.as_ref().and_then(|s| s.read()).unwrap_or(-1);
 
@@ -87,9 +94,11 @@ fn read_fps() -> Option<i64> {
     Some(fps)
 }
 
-/// Read active refresh rate from `app_status` without forking.
+/// Active display refresh rate from system_status `refresh_rate <hz>`
+/// (the same file the daemon's system-state cache is updated from).
+/// Plain file read, no forks.
 fn read_refresh_hz() -> Option<i64> {
-    let content = std::fs::read_to_string("/data/adb/.config/DarkniusX/app_status").ok()?;
+    let content = std::fs::read_to_string("/data/adb/.config/DarkniusX/API/system_status").ok()?;
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("refresh_rate ") {
             return rest.trim().parse::<i64>().ok();
@@ -105,7 +114,7 @@ fn cpu_load_delta(prev: &mut Option<(u64, u64)>) -> Option<i64> {
         return None;
     }
     let mut it = line.split_whitespace();
-    it.next();
+    it.next(); // "cpu"
     let fields: Vec<u64> = it.filter_map(|s| s.parse().ok()).collect();
     if fields.len() < 4 {
         return None;
@@ -138,31 +147,33 @@ fn read_bat_temp_supply() -> Option<i64> {
     read_int(Path::new("/sys/class/power_supply/battery/temp")).map(|v| v * 100)
 }
 
+/// Unit of a raw GPU frequency node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FreqUnit {
     /// Devfreq / kgsl `cur_freq` (kernel ABI: Hz, e.g. 886000000).
     Hz,
     /// MTK GED `current_freqency` (kHz, e.g. 886000).
     KHz,
-    /// Some vendor GPU nodes report MHz; not used by a detected node today.
-    #[allow(dead_code)]
-    MHz,
 }
 
-/// Explicit per-node conversion to kHz; inferring units from magnitude is ambiguous.
+/// Convert a raw GPU frequency to the recorder's kHz unit. Kept explicit per
+/// node because inferring the unit from magnitude is ambiguous (e.g. 886 could
+/// be kHz or MHz).
 pub fn freq_to_khz(raw: i64, unit: FreqUnit) -> i64 {
     match unit {
         FreqUnit::Hz => raw / 1000,
         FreqUnit::KHz => raw,
-        FreqUnit::MHz => raw * 1000,
     }
 }
 
-/// Parse MTK GED `current_freqency` (`"<opp idx> <kHz>"`, typo is kernel ABI).
+/// Parse MTK GED `current_freqency` (`"<opp idx> <kHz>"`, the typo is the
+/// kernel ABI). Returns kHz.
 fn parse_ged_freq_khz(content: &str) -> Option<i64> {
     content.split_whitespace().nth(1)?.parse::<i64>().ok()
 }
 
+/// Convert a sysfs milli-°C reading to tenths of °C, the recorder's
+/// canonical temperature unit (one rounding step).
 pub fn mc_to_deg_tenths(mc: i64) -> i64 {
     mc / 100
 }
@@ -175,10 +186,12 @@ fn read_gpu_load(dir: &Path) -> Option<i64> {
     read_int(dir.join("load")).map(|v| v / 10)
 }
 
-// MTK GED nodes are preferred because devfreq `cur_freq` is a stuck stub on some MTK kernels.
+// MediaTek GED GPU nodes (live under load on this device; devfreq cur_freq
+// here is a stuck stub at the minimum OPP, so GED is authoritative).
 const GED_FREQ_ENTIRE: &str = "/sys/kernel/ged/hal/current_freqency"; // "<opp idx> <kHz>" (typo is kernel ABI)
 const GED_UTIL_PATH: &str = "/sys/kernel/ged/hal/gpu_utilization"; // "<busy%> <busy> <idle%>" (~first field = % busy)
 
+/// Where GPU frequency comes from for this session.
 #[derive(Debug, Clone)]
 pub enum GpuFreqSrc {
     /// MTK GED: /sys/kernel/ged/hal/current_freqency (kHz direct).
@@ -202,6 +215,7 @@ impl GpuFreqSrc {
     }
 }
 
+/// Where GPU load comes from for this session.
 #[derive(Debug, Clone)]
 pub enum GpuLoadSrc {
     /// MTK GED: /sys/kernel/ged/hal/gpu_utilization (busy% first field).
@@ -244,7 +258,9 @@ impl std::fmt::Display for GpuLoadSrc {
     }
 }
 
-// Node detection runs once at session start; detected paths are sampled every tick.
+// ---------------------------------------------------------------------------
+// Node detection (performed once per session start; values read each row).
+// ---------------------------------------------------------------------------
 
 pub struct Nodes {
     pub cpu_zone: Option<CpuZone>,
@@ -272,8 +288,9 @@ pub fn detect_nodes() -> Nodes {
     }
 }
 
-/// Map sorted policies to `(l, m, b)`: lowest to `l`, highest to `b`,
-/// and `policy[1]` to `m` when 3+ clusters exist (4+ cluster SoCs record one middle cluster).
+/// Map the sorted policy list to CSV columns: lowest → `l`, highest → `b`,
+/// second policy → `m` only when the SoC exposes at least three clusters.
+/// SoCs with more than three policies still record only one middle cluster.
 fn pick_freq_paths(policies: Vec<PathBuf>) -> (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) {
     let l = policies.first().cloned();
     let b = policies.last().filter(|_| policies.len() > 1).cloned();
@@ -293,6 +310,7 @@ fn detect_gpu_nodes() -> (Option<GpuFreqSrc>, Option<GpuLoadSrc>) {
         };
         return (freq, load);
     }
+    // Mali devfreq (MediaTek) — cur_freq in Hz.
     let base = Path::new("/sys/class/devfreq");
     if let Ok(entries) = std::fs::read_dir(base) {
         for entry in entries.flatten() {
@@ -305,6 +323,7 @@ fn detect_gpu_nodes() -> (Option<GpuFreqSrc>, Option<GpuLoadSrc>) {
             }
         }
     }
+    // Adreno KGSL (Qualcomm).
     let kgsl = Path::new("/sys/class/kgsl/kgsl-3d0/devfreq");
     if kgsl.exists() {
         let freq = Some(GpuFreqSrc::KgslFreq { dir: kgsl.to_path_buf() });
@@ -341,14 +360,16 @@ fn thermal_zones() -> (Vec<(PathBuf, String)>, Vec<PathBuf>) {
     (cpu, bat)
 }
 
+/// Choose ONE CPU thermal zone by type name (not by index, and never a max
+/// over arbitrary matched zones — readings like 100+°C came from such a pool).
+/// Prefers known CPU sensor names, then falls back to any cpu/soc zone.
 pub struct CpuZone {
     pub path: PathBuf,
     pub type_name: String,
 }
 
-/// Pick a single CPU thermal zone by preferred type name, falling back to any `*cpu*` zone.
-/// Avoids taking a max across arbitrary zones, which can pull in unrelated hot sensors.
 pub fn choose_cpu_zone(zones: &[(PathBuf, String)]) -> Option<CpuZone> {
+    // Exact-ish preferred sensor type names, in priority order.
     const PREFERRED: &[&str] = &["cpu0", "cpu", "mtktscpu", "tscpu", "tzcpu", "tjmax", "soc"];
     let lower: Vec<(PathBuf, String)> = zones
         .iter()
@@ -359,28 +380,10 @@ pub fn choose_cpu_zone(zones: &[(PathBuf, String)]) -> Option<CpuZone> {
             return Some(CpuZone { path: p.clone(), type_name: t.clone() });
         }
     }
-    // Sort by path for deterministic fallback selection.
+    // Fallback: first zone whose type contains "cpu" (sorted by path for determinism).
     let mut sorted = lower.clone();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
     sorted.iter().find(|(_, tz)| tz.contains("cpu")).map(|(p, t)| CpuZone { path: p.clone(), type_name: t.clone() })
-}
-
-fn detect_gpu_devfreq() -> Option<PathBuf> {
-    let base = Path::new("/sys/class/devfreq");
-    if let Ok(entries) = std::fs::read_dir(base) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if name.contains("mali") {
-                return Some(path);
-            }
-        }
-    }
-    let kgsl = Path::new("/sys/class/kgsl/kgsl-3d0/devfreq");
-    if kgsl.exists() {
-        return Some(kgsl.to_path_buf());
-    }
-    None
 }
 
 fn detect_cpu_policies() -> Vec<PathBuf> {
@@ -390,6 +393,8 @@ fn detect_cpu_policies() -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.file_name().map(|n| n.to_string_lossy().starts_with("policy")).unwrap_or(false) {
+                // Current frequency per policy. Prefer scaling_cur_freq and
+                // fall back to cpuinfo_cur_freq when the former is absent.
                 let cur = path.join("scaling_cur_freq");
                 let hw = path.join("cpuinfo_cur_freq");
                 if cur.exists() {
@@ -433,11 +438,6 @@ mod tests {
     #[test]
     fn freq_hz_to_khz() {
         assert_eq!(freq_to_khz(886_000_000, FreqUnit::Hz), 886_000);
-    }
-
-    #[test]
-    fn freq_mhz_to_khz() {
-        assert_eq!(freq_to_khz(886, FreqUnit::MHz), 886_000);
     }
 
     #[test]

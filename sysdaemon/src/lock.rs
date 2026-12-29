@@ -11,9 +11,18 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-// Uses fcntl(F_SETLK) on java.lock for compatibility with Java FileChannel.tryLock() and the C daemon.
-// POSIX record locks are not inherited across fork(), so acquire() runs after daemon().
+//
+// ---------------- instance lock (binder_companion.lock) ----------------
+//
+// Shared with archdaemon, which probes this lock (F_GETLK) to detect that
+// the binder companion is alive — and stops itself when it dies.
+//
+// fcntl(F_SETLK) is used on purpose: it is the lock type archdaemon's
+// probe sees. flock() would NOT be detected by an F_GETLK probe (and
+// fcntl locks are not detected by flock() either).
+//
+// POSIX record locks are not inherited over fork(), that is why the lock is
+// taken after daemon() - see main().
 use std::ffi::CString;
 use std::os::unix::io::RawFd;
 use std::time::Duration;
@@ -55,7 +64,8 @@ fn flock_of(kind: i16) -> libc::flock {
     }
 }
 
-/// Returns true if another process holds the lock (F_GETLK ignores our own lock).
+/// True when another process holds the lock (F_GETLK only reports locks of
+/// other processes, our own lock is invisible to it).
 pub(crate) fn held_by_other(path: &str) -> bool {
     let Some(fd) = open(path) else { return false };
     let mut fl = flock_of(libc::F_WRLCK as i16);
@@ -68,7 +78,8 @@ pub(crate) fn held_by_other(path: &str) -> bool {
     fl.l_type != libc::F_UNLCK as i16
 }
 
-/// Acquires the exclusive lock with brief retries to tolerate startup races.
+/// Take the exclusive lock. Non blocking, with a few retries so that a
+/// just starting instance does not lose the race.
 pub(crate) fn acquire(path: &str) -> Option<InstanceLock> {
     let fd = open(path)?;
     for _ in 0..20 {

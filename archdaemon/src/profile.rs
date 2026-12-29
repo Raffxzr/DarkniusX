@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,21 +19,23 @@ use crate::fileops;
 use crate::config::refresh_rate::{apply_dynamic_refresh_rate, get_current_refresh_rate};
 use crate::core::{
     DaemonContext, GameConfig, ProfileMode,
-    SystemStateCache, GAME_INFO, GAME_INFO_APP, DAEMON_STATE_FILE, PROFILE_MODE, PROFILE_MODE_APP,
+    SystemStateCache, GAME_INFO, DAEMON_STATE_FILE, PROFILE_MODE,
 };
 use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
 use crate::config::state::save_daemon_state;
 use crate::io::write2file;
 use crate::log_info;
+#[cfg(test)]
 use crate::monitor::get_visible_package;
 use crate::preload::GamePreload;
-use crate::proc::uidof;
-use crate::shell::systemv;
 use crate::util::{notify, toast};
 
 use std::ffi::CString;
 use std::thread;
 
+// ---------------------------------------------------------------------------
+// Function pointers (mirroring utility.c)
+// ---------------------------------------------------------------------------
 static GET_SCREENSTATE: std::sync::OnceLock<Box<dyn Fn(&SystemStateCache) -> bool + Send + Sync>> = std::sync::OnceLock::new();
 static GET_LOW_POWER_STATE: std::sync::OnceLock<Box<dyn Fn(&SystemStateCache) -> bool + Send + Sync>> = std::sync::OnceLock::new();
 
@@ -59,129 +60,182 @@ fn get_low_power_state_normal(cache: &SystemStateCache) -> bool {
     cache.battery_saver != 0
 }
 
+// ---------------------------------------------------------------------------
+// profile_mode_name
+// ---------------------------------------------------------------------------
 pub fn profile_mode_name(mode: ProfileMode) -> &'static str {
     mode.name()
 }
 
+// ---------------------------------------------------------------------------
+// run_profiler (takes ctx for gamestart/pids access)
+// ---------------------------------------------------------------------------
 pub fn run_profiler(profile: i32, _ctx: &DaemonContext) {
     crate::module::is_kanged();
 
     let _ = write2file(PROFILE_MODE, false, false, &format!("{profile}\n"));
-    let _ = write2file(PROFILE_MODE_APP, false, false, &format!("{profile}\n"));
+    crate::binder_ipc::notify_profile_changed(profile);
 
-    let _ = systemv(&format!("darkniusx-profilesettings {profile}"));
+    let profile_str = profile.to_string();
+    crate::profiles_bin::run_detached(&[&profile_str]);
 }
 
-pub fn update_game_info(ctx: &DaemonContext) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let secs = now.as_secs() as libc::time_t;
-    let time_str = unsafe {
-        let mut tm = std::mem::zeroed::<libc::tm>();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            String::from("00:00:00")
-        } else {
-            let mut buf = [0u8; 16];
-            let fmt = CString::new("%H:%M:%S").unwrap();
-            libc::strftime(
-                buf.as_mut_ptr().cast::<libc::c_char>(),
-                buf.len(),
-                fmt.as_ptr(),
-                &mut tm as *mut libc::tm,
-            );
-            std::ffi::CStr::from_ptr(buf.as_ptr().cast::<libc::c_char>())
-                .to_string_lossy()
-                .into_owned()
-        }
-    };
-
-    let gamestart = ctx.game.gamestart.as_deref().unwrap_or("");
-    let main_pid = if ctx.game.game_pid_count > 0 { ctx.game.game_pids[0] } else { 0 };
-    let uid = uidof(main_pid);
-
-    if !gamestart.is_empty() {
-        let _ = write2file(GAME_INFO, false, false, &format!("{} {} {}\nTime: {}\n", gamestart, main_pid, uid, time_str));
-        let _ = write2file(GAME_INFO_APP, false, false, &format!("{} {} {}\nTime: {}\n", gamestart, main_pid, uid, time_str));
-    } else {
-        let _ = write2file(GAME_INFO, false, false, &format!("NULL 0 0\nTime: {}\n", time_str));
-        let _ = write2file(GAME_INFO_APP, false, false, &format!("NULL 0 0\nTime: {}\n", time_str));
+// ---------------------------------------------------------------------------
+// gameinfo session (owned by sysdaemon, consumed here)
+// ---------------------------------------------------------------------------
+/// Parse one gameinfo snapshot: `"{pkg} {pid} {uid}"` on the first line,
+/// or `NULL` when no game session is active in sysdaemon.
+pub fn parse_gameinfo(content: &str) -> Option<(String, i32, i32)> {
+    let mut it = content.lines().next()?.split_whitespace();
+    let pkg = it.next()?;
+    if pkg == "NULL" || pkg.is_empty() {
+        return None;
     }
+    let pid: i32 = it.next()?.parse().ok()?;
+    let uid: i32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some((pkg.to_string(), pid, uid))
 }
 
+pub fn read_gameinfo_session() -> Option<(String, i32, i32)> {
+    std::fs::read_to_string(GAME_INFO)
+        .ok()
+        .and_then(|c| parse_gameinfo(&c))
+}
+
+// ---------------------------------------------------------------------------
+// is_manual_mode (mirrors C profiles.c: AIenabled "0" = manual, "1" = auto)
+// ---------------------------------------------------------------------------
 pub fn is_manual_mode(ctx: &DaemonContext) -> bool {
     ctx.prev_ai_state_str() == "0"
 }
 
-/// Trigger the sidepanel overlay via broadcast without applying a profile or notification.
+// ---------------------------------------------------------------------------
+// show_sidepanel (mirrors C profiles.c)
+// ---------------------------------------------------------------------------
+/// Broadcasts a dedicated intent so ZenithReceiver can show the sidepanel
+/// overlay for the detected game, without applying a profile or posting a
+/// notification.
 pub fn show_sidepanel(app_label: &str) {
-    let safe_label = crate::util::escape_shell_string(app_label);
-    let _ = systemv(&format!(
-        "su -c \"am broadcast -a zr.darkniusx.ACTION_SHOW_SIDEPANEL -n zr.darkniusx/.receiver.ZenithReceiver --es sidepanel_pkg '{safe_label}' >/dev/null 2>&1\""
-    ));
+    let _ = crate::shell::am_broadcast(
+        "zr.darkniusx.ACTION_SHOW_SIDEPANEL",
+        "zr.darkniusx/.receiver.ZenithReceiver",
+        &["--es", "sidepanel_pkg", app_label],
+    );
     log_info!("sidepanel", "broadcast action=show app={}", app_label);
 }
 
+// ---------------------------------------------------------------------------
+// restore_saved_renderer (mirrors C profiles.c)
+// ---------------------------------------------------------------------------
+/// Restores the renderer saved before a per-game override was applied.
 pub fn restore_saved_renderer(ctx: &mut DaemonContext) {
-    if ctx.saved_renderer_str().is_empty() {
+    if ctx.saved_renderer_str().is_empty() && ctx.saved_sys_renderer_str().is_empty() {
         return;
     }
+
+    let saved_ref = ctx.saved_renderer_str().to_string();
+    let saved_sys = ctx.saved_sys_renderer_str().to_string();
+
+    let restore_target = if !saved_sys.is_empty() && saved_sys != "default" {
+        saved_sys.as_str()
+    } else if !saved_ref.is_empty() {
+        saved_ref.as_str()
+    } else {
+        "default"
+    };
 
     let mut current_now = [0u8; 92];
     let _ = get_into("debug.hwui.renderer", &mut current_now);
     let current_now = unsafe {
-        std::ffi::CStr::from_ptr(current_now.as_ptr().cast::<libc::c_char>())
+        std::ffi::CStr::from_ptr(current_now.as_ptr() as *const std::os::raw::c_char)
             .to_string_lossy()
             .into_owned()
     };
     let current_now = if current_now.is_empty() { "default".to_string() } else { current_now };
 
-    if current_now != ctx.saved_renderer_str() {
-        log_info!("render", "renderer restored value={}", ctx.saved_renderer_str());
-        if ctx.saved_renderer_str() == "default" {
-            systemv("darkniusx-profilesettings setrender default");
-            ctx.config.renderer = "default".to_string();
-            let _ = archconfig::update(|c| c.renderer = "default".to_string());
-        } else {
-            systemv(&format!("darkniusx-profilesettings setrender {}", ctx.saved_renderer_str()));
-            let restored = ctx.saved_sys_renderer_str().to_string();
-            ctx.config.renderer = restored.clone();
-            let _ = archconfig::update(|c| c.renderer = restored);
-        }
+    let mut current_re = [0u8; 92];
+    let _ = get_into("debug.renderengine.backend", &mut current_re);
+    let current_re = unsafe {
+        std::ffi::CStr::from_ptr(current_re.as_ptr() as *const std::os::raw::c_char)
+            .to_string_lossy()
+            .into_owned()
+    };
+
+    let sdk = crate::sysprop::get_or_default("ro.build.version.sdk", "31")
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(31);
+    let expected = crate::profiles_bin::utility::resolve_renderer_props(restore_target, sdk);
+
+    let needs_restore = match expected {
+        Some((exp_hwui, exp_re, _)) => current_now != exp_hwui || current_re != exp_re,
+        None => current_now != "default" || !current_re.is_empty(),
+    };
+
+    if needs_restore {
+        log_info!("render", "renderer restored target={}", restore_target);
+        crate::profiles_bin::utility::setrender(restore_target);
     }
+
     ctx.profile.saved_renderer = [0; 92];
     ctx.profile.saved_sys_renderer = [0; 92];
 }
 
-/// Apply game-specific overrides (lite mode, DND, refresh rate, preload) in both auto and manual modes.
+// ---------------------------------------------------------------------------
+// apply_per_app_overrides
+// ---------------------------------------------------------------------------
+/// Applies per-app game options: lite mode, DND on gaming, per-game refresh
+/// rate and game preload. These are game-specific overrides rather than the
+/// profile itself, so they run in BOTH auto and manual mode - per-app options
+/// must not be gated by manual mode. Renderer/resolution/PID priority are
+/// applied separately in the game block.
 pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
-    // Set litemode before run_profiler() because darkniusx-profilesettings reads it.
-    if IS_TRUE!(ctx.opts_perf_lite_mode()) {
-        set("sys.darkniusx.litemode", "1");
+    // lite mode - must be set before run_profiler() because the profile
+    // settings binary reads this prop while applying a profile.
+    let prev_lite = crate::sysprop::get_or_default("sys.darkniusx.litemode", "0") == "1";
+    let new_lite = if IS_TRUE!(ctx.opts_perf_lite_mode()) {
+        true
     } else if IS_FALSE!(ctx.opts_perf_lite_mode()) {
-        set("sys.darkniusx.litemode", "0");
+        false
     } else {
-        set("sys.darkniusx.litemode", if ctx.config.cpu_limit { "1" } else { "0" });
+        ctx.config.cpu_limit
+    };
+    set("sys.darkniusx.litemode", if new_lite { "1" } else { "0" });
+
+    // In Manual Mode while already on PerformanceProfile, re-apply so a
+    // per-app lite-mode override takes effect immediately. Going Full -> Lite
+    // runs Balanced synchronously first inside one worker to clear chipset
+    // tweaks that Lite Mode skips.
+    if is_manual_mode(ctx) && ctx.profile.cur_mode == ProfileMode::PerformanceProfile {
+        if !prev_lite && new_lite {
+            log_info!("profile", "lite mode override enabled in manual perf action=refresh_via_balanced");
+            crate::profiles_bin::run_detached(&["refresh_perf_lite"]);
+        } else if prev_lite && !new_lite {
+            log_info!("profile", "lite mode override disabled in manual perf action=reapply_performance");
+            crate::profiles_bin::run_detached(&["1"]);
+        }
     }
 
+    // DND on gaming
     if ctx.display.saved_zen_mode < 0 {
         ctx.display.saved_zen_mode = ctx.current_system_cache.zen_mode;
     }
 
     if IS_TRUE!(ctx.opts_dnd_on_gaming()) {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("darkniusx-profilesettings enableDND");
+            crate::profiles_bin::utility::enable_dnd();
         }
         ctx.dnd_enabled = true;
     } else if !IS_FALSE!(ctx.opts_dnd_on_gaming()) {
         if ctx.config.dnd {
             if ctx.display.saved_zen_mode == 0 {
-                systemv("darkniusx-profilesettings enableDND");
+                crate::profiles_bin::utility::enable_dnd();
             }
             ctx.dnd_enabled = true;
         }
     }
 
+    // per-game refresh rate
     if !IS_DEFAULT!(ctx.opts_refresh_rate()) {
         let rr: i32 = ctx.opts_refresh_rate().parse().unwrap_or(0);
         if ctx.display.saved_refresh_rate < 0 {
@@ -190,6 +244,7 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
         apply_dynamic_refresh_rate(rr);
     }
 
+    // game preload
     let is_preload_active = if !IS_FALSE!(ctx.opts_game_preload()) {
         ctx.config.app_preload
     } else {
@@ -214,12 +269,17 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
     }
 }
 
-/// Idempotently restore saved per-app overrides when a manual-mode game session ends.
+// ---------------------------------------------------------------------------
+// restore_per_app_overrides
+// ---------------------------------------------------------------------------
+/// Restores per-app overrides once a game session ends in manual mode (auto
+/// mode restores them through apply_balanced_profile / apply_eco_profile).
+/// Idempotent: every piece of saved state is cleared as it is restored, so
+/// repeated calls are no-ops.
 pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
     let had_refresh = ctx.display.saved_refresh_rate > 0;
     let had_dnd = ctx.dnd_enabled;
     let had_renderer = !ctx.saved_renderer_str().is_empty();
-    let had_lod = ctx.render.pixel_lod_applied;
 
     if had_refresh {
         apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
@@ -228,20 +288,22 @@ pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
 
     if had_dnd {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("darkniusx-profilesettings disableDND");
+            crate::profiles_bin::utility::disable_dnd();
         }
         ctx.dnd_enabled = false;
     }
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
-    crate::tools::lod::restore_per_app_lod(ctx);
 
-    if had_refresh || had_dnd || had_renderer || had_lod {
+    if had_refresh || had_dnd || had_renderer {
         fileops::remove_file_best_effort(DAEMON_STATE_FILE);
     }
 }
 
+// ---------------------------------------------------------------------------
+// apply_performance_profile_inner
+// ---------------------------------------------------------------------------
 pub fn apply_performance_profile_inner(ctx: &mut DaemonContext) {
     toast("Applying Performance Profile");
 
@@ -269,6 +331,9 @@ pub fn apply_performance_profile_inner(ctx: &mut DaemonContext) {
     save_daemon_state(ctx);
 }
 
+// ---------------------------------------------------------------------------
+// apply_eco_profile
+// ---------------------------------------------------------------------------
 pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     if ctx.profile.cur_mode == ProfileMode::EcoMode {
         return;
@@ -290,14 +355,13 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
 
     if ctx.dnd_enabled {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("darkniusx-profilesettings disableDND");
+            crate::profiles_bin::utility::disable_dnd();
         }
         ctx.dnd_enabled = false;
     }
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
-    crate::tools::lod::restore_per_app_lod(ctx);
 
     let start = std::time::Instant::now();
     run_profiler(3, ctx);
@@ -307,6 +371,9 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     fileops::remove_file_best_effort(DAEMON_STATE_FILE);
 }
 
+// ---------------------------------------------------------------------------
+// apply_balanced_profile
+// ---------------------------------------------------------------------------
 pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     if ctx.is_initialize_complete && ctx.profile.cur_mode == ProfileMode::BalancedProfile {
         return;
@@ -331,14 +398,13 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
 
     if ctx.dnd_enabled {
         if ctx.display.saved_zen_mode == 0 {
-            systemv("darkniusx-profilesettings disableDND");
+            crate::profiles_bin::utility::disable_dnd();
         }
         ctx.dnd_enabled = false;
     }
     ctx.display.saved_zen_mode = -1;
 
     restore_saved_renderer(ctx);
-    crate::tools::lod::restore_per_app_lod(ctx);
 
     let start = std::time::Instant::now();
     run_profiler(2, ctx);
@@ -353,6 +419,9 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     fileops::remove_file_best_effort(DAEMON_STATE_FILE);
 }
 
+// ---------------------------------------------------------------------------
+// load_game_config_for_pkg
+// ---------------------------------------------------------------------------
 pub fn load_game_config_for_pkg(pkg: &str, options: &mut GameConfig) -> bool {
     let _mutex = crate::core::CACHE_MUTEX.get().unwrap().lock().unwrap();
     if let Some(cache_lock) = crate::core::G_GAME_CACHE.get() {
@@ -379,11 +448,25 @@ pub fn load_game_config_for_pkg(pkg: &str, options: &mut GameConfig) -> bool {
     false
 }
 
-/// Pre-apply per-app overrides before GameSpace runs `am start`.
-/// Marks `has_applied_renderer = true` up front so the daemon skips restarting the freshly launched app.
+// ---------------------------------------------------------------------------
+// apply_prelaunch_game
+// ---------------------------------------------------------------------------
+/// Pre-applies per-app configuration (renderer, resolution downscale, refresh
+/// rate, lite mode, DND, preload, bypass charging, and Performance Profile in
+/// Auto Mode) BEFORE GameSpace launches the game activity (`am start`).
+///
+/// Because renderer and resolution downscale are applied before the game process
+/// starts, `ctx.render.has_applied_renderer` is marked `true` immediately so the
+/// daemon skips killing/restarting the app on launch.
 pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
     let pkg = pkg.trim();
     if pkg.is_empty() {
+        return;
+    }
+
+    let mut candidate_opts = GameConfig::default();
+    if !load_game_config_for_pkg(pkg, &mut candidate_opts) {
+        log_info!("prelaunch", "prelaunch skipped pkg={} reason=not_in_applist", pkg);
         return;
     }
 
@@ -396,10 +479,11 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         crate::tools::lod::restore_per_app_lod(ctx);
     }
 
-    let in_applist = load_game_config_for_pkg(pkg, &mut ctx.opts);
+    ctx.opts = candidate_opts;
     ctx.game.gamestart = Some(pkg.to_string());
     ctx.game.prelaunched_pkg = Some(pkg.to_string());
     ctx.game.active_app_name = Some(pkg.to_string());
+    ctx.game.session_pid = 0;
     ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
     ctx.game.game_pid_count = 0;
     ctx.pid_retries = 0;
@@ -409,16 +493,16 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         .unwrap_or(0);
     ctx.game.prelaunch_until_ms = now_ms + 12_000;
 
+    // 1. Apply per-app renderer & resolution downscale BEFORE the process spawns
+    //    so Android starts the activity with the target HWUI backend and game mode
+    //    directly without needing `restart_target_app_inner`.
     if !IS_DEFAULT!(ctx.opts_renderer()) {
         let renderer = ctx.opts_renderer().to_string();
-        let changed = crate::config::rendering::apply_smart_renderer(
+        let _ = crate::config::rendering::apply_smart_renderer(
             &renderer,
             &mut ctx.profile.saved_renderer,
             &mut ctx.profile.saved_sys_renderer,
         );
-        if changed {
-            ctx.config.renderer = renderer;
-        }
     }
 
     if !IS_DEFAULT!(ctx.opts_resolution_downscale()) {
@@ -440,6 +524,7 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
 
     crate::tools::thermal::ensure_engaged_for_package_sync(pkg);
 
+    // 2. Apply per-app overrides in BOTH Auto Mode and Manual Mode.
     let manual = is_manual_mode(ctx);
     if !manual {
         apply_performance_profile_inner(ctx);
@@ -449,42 +534,27 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         ctx.render.manual_sidepanel_shown = true;
     }
 
+    // 3. Apply dynamic bypass charging & update gameinfo.
     crate::bypass::handle_dynamic_bypass(ctx);
-    update_game_info(ctx);
     ctx.need_profile_checkup = false;
 
     log_info!(
         "prelaunch",
-        "prelaunch applied pkg={} in_applist={} manual_mode={} skip_restart=true",
+        "prelaunch applied pkg={} manual_mode={} skip_restart=true",
         pkg,
-        in_applist,
         manual
     );
 }
 
-pub fn get_gamestart_with_prelaunch(
-    options: &mut GameConfig,
-    cache: &SystemStateCache,
-    prelaunched_pkg: Option<&str>,
-) -> Option<String> {
-    if let Some(pkg) = get_gamestart(options, cache) {
-        return Some(pkg);
-    }
-    if let Some(pre_pkg) = prelaunched_pkg {
-        if let Some(vis_pkg) = get_visible_package(cache) {
-            if vis_pkg == pre_pkg {
-                load_game_config_for_pkg(pre_pkg, options);
-                return Some(vis_pkg);
-            }
-        }
-    }
-    None
-}
-
+// ---------------------------------------------------------------------------
+// get_gamestart (test helper)
+// ---------------------------------------------------------------------------
+#[cfg(test)]
 pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Option<String> {
     let pkg = match get_visible_package(cache) {
         Some(p) => p,
         None => {
+            // Debug: log why visible package is None (only if focused is non-empty)
             let focused = cache.focused_app_str();
             let screen_ok = get_screenstate(cache);
             if !focused.is_empty() {
@@ -556,6 +626,9 @@ pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Opti
     Some(pkg)
 }
 
+// ---------------------------------------------------------------------------
+// PreloadArgs
+// ---------------------------------------------------------------------------
 #[derive(Clone)]
 pub struct PreloadArgs {
     pub package: [u8; 256],
@@ -570,4 +643,24 @@ impl Default for PreloadArgs {
 fn c_string_from_fixed(arr: &[u8]) -> CString {
     let len = arr.iter().position(|&b| b == 0).unwrap_or(arr.len());
     CString::new(&arr[..len]).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_gameinfo;
+
+    #[test]
+    fn parses_active_session() {
+        assert_eq!(
+            parse_gameinfo("com.mobile.legends 23312 10352\nTime: 21:42:03\n"),
+            Some(("com.mobile.legends".to_string(), 23312, 10352))
+        );
+    }
+
+    #[test]
+    fn parses_null_session() {
+        assert_eq!(parse_gameinfo("NULL 0 0\nTime: 00:06:13\n"), None);
+        assert_eq!(parse_gameinfo(""), None);
+        assert_eq!(parse_gameinfo("garbage\n"), None);
+    }
 }

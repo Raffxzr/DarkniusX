@@ -28,16 +28,20 @@ done
 # Reset the anti-bootloop counter checked by post-fs-data.sh.
 echo "BOOTCOUNT=0" > "$MODDIR/count.sh"
 
-"$BIN_SVC" --clearlogs
-
-if [ -f "$MODDIR/reboot" ]; then
+# Preserve crash logs and reboot marker when restarted via --rerun.
+if [ "${DARKNIUSX_KEEP_LOGS:-0}" != "1" ]; then
+    "$BIN_SVC" --clearlogs
     rm -f "$MODDIR/reboot"
 fi
 
-if [ ! -f /data/adb/service.d/.darkniusx_cleanup.sh ]; then
-  mkdir -p /data/adb/service.d
-  cat "$MODDIR/cleanup.sh" > /data/adb/service.d/.darkniusx_cleanup.sh
-  chmod +x /data/adb/service.d/.darkniusx_cleanup.sh
+CLEANUP_DEST="/data/adb/service.d/.darkniusx_cleanup.sh"
+if [ -f "$MODDIR/cleanup.sh" ]; then
+    if [ ! -f "$CLEANUP_DEST" ] || ! cmp -s "$MODDIR/cleanup.sh" "$CLEANUP_DEST" 2>/dev/null; then
+        mkdir -p /data/adb/service.d
+        cp -f "$MODDIR/cleanup.sh" "$CLEANUP_DEST.tmp" && \
+            chmod +x "$CLEANUP_DEST.tmp" && \
+            mv -f "$CLEANUP_DEST.tmp" "$CLEANUP_DEST"
+    fi
 fi
 
 STATE=$(getprop sys.darkniusx.state)

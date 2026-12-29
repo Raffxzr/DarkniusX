@@ -118,7 +118,7 @@ impl DozePlatform for LiveDozePlatform {
     }
 
     fn read_screen_awake(&self) -> Option<bool> {
-        if let Ok(content) = fs::read_to_string(crate::core::APP_MONITOR_FILE)
+        if let Ok(content) = fs::read_to_string(crate::core::SYSTEM_STATUS_FILE)
             && let Some(awake) = parse_app_status_screen_awake(&content)
         {
             return Some(awake);

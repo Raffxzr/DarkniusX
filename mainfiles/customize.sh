@@ -204,8 +204,6 @@ esac
 
 echo "- Extracting binaries for $ARCH_TMP..."
 extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-service" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-profilesettings" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-thermalcore" "$TMPDIR"
 extract "$ZIPFILE" "libs/$ARCH_TMP/darkniusx-appmonitoring" "$TMPDIR"
 cp "$TMPDIR/libs/$ARCH_TMP/"* "$MODPATH/system/bin/"
 rm -rf "$TMPDIR/libs"
@@ -233,9 +231,22 @@ extract "$ZIPFILE" module.prop "$MODPATH"
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.orig"
 echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
+echo "- Extracting sepolicy.rule..."
+extract "$ZIPFILE" sepolicy.rule "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/darkniusxApplist.json" ]; then
-    echo "- Extracting darkniusxApplist.json..."
-    extract "$ZIPFILE" darkniusxApplist.json "$MODULE_CONFIG/gamelist"
+    echo "- Generating darkniusxApplist.json from installed games..."
+    BIN_STAGE="$TMP_DIR/darkniusx-service"
+    if [ -f "$MODPATH/system/bin/darkniusx-service" ]; then
+        cp "$MODPATH/system/bin/darkniusx-service" "$BIN_STAGE" && {
+            chmod 0755 "$BIN_STAGE"
+            "$BIN_STAGE" --generate-game-list >/dev/null 2>&1 || true
+            rm -f "$BIN_STAGE"
+        }
+    fi
+    if [ ! -s "$MODULE_CONFIG/gamelist/darkniusxApplist.json" ]; then
+        echo "- Falling back to bundled darkniusxApplist.json..."
+        extract "$ZIPFILE" darkniusxApplist.json "$MODULE_CONFIG/gamelist"
+    fi
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
@@ -252,9 +263,8 @@ if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 			echo "- Creating symlink in $dir"
 			ln -sf "$BIN_PATH/darkniusx-service" "$dir/darkniusx-service"
 			ln -sf "$BIN_PATH/darkniusx-service" "$dir/dx"
-			ln -sf "$BIN_PATH/darkniusx-profilesettings" "$dir/darkniusx-profilesettings"
 			ln -sf "$BIN_PATH/darkniusx-appmonitoring" "$dir/darkniusx-appmonitoring"
-			ln -sf "$BIN_PATH/darkniusx-thermalcore" "$dir/darkniusx-thermalcore"
+			rm -f "$dir/darkniusx-profilesettings" "$dir/darkniusx-thermalcore"
 		}
 	done
 fi
@@ -301,12 +311,14 @@ if [ ! -f "$MODULE_CONFIG/API/current_modes" ]; then
 fi
 
 echo "- Setting up config.json..."
+CONFIG_EXISTED=false
+[ -f "$MODULE_CONFIG/config.json" ] && CONFIG_EXISTED=true
 BIN_STAGE="$TMP_DIR/darkniusx-service"
 if [ -f "$MODPATH/system/bin/darkniusx-service" ]; then
     cp "$MODPATH/system/bin/darkniusx-service" "$BIN_STAGE" && {
         chmod 0755 "$BIN_STAGE"
         "$BIN_STAGE" --config-set soc_type "$soctype"
-        "$BIN_STAGE" --config-set debug_mode false
+        [ "$CONFIG_EXISTED" = "false" ] && "$BIN_STAGE" --config-set debug_mode false
         rm -f "$BIN_STAGE"
     }
 fi

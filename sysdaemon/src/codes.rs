@@ -11,7 +11,8 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
+//
+// ---------------- transaction codes (cache + native VDEX/DEX resolver) ----------------
 use std::ffi::CString;
 use std::fs;
 use std::sync::OnceLock;
@@ -25,7 +26,7 @@ pub(crate) struct Codes {
     pub(crate) disp_reg: u32, pub(crate) bat_prop: u32,
     /// IDisplayManager.getDisplayInfo -> actual refresh rate
     pub(crate) get_display_info: u32,
-    /// Optional: 0 when unavailable on this ROM.
+    /// optional
     pub(crate) proc_started: u32, pub(crate) app_label: u32,
     /// IActivityManager.getRecentTasks (the recents of the task manager)
     pub(crate) recent_tasks: u32,
@@ -45,6 +46,20 @@ pub(crate) fn codes() -> &'static Codes { CODES.get().unwrap() }
 /// `None` before [`load_codes`] ran (used by the `--label` self test).
 pub(crate) fn codes_opt() -> Option<&'static Codes> { CODES.get() }
 pub(crate) fn set_codes(c: Codes) { let _ = CODES.set(c); }
+
+impl Codes {
+    /// All-zero table used when resolution fails at startup: every caller
+    /// treats code 0 as unavailable, so the daemon can degrade instead of
+    /// exiting when binder features cannot be resolved on a ROM.
+    pub(crate) fn empty() -> Self {
+        Self {
+            reg: 0, fg_act: 0, fg_svc: 0, died: 0, pm_name: 0,
+            is_interactive: 0, is_saver: 0, get_zen: 0, disp_reg: 0, bat_prop: 0,
+            get_display_info: 0, proc_started: 0, app_label: 0, recent_tasks: 0,
+            tasks: 0, focused_task: 0, wm_reg_fps: 0, wm_unreg_fps: 0, fps_cb_reported: 0,
+        }
+    }
+}
 
 const Q: [&str; 18] = [
     "android.app.IActivityManager.Stub::TRANSACTION_registerProcessObserver",
@@ -70,7 +85,8 @@ const Q: [&str; 18] = [
 // Removed from the AIDL in Android 16, so it is only queried on older ROMs.
 const LABEL_Q: &str = "android.content.pm.IPackageManager.Stub::TRANSACTION_getApplicationLabel";
 
-// Android 10-11 name for getFocusedRootTaskInfo (renamed in Android 12).
+// Android 10-11 have getFocusedStackInfo; Android 12 renamed it to
+// getFocusedRootTaskInfo. Only the one that exists is queried.
 const FOCUSED_STACK_Q: &str =
     "android.app.IActivityTaskManager.Stub::TRANSACTION_getFocusedStackInfo";
 
@@ -137,7 +153,7 @@ fn parse_codes(text: &str, with_label: bool) -> Option<Codes> {
             if cb != 0 { cb } else { 1 }
         },
     };
-    // Only core observer and status codes are required; optional ones may be 0.
+    // bat_prop, wm_*_fps, proc_started, app_label, focused_task are optional
     let req = [c.reg, c.fg_act, c.died, c.pm_name,
                c.is_interactive, c.is_saver, c.get_zen, c.disp_reg];
     req.iter().all(|&v| v != 0).then_some(c)
@@ -154,7 +170,8 @@ fn log_codes(c: &Codes) {
           c.wm_reg_fps, c.wm_unreg_fps, c.fps_cb_reported);
 }
 
-/// Hash of the query list used to invalidate stale caches when queries change.
+/// Marker of the cache file: the hash of the query list. A new query (a new
+/// transaction) needs a new resolver run, so an old cache is not used.
 fn cache_marker(with_label: bool, legacy_focus: bool) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |s: &str| {
@@ -175,10 +192,12 @@ fn cache_marker(with_label: bool, legacy_focus: bool) -> String {
     format!("#{:016x}", h)
 }
 
+/// The resolver output with the marker in front of it.
 fn with_marker(text: &str, with_label: bool, legacy_focus: bool) -> String {
     format!("{}\n{}", cache_marker(with_label, legacy_focus), text)
 }
 
+/// True when the cache file was written with the same queries.
 fn cache_is_current(text: &str, with_label: bool, legacy_focus: bool) -> bool {
     text.lines().next().map(|l| l.trim()) == Some(cache_marker(with_label, legacy_focus).as_str())
 }
@@ -192,7 +211,8 @@ pub(crate) fn load_codes() -> Option<Codes> {
 
     // Android 16 dropped getApplicationLabel from the AIDL entirely.
     let want_label = sdk.parse::<u32>().map(|v| v < 36).unwrap_or(true);
-    // Android 10-11 (API < 31) use getFocusedStackInfo instead of getFocusedRootTaskInfo.
+    // Android 10-11 call the focused task getFocusedStackInfo; Android 12
+    // renamed it to getFocusedRootTaskInfo. Only ask for the one that exists.
     let legacy_focus = sdk.parse::<u32>().map(|v| v < 31).unwrap_or(false);
     let mut queries: Vec<&'static str> = Q.to_vec();
     if legacy_focus { queries.push(FOCUSED_STACK_Q); }

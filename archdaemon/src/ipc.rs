@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! IPC and raw inotify watchers.
+//! IPC / inotify watchers.
+//! Uses raw inotify syscalls via libc (same as the C implementation).
 
 use crate::android_ffi::{
     inotify_add_watch, inotify_init1, IN_CLOEXEC, IN_CREATE, IN_CLOSE_WRITE, IN_MOVED_TO,
@@ -23,9 +23,11 @@ use crate::core::{
     DaemonContext, ProfileMode, PROFILE_MODE, DAEMON_MODES,
 };
 use crate::log_info;
-use crate::monitor::{read_app_status, reload_gamelist_cache};
-use crate::profile::{apply_balanced_profile, update_game_info};
+use crate::monitor::{read_system_status, reload_gamelist_cache};
+use crate::profile::apply_balanced_profile;
+use crate::bypass::BYPASS_CMD_PATH;
 use crate::recorder::{Recorder, RECORD_CMD_PATH};
+use crate::screenrec::SCREENREC_CMD_PATH;
 use crate::sysprop::set;
 use crate::fileops;
 
@@ -34,6 +36,7 @@ use std::os::fd::BorrowedFd;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// inotify_event structure from <sys/inotify.h>
 #[repr(C)]
 struct InotifyEvent {
     wd: i32,
@@ -43,28 +46,53 @@ struct InotifyEvent {
     // name follows (variable length)
 }
 
-// 8-byte aligned read buffer for inotify_event structs on ARM64.
+// C uses `char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))))`.
+// Plain [u8; 4096] plus `&*event_ptr` at offsets like 33 (after a tmp-file event)
+// is UB on strict-alignment targets and can corrupt len/mask on ARM64.
 #[repr(C, align(8))]
 struct AlignedBuf([u8; 4096]);
 
-// Watch individual API/ files instead of the API/ directory so 1 Hz `current_fps` rewrites do not wake the daemon.
-// Atomic renames replace the watched inode (IN_DELETE_SELF | IN_IGNORED), so watches are re-added on expiry.
+// Deviation from C (deliberate): the C watch set covers the whole
+// `/data/adb/.config/DarkniusX/API/` directory, which is wrong for us —
+// sysdaemon republishes `API/current_fps` every 1s (tmp CREATE + MODIFY +
+// MOVED_TO), so the daemon would wake every iteration for file events it
+// never reads. `current_fps`/`gameinfo` don't matter to the daemon at all.
+//
+// Fix: watch only the two files the daemon actually reads, as file watches:
+//   - `current_profile` (written in-place by the daemon itself)
+//   - `current_modes`   (rewritten atomically by sysdaemon / the app)
+// File watches report the inode that was watched, so an atomic rename
+// (write tmp + rename) replaces the watched inode: the old watch gets
+// DELETE_SELF + IGNORED. We re-add the watch on IN_IGNORED and immediately
+// re-process the new content (same behavior as a name event).
+//
+// The watch descriptors are needed in the read loop, so they live here.
 static API_WATCH_FD: AtomicI32 = AtomicI32::new(-1);
 static WD_API_PROFILE: AtomicI32 = AtomicI32::new(-1);
 static WD_API_MODES: AtomicI32 = AtomicI32::new(-1);
+static WD_API_STATUS: AtomicI32 = AtomicI32::new(-1);
+static WD_API_GAMEINFO: AtomicI32 = AtomicI32::new(-1);
 static WD_REC_CMD: AtomicI32 = AtomicI32::new(-1);
+static WD_SCREENREC_CMD: AtomicI32 = AtomicI32::new(-1);
+static WD_BYPASS_CMD: AtomicI32 = AtomicI32::new(-1);
 static WD_TOOLS_DIR: AtomicI32 = AtomicI32::new(-1);
 
-/// Debounce bursts of inotify events from atomic applist rewrites into one JSON parse.
+static LAST_TOOLS_RETRY_MS: AtomicU64 = AtomicU64::new(0);
+const TOOLS_RETRY_MS: u64 = 1000;
+const TOOLS_DIR_MASK: u32 = IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_DELETE_SELF | IN_IGNORED;
+
+/// A single atomic applist rewrite produces several inotify events (CREATE +
+/// MODIFY + CLOSE_WRITE + MOVED_TO). One full JSON parse is enough; the
+/// debounce also covers a rapid burst of rewrites from the app.
 static LAST_APPLIST_RELOAD_MS: AtomicU64 = AtomicU64::new(0);
 const APPLIST_RELOAD_DEBOUNCE_MS: u64 = 250;
 static LAST_CONFIG_RELOAD_MS: AtomicU64 = AtomicU64::new(0);
 const CONFIG_RELOAD_DEBOUNCE_MS: u64 = 100;
-/// Backoff for re-arming `record_cmd`, which only exists after the first overlay tap.
+/// `record_cmd` only exists after the first overlay tap. Retrying
+/// `inotify_add_watch` on every loop iteration is wasted syscalls while it is
+/// absent, but a 500 ms backoff still feels immediate when it appears.
 static LAST_REC_CMD_RETRY_MS: AtomicU64 = AtomicU64::new(0);
 const REC_CMD_RETRY_MS: u64 = 500;
-static LAST_TOOLS_RETRY_MS: AtomicU64 = AtomicU64::new(0);
-const TOOLS_RETRY_MS: u64 = 1000;
 
 fn now_millis() -> u64 {
     SystemTime::now()
@@ -74,13 +102,16 @@ fn now_millis() -> u64 {
 }
 
 const API_PROFILE_PATH: &str = "/data/adb/.config/DarkniusX/API/current_profile";
+const API_STATUS_PATH: &str = "/data/adb/.config/DarkniusX/API/system_status";
+const API_GAMEINFO_PATH: &str = "/data/adb/.config/DarkniusX/API/gameinfo";
 const API_MODES_PATH: &str = "/data/adb/.config/DarkniusX/API/current_modes";
 const API_FILE_MASK: u32 = IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_IGNORED;
-const TOOLS_DIR_MASK: u32 =
-    IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_DELETE_SELF | IN_IGNORED;
 
+// ---------------------------------------------------------------------------
+// setup_inotify_watchers
+// ---------------------------------------------------------------------------
 pub fn setup_inotify_watchers() -> i32 {
-    let fd = unsafe { inotify_init1(IN_CLOEXEC | 0o4000) }; // IN_NONBLOCK
+    let fd = unsafe { inotify_init1(IN_CLOEXEC | 0o4000) }; // IN_NONBLOCK = O_NONBLOCK
     if fd < 0 {
         crate::log_error!("inotify", "init failed errno={}", std::io::Error::last_os_error());
         return -1;
@@ -102,57 +133,64 @@ pub fn setup_inotify_watchers() -> i32 {
         }
     }
 
+    // File watches for the only files in API/ the daemon reads. The directory
+    // watch deliberately omits API/ (current_fps is republished every 1s).
     API_WATCH_FD.store(fd, Ordering::Relaxed);
     let wd_profile = add_file_watch(fd, API_PROFILE_PATH);
     WD_API_PROFILE.store(wd_profile, Ordering::Relaxed);
     let wd_modes = add_file_watch(fd, API_MODES_PATH);
     WD_API_MODES.store(wd_modes, Ordering::Relaxed);
-    // Touch record_cmd at startup so its file watch arms immediately instead of hitting ENOENT.
+    let wd_status = add_file_watch(fd, API_STATUS_PATH);
+    WD_API_STATUS.store(wd_status, Ordering::Relaxed);
+    let wd_gameinfo = add_file_watch(fd, API_GAMEINFO_PATH);
+    WD_API_GAMEINFO.store(wd_gameinfo, Ordering::Relaxed);
+    // Ensure record_cmd exists (empty if absent) so its file watch arms cleanly
+    // at startup instead of retrying ENOENT every poll tick.
     if !std::path::Path::new(RECORD_CMD_PATH).exists() {
         let _ = std::fs::OpenOptions::new().create(true).write(true).open(RECORD_CMD_PATH);
     }
     let wd_rec_cmd = add_file_watch(fd, RECORD_CMD_PATH);
     WD_REC_CMD.store(wd_rec_cmd, Ordering::Relaxed);
+    if !std::path::Path::new(SCREENREC_CMD_PATH).exists() {
+        let _ = std::fs::OpenOptions::new().create(true).write(true).open(SCREENREC_CMD_PATH);
+    }
+    let wd_screenrec_cmd = add_file_watch(fd, SCREENREC_CMD_PATH);
+    WD_SCREENREC_CMD.store(wd_screenrec_cmd, Ordering::Relaxed);
+    if !std::path::Path::new(BYPASS_CMD_PATH).exists() {
+        let _ = std::fs::OpenOptions::new().create(true).write(true).open(BYPASS_CMD_PATH);
+    }
+    let wd_bypass_cmd = add_file_watch(fd, BYPASS_CMD_PATH);
+    WD_BYPASS_CMD.store(wd_bypass_cmd, Ordering::Relaxed);
     let wd_tools = add_tools_dir_watch(fd);
     WD_TOOLS_DIR.store(wd_tools, Ordering::Relaxed);
 
-    crate::log_info!(
-        "inotify",
-        "watchers setup fd={} watches={} api_file_watches profile={} modes={} rec_cmd={} tools={}",
-        fd,
-        targets.len() + 4,
-        wd_profile,
-        wd_modes,
-        wd_rec_cmd,
-        wd_tools
-    );
+    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} status={} gameinfo={} rec_cmd={} screenrec_cmd={} bypass_cmd={} tools={}", fd, targets.len() + 8, wd_profile, wd_modes, wd_status, wd_gameinfo, wd_rec_cmd, wd_screenrec_cmd, wd_bypass_cmd, wd_tools);
     fd
 }
 
 fn add_tools_dir_watch(fd: i32) -> i32 {
-    let path = crate::core::TOOLS_DIR;
-    if !std::path::Path::new(path).is_dir() {
-        let _ = std::fs::create_dir_all(path);
-    }
-    if !std::path::Path::new(path).is_dir() {
-        crate::log_debug!("inotify", "tools dir not yet available path={}", path);
-        return -1;
-    }
-    let Ok(c_path) = std::ffi::CString::new(path) else {
-        return -1;
+    let _ = std::fs::create_dir_all(crate::core::TOOLS_DIR);
+    let c_path = match std::ffi::CString::new(crate::core::TOOLS_DIR) {
+        Ok(p) => p,
+        Err(_) => return -1,
     };
     let wd = unsafe { inotify_add_watch(fd, c_path.as_ptr(), TOOLS_DIR_MASK) };
     if wd < 0 {
         crate::log_warn!(
             "inotify",
-            "tools watch FAILED path={} wd={} errno={} mask=0x{:x}",
-            path,
+            "tools dir watch FAILED path={} wd={} errno={}",
+            crate::core::TOOLS_DIR,
             wd,
-            std::io::Error::last_os_error(),
-            TOOLS_DIR_MASK
+            std::io::Error::last_os_error()
         );
     } else {
-        crate::log_debug!("inotify", "tools watch ok path={} wd={} mask=0x{:x}", path, wd, TOOLS_DIR_MASK);
+        crate::log_debug!(
+            "inotify",
+            "tools dir watch ok path={} wd={} mask=0x{:x}",
+            crate::core::TOOLS_DIR,
+            wd,
+            TOOLS_DIR_MASK
+        );
     }
     wd
 }
@@ -164,8 +202,9 @@ fn add_file_watch(fd: i32, path: &str) -> i32 {
     };
     let wd = unsafe { inotify_add_watch(fd, c_path.as_ptr(), API_FILE_MASK) };
     if wd < 0 {
-        // record_cmd may not exist until the first overlay tap; log quietly.
-        if path == RECORD_CMD_PATH {
+        // record_cmd may not exist yet (created by the first overlay tap) —
+        // retrying quietly; everything else is a real problem.
+        if path == RECORD_CMD_PATH || path == SCREENREC_CMD_PATH {
             crate::log_debug!("inotify", "file watch not yet possible path={} wd={} errno={}", path, wd, std::io::Error::last_os_error());
         } else {
             crate::log_warn!("inotify", "file watch FAILED path={} wd={} errno={} mask=0x{:x}",
@@ -177,6 +216,9 @@ fn add_file_watch(fd: i32, path: &str) -> i32 {
     wd
 }
 
+// ---------------------------------------------------------------------------
+// process_inotify_events
+// ---------------------------------------------------------------------------
 pub fn process_inotify_events(
     inotify_fd: i32,
     ctx: &mut DaemonContext,
@@ -187,17 +229,15 @@ pub fn process_inotify_events(
         return false;
     }
 
+    // Re-arm API file watches whose inode was replaced (rename-based writes)
+    // or missing at setup. No-op when both are live. A watch that appears
+    // late (first `record_cmd`) is processed immediately on arming.
     retry_api_file_watches(inotify_fd, ctx, rec);
 
-    let pipe_read = crate::core::JAVA_LOCK_PIPE_READ
+    let pipe_read = crate::core::BINDER_COMPANION_LOCK_PIPE_READ
         .get()
         .map(|p| p.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(-1);
-
-    let mut fds = [
-        unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
-        unsafe { PollFd::new(BorrowedFd::borrow_raw(pipe_read), PollFlags::POLLIN) },
-    ];
 
     let timeout = if timeout_ms < 0 {
         None
@@ -205,29 +245,58 @@ pub fn process_inotify_events(
         Some(PollTimeout::from(timeout_ms as u16))
     };
     crate::log_debug!("inotify", "poll start timeout={:?} inotify_fd={} pipe_fd={}", timeout, inotify_fd, pipe_read);
-    let poll_result = poll(&mut fds, timeout);
-    crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
-    match poll_result {
-        Ok(n) => {
-            if n > 0 {
-                crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?} pipe_revents={:?}",
-                    n, fds[0].revents(), fds[1].revents());
+    let mut pipe_ready = false;
+    let inotify_ready = if pipe_read >= 0 {
+        let mut fds = [
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(pipe_read), PollFlags::POLLIN) },
+        ];
+        let poll_result = poll(&mut fds, timeout);
+        crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
+        match poll_result {
+            Ok(n) => {
+                if n > 0 {
+                    crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?} pipe_revents={:?}",
+                        n, fds[0].revents(), fds[1].revents());
+                }
             }
+            Err(_) => return false,
         }
-        Err(_) => return false,
-    }
+        pipe_ready = fds[1].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty());
+        fds[0].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty())
+    } else {
+        let mut fds = [
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
+        ];
+        let poll_result = poll(&mut fds, timeout);
+        crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
+        match poll_result {
+            Ok(n) => {
+                if n > 0 {
+                    crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?}",
+                        n, fds[0].revents());
+                }
+            }
+            Err(_) => return false,
+        }
+        fds[0].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty())
+    };
 
-    if fds[1].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty()) {
-        crate::core::set_java_daemon_died(true);
+    // Check binder companion lock pipe
+    if pipe_ready {
+        crate::core::set_binder_companion_died(true);
         return true;
     }
 
-    if fds[0].revents().map_or(true, |r| r & PollFlags::POLLIN == PollFlags::empty()) {
+    // Check inotify
+    if !inotify_ready {
         return false;
     }
 
+    // Read all pending inotify events
     let mut aligned = AlignedBuf([0u8; 4096]);
     let mut event_count = 0;
+    let mut should_exit = false;
     loop {
         let len = unsafe {
             libc::read(inotify_fd, aligned.0.as_mut_ptr() as *mut _, aligned.0.len())
@@ -238,17 +307,23 @@ pub fn process_inotify_events(
         event_count += 1;
         let buf = &aligned.0;
         for_each_inotify_event(buf, len as usize, |wd, name, mask| {
-            process_event(ctx, wd, name, mask, rec);
+            if process_event(ctx, wd, name, mask, rec) {
+                should_exit = true;
+            }
         });
     }
     if event_count > 0 {
         crate::log_debug!("inotify", "processed {} batches", event_count);
     }
 
-    false
+    should_exit
 }
 
-/// Iterate packed inotify events; reports `len == 0` file-watch events with an empty name for `wd` routing.
+/// Iterate a packed inotify byte batch exactly like the C loop:
+/// `for (ptr = buf; ptr < buf+len; ptr += sizeof(ev)+ev->len)` with
+/// strcmp-style name handling (stop at the first NUL).
+/// Events with `len == 0` are file-watch events (no name) — they are
+/// reported too so the API file watches can be routed by `wd`.
 fn for_each_inotify_event<F: FnMut(i32, &str, u32)>(buf: &[u8], len: usize, mut f: F) {
     let mut ptr = 0usize;
     while ptr + std::mem::size_of::<InotifyEvent>() <= len {
@@ -276,7 +351,8 @@ fn for_each_inotify_event<F: FnMut(i32, &str, u32)>(buf: &[u8], len: usize, mut 
     }
 }
 
-/// Re-arm file watches whose inode was replaced by an atomic rename or missing at startup.
+/// Re-add the API file watches whose inode was replaced (rename-based
+/// writers) or was missing at setup.
 fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Recorder) {
     if WD_API_PROFILE.load(Ordering::Relaxed) < 0 {
         let wd = add_file_watch(inotify_fd, API_PROFILE_PATH);
@@ -286,6 +362,21 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
         let wd = add_file_watch(inotify_fd, API_MODES_PATH);
         WD_API_MODES.store(wd, Ordering::Relaxed);
     }
+    if WD_API_STATUS.load(Ordering::Relaxed) < 0 {
+        let wd = add_file_watch(inotify_fd, API_STATUS_PATH);
+        WD_API_STATUS.store(wd, Ordering::Relaxed);
+        if wd >= 0 {
+            read_system_status(&mut ctx.current_system_cache);
+            ctx.need_profile_checkup = true;
+        }
+    }
+    if WD_API_GAMEINFO.load(Ordering::Relaxed) < 0 {
+        let wd = add_file_watch(inotify_fd, API_GAMEINFO_PATH);
+        WD_API_GAMEINFO.store(wd, Ordering::Relaxed);
+        if wd >= 0 {
+            ctx.need_profile_checkup = true;
+        }
+    }
     if WD_REC_CMD.load(Ordering::Relaxed) < 0 {
         let now = now_millis();
         if now.saturating_sub(LAST_REC_CMD_RETRY_MS.load(Ordering::Relaxed)) >= REC_CMD_RETRY_MS {
@@ -293,10 +384,20 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
             let wd = add_file_watch(inotify_fd, RECORD_CMD_PATH);
             WD_REC_CMD.store(wd, Ordering::Relaxed);
             if wd >= 0 {
-                // Process initial content written before the watch was armed.
+                // The file was created while we had no watch (e.g. the very first
+                // command): process its content now.
                 if let Ok(s) = std::fs::read_to_string(RECORD_CMD_PATH) {
                     rec.handle_cmd(ctx, s.trim());
                 }
+            }
+        }
+    }
+    if WD_SCREENREC_CMD.load(Ordering::Relaxed) < 0 {
+        let wd = add_file_watch(inotify_fd, SCREENREC_CMD_PATH);
+        WD_SCREENREC_CMD.store(wd, Ordering::Relaxed);
+        if wd >= 0 {
+            if let Ok(s) = std::fs::read_to_string(SCREENREC_CMD_PATH) {
+                crate::screenrec::handle_cmd(s.trim());
             }
         }
     }
@@ -313,9 +414,55 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
     }
 }
 
+/// Handle one API file-watch event (no name): re-arm the watch first if the
+/// inode was replaced (atomic rename), then read & apply the fresh content so
+/// a second rename in the middle of the read cannot be missed.
 fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut Recorder) {
-    // Process content before re-arming because re-arming overwrites the stored wd that this event matches.
-    if wd == WD_API_PROFILE.load(Ordering::Relaxed) {
+    let is_profile = wd == WD_API_PROFILE.load(Ordering::Relaxed);
+    let is_modes = wd == WD_API_MODES.load(Ordering::Relaxed);
+    let is_status = wd == WD_API_STATUS.load(Ordering::Relaxed);
+    let is_gameinfo = wd == WD_API_GAMEINFO.load(Ordering::Relaxed);
+    let is_rec_cmd = wd == WD_REC_CMD.load(Ordering::Relaxed);
+    let is_screenrec_cmd = wd == WD_SCREENREC_CMD.load(Ordering::Relaxed);
+    let is_bypass_cmd = wd == WD_BYPASS_CMD.load(Ordering::Relaxed);
+
+    // Re-add the watch BEFORE reading so any subsequent atomic rename lands on
+    // the new watch descriptor rather than slipping between read and re-arm.
+    if (mask & (IN_DELETE_SELF | IN_IGNORED)) != 0 {
+        let fd = API_WATCH_FD.load(Ordering::Relaxed);
+        if fd >= 0 {
+            if is_profile {
+                let nwd = add_file_watch(fd, API_PROFILE_PATH);
+                WD_API_PROFILE.store(nwd, Ordering::Relaxed);
+            }
+            if is_modes {
+                let nwd = add_file_watch(fd, API_MODES_PATH);
+                WD_API_MODES.store(nwd, Ordering::Relaxed);
+            }
+            if is_status {
+                let nwd = add_file_watch(fd, API_STATUS_PATH);
+                WD_API_STATUS.store(nwd, Ordering::Relaxed);
+            }
+            if is_gameinfo {
+                let nwd = add_file_watch(fd, API_GAMEINFO_PATH);
+                WD_API_GAMEINFO.store(nwd, Ordering::Relaxed);
+            }
+            if is_rec_cmd {
+                let nwd = add_file_watch(fd, RECORD_CMD_PATH);
+                WD_REC_CMD.store(nwd, Ordering::Relaxed);
+            }
+            if is_screenrec_cmd {
+                let nwd = add_file_watch(fd, SCREENREC_CMD_PATH);
+                WD_SCREENREC_CMD.store(nwd, Ordering::Relaxed);
+            }
+            if is_bypass_cmd {
+                let nwd = add_file_watch(fd, BYPASS_CMD_PATH);
+                WD_BYPASS_CMD.store(nwd, Ordering::Relaxed);
+            }
+        }
+    }
+
+    if is_profile {
         if let Ok(fp) = std::fs::File::open(PROFILE_MODE) {
             use std::io::BufRead;
             if let Some(line) = std::io::BufReader::new(fp).lines().next() {
@@ -326,20 +473,41 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                         ctx.power.manual_screen_off_dropped_perf = false;
                     }
                     ctx.profile.cur_mode = new_mode;
+                    crate::binder_ipc::notify_profile_changed(new_mode as i32);
                 }
             }
         }
-    } else if  wd == WD_REC_CMD.load(Ordering::Relaxed) {
+    } else if is_rec_cmd {
         if let Ok(s) = crate::fileops::read_string_result(RECORD_CMD_PATH) {
             rec.handle_cmd(ctx, s.trim());
         }
-    } else if wd == WD_API_MODES.load(Ordering::Relaxed) {
+    } else if is_screenrec_cmd {
+        if let Ok(s) = crate::fileops::read_string_result(SCREENREC_CMD_PATH) {
+            crate::screenrec::handle_cmd(s.trim());
+        }
+    } else if is_bypass_cmd {
+        if let Ok(s) = crate::fileops::read_string_result(BYPASS_CMD_PATH) {
+            match s.trim() {
+                "1" | "true" => crate::bypass::set_session_bypass_override(ctx, Some(true)),
+                "0" | "false" => crate::bypass::set_session_bypass_override(ctx, Some(false)),
+                "clear" | "-1" => crate::bypass::set_session_bypass_override(ctx, None),
+                _ => {}
+            }
+        }
+    } else if is_status {
+        read_system_status(&mut ctx.current_system_cache);
+        ctx.need_profile_checkup = true;
+    } else if is_gameinfo {
+        ctx.need_profile_checkup = true;
+    } else if is_modes {
         if let Ok(fp) = std::fs::File::open(DAEMON_MODES) {
             use std::io::BufRead;
             if let Some(line) = std::io::BufReader::new(fp).lines().next() {
                 if let Ok(s) = line {
-                    let trimmed = s.trim().to_string();
-                    let ai_state = trimmed;
+                    let ai_state = s.trim().to_string();
+                    if let Ok(mode) = ai_state.parse::<i32>() {
+                        crate::binder_ipc::notify_auto_mode_changed(mode);
+                    }
                     if let Some(b) = archconfig::parse_bool_flexible(&ai_state) {
                         if ctx.config.auto_mode != b {
                             ctx.config.auto_mode = b;
@@ -359,33 +527,17 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                         if ai_state == "1" {
                             ctx.game.gamestart = None;
                             ctx.game.active_app_name = None;
+                            ctx.game.prelaunched_pkg = None;
+                            ctx.game.prelaunch_until_ms = 0;
                             ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
                             ctx.game.game_pid_count = 0;
-                            update_game_info(ctx);
+                            ctx.game.session_pid = 0;
                             ctx.need_profile_checkup = true;
                         } else {
                             ctx.need_profile_checkup = true;
                         }
                     }
                 }
-            }
-        }
-    }
-
-    if (mask & (IN_DELETE_SELF | IN_IGNORED)) != 0 {
-        let fd = API_WATCH_FD.load(Ordering::Relaxed);
-        if fd >= 0 {
-            if wd == WD_API_PROFILE.load(Ordering::Relaxed) {
-                let nwd = add_file_watch(fd, API_PROFILE_PATH);
-                WD_API_PROFILE.store(nwd, Ordering::Relaxed);
-            }
-            if wd == WD_API_MODES.load(Ordering::Relaxed) {
-                let nwd = add_file_watch(fd, API_MODES_PATH);
-                WD_API_MODES.store(nwd, Ordering::Relaxed);
-            }
-            if wd == WD_REC_CMD.load(Ordering::Relaxed) {
-                let nwd = add_file_watch(fd, RECORD_CMD_PATH);
-                WD_REC_CMD.store(nwd, Ordering::Relaxed);
             }
         }
     }
@@ -404,7 +556,7 @@ fn process_event(
     name: &str,
     mask: u32,
     rec: &mut Recorder,
-) {
+) -> bool {
     let wd_tools = WD_TOOLS_DIR.load(Ordering::Relaxed);
 
     // File-watch events (API/ files) and directory self-removal have no name.
@@ -421,10 +573,10 @@ fn process_event(
                     }
                 }
             }
-            return;
+            return false;
         }
         process_api_file_event(ctx, wd, mask, rec);
-        return;
+        return false;
     }
 
     if wd_tools >= 0 && wd == wd_tools {
@@ -432,14 +584,16 @@ fn process_event(
             crate::log_debug!("inotify", "tools config changed file={} mask=0x{:x}", name, mask);
             crate::tools::notify_config_reload();
         }
-        return;
+        return false;
     }
 
     const CLOSE_WRITE: u32 = 0x00000008;
     const MOVED_TO: u32 = 0x00000080;
 
-    // Ignore IN_CREATE so an in-place O_TRUNC open does not trigger a 0-byte read.
-    // Arm the debounce only after a successful reload so a transient read never swallows the real write.
+    // Check for IN_CLOSE_WRITE | IN_MOVED_TO on the final applist name.
+    // Ignore IN_CREATE so an in-place open(O_CREAT|O_TRUNC) does not trigger a
+    // read while the file is still 0 bytes. Only arm the debounce when the
+    // reload succeeds so a transient empty read never swallows the real write.
     if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "darkniusxApplist.json" {
         let now = now_millis();
         if now.saturating_sub(LAST_APPLIST_RELOAD_MS.load(Ordering::Relaxed)) >= APPLIST_RELOAD_DEBOUNCE_MS
@@ -450,14 +604,16 @@ fn process_event(
         }
     }
 
-    // Exact match skips .tmp writes; handle_config_json_event diffs fields so self-writes are no-ops.
+    // Watch "config.json" exact match (ignore .tmp files). Debounce and diff
+    // old vs new config so only changed fields trigger actions and self-writes
+    // (where ctx.config already equals the on-disk config) are no-ops.
     if (mask & (CLOSE_WRITE | MOVED_TO)) != 0 && name == "config.json" {
         let now = now_millis();
         if now.saturating_sub(LAST_CONFIG_RELOAD_MS.load(Ordering::Relaxed)) >= CONFIG_RELOAD_DEBOUNCE_MS {
             LAST_CONFIG_RELOAD_MS.store(now, Ordering::Relaxed);
             handle_config_json_event(ctx);
         }
-        return;
+        return false;
     }
 
     match name {
@@ -472,91 +628,19 @@ fn process_event(
                 fileops::remove_file_best_effort(crate::core::PRELAUNCH_FILE);
             }
         }
-        "app_status" => {
-            crate::log_debug!("inotify", "app_status event received mask=0x{:x}, re-reading", mask);
-            read_app_status(&mut ctx.current_system_cache);
-            crate::log_debug!("inotify", "app_status re-read focused={} app_name={}", ctx.current_system_cache.focused_app_str(), ctx.current_system_cache.app_name_str());
-            ctx.need_profile_checkup = true;
-        }
-        "background_apps" => {
-            super::bypass::handle_background_apps_event(ctx);
-            if ctx.game.gamestart.is_none() {
-                ctx.need_profile_checkup = true;
-            }
-        }
-        "current_profile" => {
-            if let Ok(fp) = std::fs::File::open(PROFILE_MODE) {
-                use std::io::BufRead;
-                if let Some(line) = std::io::BufReader::new(fp).lines().next() {
-                    if let Ok(s) = line {
-                        let trimmed = s.trim().to_string();
-                        let new_mode = ProfileMode::from_i32(trimmed.parse().unwrap_or(0));
-                        if new_mode != ctx.profile.cur_mode {
-                            ctx.power.manual_screen_off_dropped_perf = false;
-                        }
-                        ctx.profile.cur_mode = new_mode;
-                    }
-                }
-            }
-        }
-        "current_modes" => {
-            if let Ok(fp) = std::fs::File::open(DAEMON_MODES) {
-                use std::io::BufRead;
-                if let Some(line) = std::io::BufReader::new(fp).lines().next() {
-                    if let Ok(s) = line {
-                        let trimmed = s.trim().to_string();
-                        let ai_state = trimmed;
-                        let _ = crate::io::write2file(
-                            super::core::DAEMON_MODES_APP,
-                            false,
-                            false,
-                            &format!("{ai_state}\n"),
-                        );
-                        if let Some(b) = archconfig::parse_bool_flexible(&ai_state) {
-                            if ctx.config.auto_mode != b {
-                                ctx.config.auto_mode = b;
-                                let _ = archconfig::update(|c| c.auto_mode = b);
-                            }
-                        }
-                        if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
-                            log_info!("inotify", "dynamic profile toggled action=reapply_balanced");
-                            ctx.power.manual_screen_off_dropped_perf = false;
-                            ctx.profile.cur_mode = ProfileMode::PerfCommon;
-                            apply_balanced_profile(ctx);
-                            let bytes = ai_state.as_bytes();
-                            let n = bytes.len().min(ctx.prev_ai_state.len() - 1);
-                            ctx.prev_ai_state[..n].copy_from_slice(&bytes[..n]);
-                            ctx.prev_ai_state[n] = 0;
-                            ctx.render.manual_sidepanel_shown = false;
-                            if ai_state == "1" {
-                                ctx.game.gamestart = None;
-                                ctx.game.active_app_name = None;
-                                ctx.game.prelaunched_pkg = None;
-                                ctx.game.prelaunch_until_ms = 0;
-                                ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
-                                ctx.game.game_pid_count = 0;
-                                update_game_info(ctx);
-                                ctx.need_profile_checkup = true;
-                            } else {
-                                // Keep current game state in manual mode, but re-enable detection for gameinfo and sidepanel.
-                                ctx.need_profile_checkup = true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
         "update" => {
             log_info!("inotify", "module update detected action=exit");
             notify("Module Update", "Please reboot your device to complete module update.", false, 0, None);
             set("sys.darkniusx.service", "");
             set("sys.darkniusx.state", "stopped");
-            crate::core::set_java_daemon_died(true);
+            return true;
         }
         "remove" => {
             log_info!("inotify", "module removed action=exit");
             notify("Module Removed", "Please reboot your device to complete module uninstallation.", false, 0, None);
-            crate::core::set_java_daemon_died(true);
+            set("sys.darkniusx.service", "");
+            set("sys.darkniusx.state", "stopped");
+            return true;
         }
         "module.prop" => {
             log_info!("inotify", "module.prop modified");
@@ -579,6 +663,7 @@ fn process_event(
         }
         _ => {}
     }
+    false
 }
 
 fn handle_config_json_event(ctx: &mut DaemonContext) {
@@ -586,7 +671,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
         return;
     };
 
-    // Ignore self-writes or no-op rewrites.
+    // Self-write or identical rewrite: no fields changed, do nothing.
     if new_cfg == ctx.config {
         return;
     }
@@ -617,7 +702,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
     if old_cfg.auto_mode != new_cfg.auto_mode {
         let ai_state = if new_cfg.auto_mode { "1" } else { "0" };
         let _ = crate::io::write2file(DAEMON_MODES, false, false, &format!("{ai_state}\n"));
-        let _ = crate::io::write2file(super::core::DAEMON_MODES_APP, false, false, &format!("{ai_state}\n"));
+        crate::binder_ipc::notify_auto_mode_changed(if new_cfg.auto_mode { 1 } else { 0 });
         if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
             log_info!("inotify", "config.json auto_mode toggled action=reapply_balanced");
             ctx.power.manual_screen_off_dropped_perf = false;
@@ -635,7 +720,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
                 ctx.game.prelaunch_until_ms = 0;
                 ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
                 ctx.game.game_pid_count = 0;
-                update_game_info(ctx);
+                ctx.game.session_pid = 0;
                 ctx.need_profile_checkup = true;
             } else {
                 ctx.need_profile_checkup = true;
@@ -653,6 +738,7 @@ mod tests {
     use super::for_each_inotify_event;
 
     fn pack_event(buf: &mut Vec<u8>, wd: i32, mask: u32, name: &[u8]) {
+        // Header (wd, mask, cookie, len) + name with its NUL terminator.
         buf.extend_from_slice(&wd.to_ne_bytes());
         buf.extend_from_slice(&mask.to_ne_bytes());
         buf.extend_from_slice(&0u32.to_ne_bytes());
@@ -663,10 +749,12 @@ mod tests {
 
     #[test]
     fn tmp_rename_batch_decodes_both_events() {
-        // Second event starts at unaligned offset 33 to exercise read_unaligned.
+        // Mimics sysdaemon write_atomic: CREATE system_status.0.tmp ... then
+        // MOVED_TO system_status. The second event starts at offset 33
+        // (unaligned) — the exact case that broke the old `&*ptr` parsing.
         let mut batch = Vec::new();
-        pack_event(&mut batch, 1, 0x100, b"app_status.0.tmp"); // CREATE
-        pack_event(&mut batch, 1, 0x80, b"app_status"); // MOVED_TO
+        pack_event(&mut batch, 1, 0x100, b"system_status.0.tmp"); // CREATE
+        pack_event(&mut batch, 1, 0x80, b"system_status"); // MOVED_TO
 
         let mut got = Vec::new();
         for_each_inotify_event(&batch, batch.len(), |wd, name, mask| {
@@ -676,8 +764,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (1, "app_status.0.tmp".to_string(), 0x100),
-                (1, "app_status".to_string(), 0x80),
+                (1, "system_status.0.tmp".to_string(), 0x100),
+                (1, "system_status".to_string(), 0x80),
             ]
         );
     }
@@ -685,7 +773,7 @@ mod tests {
     #[test]
     fn tool_config_event_ignores_temp_files_and_zero_byte_creates() {
         use super::{is_tool_config_event, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_TO};
-        use crate::android_ffi::IN_ACCESS;
+        const IN_ACCESS: u32 = 0x0000_0001;
 
         assert!(is_tool_config_event("cleaner.json", IN_CLOSE_WRITE));
         assert!(is_tool_config_event("doze.json", IN_MOVED_TO));

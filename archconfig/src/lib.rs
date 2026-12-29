@@ -146,7 +146,7 @@ impl Default for DarkniusConfig {
             app_priority: true,
             dnd: false,
             fstrim: false,
-            thermalcore: false,
+            thermalcore: true,
 
             schedtunes: false,
             walttunes: false,
@@ -647,7 +647,9 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
         return;
     };
 
-    let app_meta = fs::metadata(app_data_dir).ok();
+    let Some(app_meta) = fs::metadata(app_data_dir).ok() else {
+        return;
+    };
     let _ = fs::create_dir_all(api_dir);
     chmod_c(api_dir, 0o777);
 
@@ -656,7 +658,8 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
     }
 
     // Match the manager app's uid/gid and SELinux label so the unprivileged app can read the mirror.
-    if let Some(meta) = app_meta {
+    {
+        let meta = &app_meta;
         let uid = meta.uid();
         let gid = meta.gid();
         if let Some(s) = mirror_path.to_str() {
@@ -818,8 +821,18 @@ mod tests {
 
         let cfg_path = dir.join("config.json");
         let lock_path = dir.join(".config.lock");
-        let mirror_dir = dir.join("app_data").join("API");
+        let app_data_dir = dir.join("app_data");
+        let mirror_dir = app_data_dir.join("API");
         let mirror_path = mirror_dir.join("config.json");
+
+        // Mirror skips when the manager app data directory does not exist yet.
+        let _ = update_at(&cfg_path, &lock_path, Some(&mirror_path), |c| {
+            c.soc_type = Some(1);
+        })
+        .unwrap();
+        assert!(!mirror_path.exists());
+
+        fs::create_dir_all(&app_data_dir).unwrap();
 
         let updated = update_at(&cfg_path, &lock_path, Some(&mirror_path), |c| {
             c.soc_type = Some(2);

@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,17 +21,37 @@ use crate::util::notify;
 use std::fs;
 
 fn read_module_prop_lines() -> Vec<String> {
-    match fs::read_to_string(MODULE_PROP) {
-        Ok(content) => content.lines().map(|l| l.to_string()).collect(),
-        Err(_) => Vec::new(),
+    let read = || {
+        fs::read_to_string(MODULE_PROP)
+            .map(|content| content.lines().map(|l| l.to_string()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let lines = read();
+    if !lines.is_empty() {
+        return lines;
     }
+    // Retry once in case an external writer truncated module.prop mid-update.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    read()
 }
 
 fn line_starts_with(lines: &[String], prefix: &str) -> bool {
     lines.iter().any(|l| l.starts_with(prefix))
 }
 
+fn module_update_or_remove_pending() -> bool {
+    let base = std::path::Path::new("/data/adb/modules/DarkniusX");
+    base.join("update").exists() || base.join("remove").exists()
+}
+
+// ---------------------------------------------------------------------------
+// is_kanged
+// ---------------------------------------------------------------------------
 pub fn is_kanged() {
+    if module_update_or_remove_pending() {
+        return;
+    }
+
     let lines = read_module_prop_lines();
 
     if !line_starts_with(&lines, "name=DarkniusX") {
@@ -51,12 +70,23 @@ fn doorprize() -> ! {
     std::process::exit(1);
 }
 
-/// CI writes the full `module.prop` version string into `src/version.rs` for exact matching.
+// ---------------------------------------------------------------------------
+// check_module_version
+// ---------------------------------------------------------------------------
+// module.prop's `version=` carries the full build version
+// ("5.6.0 (123-abc-MoonShot-Beta)"), written by CI from `version` +
+// git count/hash/type into `src/version.rs` (like the old C
+// `#define MODULE_VERSION`), so an exact match is possible instead of
+// comparing the bare semver.
 pub fn full_version() -> &'static str {
     crate::version::FULL_VERSION
 }
 
 pub fn check_module_version() {
+    if module_update_or_remove_pending() {
+        return;
+    }
+
     let daemon_version = full_version();
     let expected = format!("version={daemon_version}");
 
@@ -71,10 +101,23 @@ pub fn check_module_version() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// runthermalcore (also in util, but called from module context)
+// ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     crate::util::runthermalcore();
 }
 
+// ---------------------------------------------------------------------------
+// update_module_description
+// ---------------------------------------------------------------------------
 pub fn update_module_description(pid: i32) {
     crate::util::update_module_description(pid);
+}
+
+// ---------------------------------------------------------------------------
+// restore_module_prop
+// ---------------------------------------------------------------------------
+pub fn restore_module_prop() {
+    crate::util::restore_module_prop();
 }

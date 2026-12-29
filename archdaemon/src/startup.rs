@@ -1,5 +1,4 @@
 // Copyright (C) 2026-2027 Zexshia
-// Modified by Raffxzr for DarkniusX
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -17,13 +16,12 @@
 
 use crate::android_ffi::{__system_property_foreach, system_property_read_callback};
 use crate::core::{
-    DaemonContext, GAMELIST, JAVA_LOCK_PATH,
+    DaemonContext, GAMELIST, BINDER_COMPANION_LOCK_PATH,
 };
-use crate::io::{check_running_state, is_java_lock_held};
+use crate::io::{check_running_state, is_binder_companion_lock_held};
 use crate::{log_error, log_fatal, log_info, log_warn};
 use crate::module::{check_module_version, is_kanged};
 use crate::profile::init_screenstate_fn;
-use crate::shell::systemv;
 use crate::sysprop::{get, set};
 use crate::fileops;
 use crate::util::notify;
@@ -34,6 +32,10 @@ use std::os::raw::{c_char, c_void};
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
+
+// ---------------------------------------------------------------------------
+// validateprop & migrate_props_to_json_once
+// ---------------------------------------------------------------------------
 
 const DARKNIUSX_PROPERTIES: &str = "persist.sys.darkniusx";
 
@@ -124,8 +126,11 @@ extern "C" fn collect_all_darkniusx_props_foreach_cb(pi: *const c_void, cookie: 
     }
 }
 
-/// One-time migration of legacy `persist.sys.darkniusx*` props and config files into `config.json`.
-/// Moves runtime props to `sys.darkniusx.*` and deletes migrated `persist.*` entries via `resetprop`.
+/// Migrate all `persist.sys.darkniusx*` properties and legacy config files
+/// (`freqoffset`, `bypasschgconfig/*`) into `/data/adb/.config/DarkniusX/config.json`
+/// if `config.json` does not exist yet.
+/// Also moves runtime props (`state`, `service`, `litemode`) to `sys.darkniusx.*`
+/// and deletes every `persist.sys.darkniusx*` property via `resetprop -p --delete`.
 pub fn migrate_props_to_json_once() {
     let config_exists = Path::new(CONFIG_PATH).exists();
 
@@ -140,6 +145,7 @@ pub fn migrate_props_to_json_once() {
         log_warn!("prop", "prop foreach failed during migration status={}", status);
     }
 
+    // Move runtime state/service/litemode from persist.sys.darkniusx* to sys.darkniusx.* if present
     for (name, val) in &collected {
         if val.is_empty() {
             continue;
@@ -218,6 +224,7 @@ pub fn migrate_props_to_json_once() {
         }
     }
 
+    // Delete all persist.sys.darkniusx* properties once config.json is in place
     let mut to_delete: Vec<String> = collected.into_iter().map(|(n, _)| n).collect();
     for &legacy in LEGACY_STALE_PROPS.iter() {
         if get(legacy).is_some() && !to_delete.iter().any(|n| n == legacy) {
@@ -228,10 +235,13 @@ pub fn migrate_props_to_json_once() {
     if !to_delete.is_empty() {
         log_info!("prop", "deleting legacy persist.sys.darkniusx* props count={}", to_delete.len());
         for name in to_delete {
-            let cmd = format!("resetprop -p --delete {}", name);
-            let status = systemv(&cmd);
-            if status != 0 {
-                log_error!("prop", "failed to delete legacy prop name={} status={}", name, status);
+            let ok = std::process::Command::new("resetprop")
+                .args(["-p", "--delete", &name])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !ok {
+                log_error!("prop", "failed to delete legacy prop name={}", name);
             } else {
                 log_info!("prop", "deleted legacy prop name={}", name);
             }
@@ -239,47 +249,18 @@ pub fn migrate_props_to_json_once() {
     }
 }
 
-// Bionic's foreach callback only receives prop_info*; read name/value via __system_property_read_callback.
-extern "C" fn validateprop_read_cb(
-    cookie: *mut c_void,
-    name: *const c_char,
-    _value: *const c_char,
-    _serial: u32,
-) {
-    if cookie.is_null() || name.is_null() {
-        return;
-    }
-    let pending: &mut Vec<String> = unsafe { &mut *(cookie as *mut Vec<String>) };
-    let c_name = unsafe { CStr::from_ptr(name) };
-    let name_str = c_name.to_string_lossy();
-
-    if !is_stale_darkniusx_prop(&name_str) {
-        return;
-    }
-    pending.push(name_str.into_owned());
-}
-
-extern "C" fn validateprop_foreach_cb(pi: *const c_void, cookie: *mut c_void) {
-    if pi.is_null() || cookie.is_null() {
-        return;
-    }
-    unsafe {
-        system_property_read_callback(pi, validateprop_read_cb as *mut c_void, cookie);
-    }
-}
-
 pub fn validateprop() {
     migrate_props_to_json_once();
 }
 
+// ---------------------------------------------------------------------------
+// verify_system_integrity
+// ---------------------------------------------------------------------------
 pub fn verify_system_integrity() {
     if !check_running_state() {
         eprintln!("\u{1b}[31mERROR:\u{1b}[0m Daemon is already running!");
         std::process::exit(1);
     }
-
-    let _ = std::fs::File::create(crate::core::PROFILE_MODE_APP);
-    let _ = std::fs::File::create(crate::core::GAME_INFO_APP);
 
     if is_file_empty("/system/bin/dumpsys") == 1 {
         eprintln!("\u{1b}[31mFATAL ERROR:\u{1b}[0m /system/bin/dumpsys was tampered by kill logger module.");
@@ -306,36 +287,45 @@ fn is_file_empty(path: &str) -> i32 {
     }
 }
 
-pub fn wait_for_java_companion(ctx: &mut DaemonContext) {
-    log_info!("startup", "waiting for java companion");
-    let mut java_check_retries = 0i32;
-    const MAX_JAVA_RETRIES: i32 = 120;
+// ---------------------------------------------------------------------------
+// wait_for_binder_companion
+// ---------------------------------------------------------------------------
+pub fn wait_for_binder_companion(ctx: &mut DaemonContext) {
+    log_info!("startup", "waiting for binder companion");
+    let mut companion_check_retries = 0i32;
+    const MAX_COMPANION_RETRIES: i32 = 120;
 
-    let lock_path = JAVA_LOCK_PATH;
-    ctx.java_lock_path = lock_path.to_string();
+    let lock_path = BINDER_COMPANION_LOCK_PATH;
+    ctx.binder_companion_lock_path = lock_path.to_string();
 
-    while !is_java_lock_held(lock_path) {
-        java_check_retries += 1;
-        if java_check_retries > MAX_JAVA_RETRIES {
-            log_fatal!("startup", "java companion absent retries={}", MAX_JAVA_RETRIES);
-            notify("Daemon Error", "Java companion daemon crashed or failed to start.", false, 0, None);
+    while !is_binder_companion_lock_held(lock_path) {
+        companion_check_retries += 1;
+        if companion_check_retries > MAX_COMPANION_RETRIES {
+            log_fatal!("startup", "binder companion absent retries={}", MAX_COMPANION_RETRIES);
+            notify("Daemon Error", "Binder companion daemon crashed or failed to start.", false, 0, None);
             set("sys.darkniusx.service", "");
             set("sys.darkniusx.state", "stopped");
             std::process::exit(1);
         }
-        if java_check_retries <= 1 {
-            log_warn!("startup", "java companion lock not held retry={}", java_check_retries);
+        if companion_check_retries <= 1 {
+            log_warn!("startup", "binder companion lock not held retry={}", companion_check_retries);
         }
         thread::sleep(Duration::from_secs(1));
     }
-    log_info!("startup", "java companion detected");
+    log_info!("startup", "binder companion detected");
 }
 
+// ---------------------------------------------------------------------------
+// init_daemon_context
+// ---------------------------------------------------------------------------
 pub fn init_daemon_context(ctx: &mut DaemonContext) {
     *ctx = DaemonContext::new();
     init_screenstate_fn();
 }
 
+// ---------------------------------------------------------------------------
+// load_initial_config_files
+// ---------------------------------------------------------------------------
 pub fn load_initial_config_files(ctx: &mut DaemonContext) {
     ctx.config = archconfig::load();
     crate::log::set_cached_debug_mode(ctx.config.debug_mode);
@@ -351,10 +341,5 @@ pub fn load_initial_config_files(ctx: &mut DaemonContext) {
 
 pub fn restore_tools_on_boot() {
     crate::tools::restore_on_boot();
-}
-
-fn is_stale_darkniusx_prop(name: &str) -> bool {
-    name.starts_with(DARKNIUSX_PROPERTIES)
-        && !VALID_DARKNIUSX_PROPS.iter().any(|&p| name == p)
 }
 

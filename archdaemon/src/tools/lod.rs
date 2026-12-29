@@ -191,7 +191,7 @@ pub fn apply_config(cfg: &LodConfig) -> Result<(), String> {
     let commands = build_angle_commands(cfg);
     for (kind, value) in &commands {
         if *kind == "shell" {
-            let res = crate::shell::systemv_capture_both(value);
+            let res = crate::shell::capture_tool_both("sh", &["-c", value]);
             if res.exit_code != 0 {
                 return Err(format!(
                     "command failed (exit {}): {} [{}]",

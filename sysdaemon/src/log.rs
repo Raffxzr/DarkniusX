@@ -11,8 +11,17 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-// Rotated file + logcat logger; stdout/stderr also redirect here to capture panics and C aborts.
+//
+// ---------------- logging ----------------
+//
+// Everything goes to one file:
+//
+//   /data/adb/.config/DarkniusX/sysmon.log
+//
+//   YYYY-MM-DD HH:MM:SS.mmm LEVEL [component] message
+//
+// The file is rotated (and therefore bounded in size), stdout/stderr are
+// redirected into it as well, so a panic or a C level abort ends up there too.
 use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -24,9 +33,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub(crate) const LOG_DIR: &str = "/data/adb/.config/DarkniusX";
 pub(crate) const LOG_FILE: &str = "/data/adb/.config/DarkniusX/sysmon.log";
 
+/// Component tag bracketed in every line.
 const COMPONENT: &str = "daemon";
 
-/// Rotates past this size, keeping `LOG_KEEP_FILES` backups.
+/// Rotate once the file crosses this size, keeping LOG_KEEP_FILES generations
+/// (<file>.1 .. <file>.N). The log can never grow bigger than
+/// LOG_MAX_BYTES * (LOG_KEEP_FILES + 1).
 const LOG_MAX_BYTES: u64 = 128 * 1024;
 const LOG_KEEP_FILES: usize = 2;
 
@@ -52,7 +64,7 @@ pub(crate) fn level_name() -> &'static str {
 
 macro_rules! debug { ($($a:tt)*) => { $crate::log::log_write($crate::log::Lv::Debug, &format!($($a)*)) }; }
 macro_rules! info  { ($($a:tt)*) => { $crate::log::log_write($crate::log::Lv::Info,  &format!($($a)*)) }; }
-// Renamed internally because `use warn` clashes with the built-in `#[warn]` attribute.
+// different internal name: a plain `use warn` re-export clashes with the built-in `#[warn]` attribute
 macro_rules! warn_internal { ($($a:tt)*) => { $crate::log::log_write($crate::log::Lv::Warn,  &format!($($a)*)) }; }
 macro_rules! error { ($($a:tt)*) => { $crate::log::log_write($crate::log::Lv::Error, &format!($($a)*)) }; }
 pub(crate) use debug;
@@ -81,7 +93,8 @@ fn prio(lv: Lv) -> c_int {
     }
 }
 
-/// Mirrors a line to logcat via `%s` so `%` in messages is never parsed as a format specifier.
+/// Mirror one line to logcat. The body goes through `%s` so a literal `%`
+/// inside a message can never be treated as a format specifier.
 fn logcat(lv: Lv, message: &str) {
     let Ok(tag) = CString::new(COMPONENT) else { return };
     let Ok(msg) = CString::new(message.replace('\0', "")) else { return };
@@ -91,7 +104,8 @@ fn logcat(lv: Lv, message: &str) {
     }
 }
 
-/// Rotates log generations past `LOG_MAX_BYTES`; ignores errors so logging never aborts the daemon.
+/// Shift <path> -> <path>.1 -> <path>.N once it exceeds LOG_MAX_BYTES. On any
+/// failure we just keep appending; logging must never take the daemon down.
 fn rotate_if_needed(path: &str) {
     let Ok(meta) = fs::metadata(path) else { return };
     if meta.len() < LOG_MAX_BYTES {
@@ -107,7 +121,8 @@ fn rotate_if_needed(path: &str) {
     }
 }
 
-/// Appends a line under an exclusive `flock` to serialize concurrent binder and worker threads.
+/// Append one line, serialized against concurrent writers (binder thread
+/// pool, event worker) with an exclusive `flock`.
 fn append(path: &str, line: &str) {
     rotate_if_needed(path);
 
@@ -138,10 +153,12 @@ pub(crate) fn log_write(lv: Lv, msg: &str) {
     logcat(lv, &format!("[{COMPONENT}] {msg}"));
 }
 
-/// Redirects stdout/stderr to `LOG_FILE` and stdin to `/dev/null` to capture panics and release pipes.
+/// Send stdout/stderr to the log file and stdin to /dev/null, so the daemon
+/// does not keep any terminal or pipe open and every panic message is
+/// captured.
 pub(crate) fn redirect_stdio() {
     let Ok(log) = OpenOptions::new().create(true).append(true).open(LOG_FILE) else { return };
-    // World-readable so the manager app can inspect the log.
+    // same permissions as the manager/config files, so the app can read it
     let _ = fs::set_permissions(LOG_FILE, fs::Permissions::from_mode(0o666));
     let log_fd = log.as_raw_fd();
     unsafe {
@@ -154,12 +171,14 @@ pub(crate) fn redirect_stdio() {
     }
 }
 
+/// Write the crash information of a panic into the log file.
 pub(crate) fn crash(msg: &str) {
     let line = format!("{} FATAL [{}] {}\n", ts(), COMPONENT, msg);
     append(LOG_FILE, &line);
     logcat(Lv::Error, &format!("[{COMPONENT}] FATAL {msg}"));
 }
 
+/// Panic hook: log the panic (and its location) before the process dies.
 pub(crate) fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -172,6 +191,7 @@ pub(crate) fn install_panic_hook() {
     }));
 }
 
+/// Drop every generation of the log file (`--clearlogs`).
 pub(crate) fn clear_logs() {
     let _ = fs::remove_file(LOG_FILE);
     for i in 1..=LOG_KEEP_FILES {

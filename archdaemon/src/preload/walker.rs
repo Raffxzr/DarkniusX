@@ -60,7 +60,8 @@ impl Crawler {
         }
 
         let mut stack: Vec<Frame> = vec![Frame::Visit(path.to_path_buf())];
-        // Active ancestor `(st_dev, st_ino)` stack for cross-mount symlink loop detection.
+        // Active ancestor directories on the current traversal path: (st_dev, st_ino).
+        // Intentional deviation (Inventory §6 item 11): tracks both dev and ino.
         let mut active_dirs: Vec<(u64, u64)> = Vec::new();
 
         while let Some(frame) = stack.pop() {

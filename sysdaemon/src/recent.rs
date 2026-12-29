@@ -11,35 +11,56 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-// Reads recent task packages via getTasks (fallback: getRecentTasks, which Android 16 restricts).
-// Scans reply parcels as raw UTF-16 bytes because TaskInfo field layouts vary by Android version.
+//
+// ---------------- recent tasks (the recents of the task manager) ----------------
+//
+// The task manager keeps a list of the tasks the user opened. An app that is
+// swiped away from the recents disappears from background_apps.
+//
+// getRecentTasks is not usable for that on Android 16: the task manager only
+// returns the focused task (or the caller's own tasks), so replacing the list
+// with its reply drops every background app. getTasks returns the full list of
+// running/recent tasks and is used first; getRecentTasks stays as the fallback
+// for ROMs that do not expose it.
+//
+// Reading the whole struct would need the exact field order of
+// TaskInfo/RunningTaskInfo (it changes with every Android version), so the
+// reply is scanned as raw bytes: the base intent and the component names are
+// plain strings ("com.foo.bar", "com.foo.bar/.MainActivity").
 use crate::log::debug;
-use crate::ndk::{call, n, parcel_words, P};
+use crate::rbinder;
 
+/// Maximum number of tasks kept in the recents list.
 const MAX_TASKS: u32 = 30;
-/// Owner user id; root daemon queries user 0 recents.
+/// User 0 (the owner), the daemon runs as root and reads the owner recents.
 const USER_ID: u32 = 0;
 
-/// Queries `getTasks` and filters raw parcel strings against `known` to exclude intent actions.
-pub(crate) fn task_packages(task: P, code: u32, known: &[String]) -> Option<Vec<String>> {
-    // getTasks signature grew across APIs (29-30: 1 arg, 31-33: 3 args, 34+: 4 args).
-    // Extra trailing arguments can fail the transaction, so match the running SDK.
+/// The packages of the recent tasks, most recent first (getTasks).
+///
+/// `known` are the packages of the apps the daemon has seen: a task also
+/// contains strings like "android.intent.action.MAIN", which look like a
+/// package name but are not one.
+pub(crate) fn task_packages(code: u32, known: &[String]) -> Option<Vec<String>> {
+    if code == 0 { return None; }
+    let binder = rbinder::service("activity_task")?;
+    // IActivityTaskManager.getTasks grew its argument list over time:
+    //   API 29-30: (maxNum)
+    //   API 31-33: (maxNum, filterOnlyVisibleRecents, keepIntentExtra)
+    //   API 34+  : (maxNum, filterOnlyVisibleRecents, keepIntentExtra, displayId)
+    // Sending arguments the server does not read can make the transaction fail,
+    // so match the running release exactly.
     let sdk = crate::codes::android_sdk();
-    let o = call(task, code, |i| unsafe {
-        let n = n();
-        (n.AParcel_writeInt32)(i, MAX_TASKS as i32);
+    let mut reply = rbinder::transact("activity_task", &binder, code, |p| {
+        let _ = p.write_i32(MAX_TASKS as i32);
         if sdk >= 31 {
-            (n.AParcel_writeInt32)(i, 1); // filterOnlyVisibleRecents
-            (n.AParcel_writeInt32)(i, 0); // keepIntentExtra
+            let _ = p.write_i32(1); // filterOnlyVisibleRecents
+            let _ = p.write_i32(0); // keepIntentExtra
         }
         if sdk >= 34 {
-            (n.AParcel_writeInt32)(i, 0); // displayId (default display)
+            let _ = p.write_i32(0); // displayId (default display)
         }
     })?;
-    let bytes = parcel_words(o);
-    unsafe { (n().AParcel_delete)(o) };
-    let bytes = bytes?;
+    let bytes = rbinder::parcel_words(&mut reply)?;
     if std::env::var_os("AZ_DEBUG_RECENTS").is_some() {
         eprintln!("getTasks reply: {} bytes", bytes.len());
         eprintln!("candidates: {:?}", packages_in(&bytes));
@@ -50,20 +71,20 @@ pub(crate) fn task_packages(task: P, code: u32, known: &[String]) -> Option<Vec<
 }
 
 /// Fallback for older ROMs / ROMs without the getTasks transaction code.
-pub(crate) fn recent_packages(am: P, code: u32, known: &[String]) -> Option<Vec<String>> {
-    let o = call(am, code, |i| unsafe {
-        let n = n();
-        (n.AParcel_writeInt32)(i, MAX_TASKS as i32);
-        (n.AParcel_writeInt32)(i, 0); // flags
-        (n.AParcel_writeInt32)(i, USER_ID as i32);
+pub(crate) fn recent_packages(code: u32, known: &[String]) -> Option<Vec<String>> {
+    if code == 0 { return None; }
+    let binder = rbinder::service("activity")?;
+    let mut reply = rbinder::transact("activity", &binder, code, |p| {
+        let _ = p.write_i32(MAX_TASKS as i32);
+        let _ = p.write_i32(0); // flags
+        let _ = p.write_i32(USER_ID as i32);
     })?;
-    let bytes = parcel_words(o);
-    unsafe { (n().AParcel_delete)(o) };
-    let bytes = bytes?;
+    let bytes = rbinder::parcel_words(&mut reply)?;
     debug!("getRecentTasks reply: {} bytes", bytes.len());
     Some(known_packages_in(&bytes, known))
 }
 
+/// The package names of a task parcel that are in `known`, in parcel order.
 fn known_packages_in(bytes: &[u8], known: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in packages_in(bytes) {
@@ -80,16 +101,24 @@ fn known_packages_in(bytes: &[u8], known: &[String]) -> Vec<String> {
     out
 }
 
-/// Returns the first `known` package in parcel order (RootTaskInfo writes topActivity first).
+/// The first known (running) package in a task parcel. A RootTaskInfo writes
+/// the focused activity before the base intent, so this is the app on screen.
 pub(crate) fn first_known(bytes: &[u8], known: &[String]) -> Option<String> {
     packages_in(bytes).into_iter().find(|p| known.iter().any(|k| k == p))
 }
 
-/// Extracts ASCII package-like strings from UTF-16LE parcel bytes.
+/// The package names inside the bytes of a task.
+///
+/// The strings of a parcel are UTF-16, so every character is followed by a zero
+/// byte. A package name is a sequence of ASCII letters, digits, dots and
+/// underscores with at least one dot.
 pub(crate) fn packages_in(blob: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut i = 0;
     while i + 1 < blob.len() {
+        // The start of a string: a printable char, then a zero byte, and the
+        // previous byte pair is the end of another string (or the length
+        // prefix of this one).
         if blob[i + 1] != 0 || !is_pkg_char(blob[i]) {
             i += 1;
             continue;
@@ -114,6 +143,8 @@ fn is_pkg_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-'
 }
 
+/// A package name: at least one dot, only the allowed characters and no empty
+/// part.
 fn is_package(s: &str) -> bool {
     if !s.contains('.') || s.len() > 255 {
         return false;
@@ -151,7 +182,8 @@ mod tests {
         blob.extend_from_slice(&parcel_str("com.instagram.android"));
         blob.extend_from_slice(&parcel_str("com.instagram.android/.MainActivity"));
         let p = packages_in(&blob);
-        // Intent actions match package syntax too; callers filter them via `known`.
+        // The action looks like a package name, only the known packages are
+        // used, so the caller picks "com.instagram.android".
         assert!(p.contains(&"com.instagram.android".to_string()));
         assert!(p.contains(&"android.intent.action.MAIN".to_string()));
     }
