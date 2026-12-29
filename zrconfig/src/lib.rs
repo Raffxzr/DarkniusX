@@ -56,6 +56,7 @@ pub struct DarkniusConfig {
 
     pub cpu_limit: bool,
     pub freq_offset: String,
+    pub gpu_freq_offset: String,
 
     pub default_cpu_gov: String,
     pub custom_default_cpu_gov: String,
@@ -119,6 +120,7 @@ impl Default for DarkniusConfig {
 
             cpu_limit: false,
             freq_offset: "Disabled".to_string(),
+            gpu_freq_offset: "Disabled".to_string(),
 
             default_cpu_gov: String::new(),
             custom_default_cpu_gov: String::new(),
@@ -188,6 +190,7 @@ impl DarkniusConfig {
             "force_sidepanel" => Ok(self.force_sidepanel.to_string()),
             "cpu_limit" => Ok(self.cpu_limit.to_string()),
             "freq_offset" => Ok(self.freq_offset.clone()),
+            "gpu_freq_offset" => Ok(self.gpu_freq_offset.clone()),
             "default_cpu_gov" => Ok(self.default_cpu_gov.clone()),
             "custom_default_cpu_gov" => Ok(self.custom_default_cpu_gov.clone()),
             "custom_powersave_cpu_gov" => Ok(self.custom_powersave_cpu_gov.clone()),
@@ -258,6 +261,7 @@ impl DarkniusConfig {
             "force_sidepanel" => self.force_sidepanel = parse_b(key, val)?,
             "cpu_limit" => self.cpu_limit = parse_b(key, val)?,
             "freq_offset" => self.freq_offset = val.to_string(),
+            "gpu_freq_offset" => self.gpu_freq_offset = val.to_string(),
             "default_cpu_gov" => self.default_cpu_gov = val.to_string(),
             "custom_default_cpu_gov" => self.custom_default_cpu_gov = val.to_string(),
             "custom_powersave_cpu_gov" => self.custom_powersave_cpu_gov = val.to_string(),
@@ -368,6 +372,10 @@ impl DarkniusConfig {
             }
             "persist.sys.darkniusxconf.freqoffset" => {
                 self.freq_offset = val.to_string();
+                true
+            }
+            "persist.sys.darkniusxconf.gpufreqoffset" => {
+                self.gpu_freq_offset = val.to_string();
                 true
             }
             "persist.sys.darkniusx.default_cpu_gov" => {
@@ -791,6 +799,8 @@ mod tests {
         let idx_soc = json.find("\"soc_type\"").unwrap();
         let idx_auto = json.find("\"auto_mode\"").unwrap();
         let idx_cpu_limit = json.find("\"cpu_limit\"").unwrap();
+        let idx_freq_offset = json.find("\"freq_offset\"").unwrap();
+        let idx_gpu_freq_offset = json.find("\"gpu_freq_offset\"").unwrap();
         let idx_def_cpu = json.find("\"default_cpu_gov\"").unwrap();
         let idx_def_io = json.find("\"default_io\"").unwrap();
         let idx_def_mali = json.find("\"default_mali_gov\"").unwrap();
@@ -803,7 +813,9 @@ mod tests {
         assert!(idx_version < idx_soc);
         assert!(idx_soc < idx_auto);
         assert!(idx_auto < idx_cpu_limit);
-        assert!(idx_cpu_limit < idx_def_cpu);
+        assert!(idx_cpu_limit < idx_freq_offset);
+        assert!(idx_freq_offset < idx_gpu_freq_offset);
+        assert!(idx_gpu_freq_offset < idx_def_cpu);
         assert!(idx_def_cpu < idx_def_io);
         assert!(idx_def_io < idx_def_mali);
         assert!(idx_def_mali < idx_renderer);
@@ -837,12 +849,14 @@ mod tests {
         let updated = update_at(&cfg_path, &lock_path, Some(&mirror_path), |c| {
             c.soc_type = Some(2);
             c.freq_offset = "80".to_string();
+            c.gpu_freq_offset = "90".to_string();
             c.standby_chg = true;
         })
         .unwrap();
 
         assert_eq!(updated.soc_type, Some(2));
         assert_eq!(updated.freq_offset, "80");
+        assert_eq!(updated.gpu_freq_offset, "90");
         assert!(updated.standby_chg);
 
         let loaded = try_load_from(&cfg_path).unwrap();
@@ -852,5 +866,22 @@ mod tests {
         assert_eq!(mirrored, updated);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpu_freq_offset_key_and_legacy_prop_roundtrip() {
+        let mut cfg = DarkniusConfig::default();
+        assert_eq!(cfg.get_key("gpu_freq_offset").unwrap(), "Disabled");
+
+        cfg.set_key("gpu_freq_offset", "80").unwrap();
+        assert_eq!(cfg.get_key("gpu_freq_offset").unwrap(), "80");
+
+        assert!(cfg.apply_legacy_prop("persist.sys.darkniusxconf.gpufreqoffset", "70"));
+        assert_eq!(cfg.gpu_freq_offset, "70");
+
+        // Older config.json files without gpu_freq_offset default cleanly to Disabled.
+        let legacy: DarkniusConfig = serde_json::from_str(r#"{"version":1,"freq_offset":"90"}"#).unwrap();
+        assert_eq!(legacy.freq_offset, "90");
+        assert_eq!(legacy.gpu_freq_offset, "Disabled");
     }
 }
