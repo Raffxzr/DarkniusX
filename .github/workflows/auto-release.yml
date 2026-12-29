@@ -126,8 +126,53 @@ jobs:
           RELEASE_URL="$(gh release view "$TAG_NAME" --json url --jq .url)"
           ZIP_NAME="$(basename "$ZIP_PATH")"
           DOWNLOAD_URL="$(gh release view "$TAG_NAME" --json assets --jq ".assets[] | select(.name == \"$ZIP_NAME\") | .url" | head -n 1)"
+          IS_PRERELEASE="false"
+          if [ "${#PRERELEASE_FLAG[@]}" -gt 0 ]; then
+            IS_PRERELEASE="true"
+          fi
           echo "release_url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
           echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Sync update.json on main
+        if: steps.gh_release.outputs.is_prerelease != 'true'
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          DOWNLOAD_URL: ${{ steps.gh_release.outputs.download_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SEMVER="$(tr -d '\n\r ' < version)"
+          VERSION_CODE="$(git rev-list HEAD --count)"
+          TAG_SHA="$(git rev-parse HEAD)"
+
+          git fetch origin main
+          git checkout -B main origin/main
+
+          python3 - <<'EOF'
+          import json, os
+
+          data = {
+              "version": os.environ["SEMVER"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "zipUrl": os.environ["DOWNLOAD_URL"],
+              "changelog": f"https://raw.githubusercontent.com/{os.environ['REPO']}/main/changelog.md",
+          }
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          EOF
+
+          if git diff --quiet -- update.json; then
+            echo "update.json is already up to date."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add update.json
+            git commit -m "chore(ota): sync update.json for ${TAG_NAME} [skip ci]"
+            git push origin main
+          fi
+          git checkout --detach "$TAG_SHA"
 
       - name: Notify Telegram Channels
         env:

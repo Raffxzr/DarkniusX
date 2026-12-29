@@ -1,6 +1,6 @@
 {
-  "version": "1.1.0",
-  "versionCode": "3100",
-  "zipUrl": "https://github.com/Raffxzr/DarkniusX/releases/download/v1.1.0/DarkniusX-1.1.0-3100-107054ac-Void.zip",
-  "changelog": "https://raw.githubusercontent.com/Raffxzr/DarkniusX/refs/heads/main/changelog.md"
+  "version": "1.2",
+  "versionCode": 3182,
+  "zipUrl": "https://github.com/Raffxzr/DarkniusX/releases/latest",
+  "changelog": "https://raw.githubusercontent.com/Raffxzr/DarkniusX/main/changelog.md"
 }
