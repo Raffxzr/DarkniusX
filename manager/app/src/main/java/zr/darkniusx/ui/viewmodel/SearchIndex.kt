@@ -462,6 +462,19 @@ object SearchIndex {
             target = SearchTarget.Route("experimentalscreen")
         ),
         SearchEntry(
+            id = "settings.experimental_liquid_glass",
+            titleRes = R.string.exp_liquid_glass_title,
+            summaryRes = R.string.exp_liquid_glass_desc,
+            icon = Icons.Rounded.Layers,
+            group = SearchGroup.Settings,
+            target = SearchTarget.Route("experimentalscreen"),
+            keywordsRes = listOf(
+                R.string.section_experimental,
+                R.string.exp_liquid_glass_api_agsl,
+                R.string.str_expressive_blur
+            )
+        ),
+        SearchEntry(
             id = "settings.gamespace",
             titleRes = R.string.gamespace_mode_name,
             summaryRes = R.string.gamespace_desc,
