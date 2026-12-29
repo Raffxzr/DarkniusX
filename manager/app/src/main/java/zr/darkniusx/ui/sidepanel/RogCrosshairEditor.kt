@@ -100,6 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zr.darkniusx.R
 import zr.darkniusx.ui.component.ZenithSlider
+import zr.darkniusx.ui.component.gamepadFocusOutline
 import zr.darkniusx.ui.theme.azShape
 
 /**
@@ -846,19 +847,34 @@ private fun RepeatingNudgeButton(
     val scope = rememberCoroutineScope()
     val latestTrigger by rememberUpdatedState(onTrigger)
     val latestEnabled by rememberUpdatedState(enabled)
+    val shape = RoundedCornerShape(14.dp)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = shape,
         color = scheme.surfaceContainerHigh,
         contentColor = if (enabled) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.45f),
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
+            .then(
+                if (enabled) {
+                    Modifier.gamepadFocusOutline(
+                        shape = shape,
+                        onActivate = {
+                            if (latestEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestTrigger()
+                            }
+                        }
+                    )
+                } else Modifier
+            )
             .semantics {
                 role = Role.Button
                 contentDescription = contentDesc
                 onClick {
                     if (latestEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestTrigger()
                         true
                     } else {
@@ -868,22 +884,30 @@ private fun RepeatingNudgeButton(
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    awaitFirstDown(requireUnconsumed = true)
                     if (!latestEnabled) {
                         waitForUpOrCancellation()
                         return@awaitEachGesture
                     }
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    latestTrigger()
+                    var repeated = false
                     val repeatJob = scope.launch {
-                        delay(280L)
+                        delay(260L)
                         while (latestEnabled) {
+                            repeated = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             latestTrigger()
                             delay(55L)
                         }
                     }
-                    waitForUpOrCancellation()
-                    repeatJob.cancel()
+                    try {
+                        val up = waitForUpOrCancellation()
+                        if (up != null && !up.isConsumed && !repeated && latestEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestTrigger()
+                        }
+                    } finally {
+                        repeatJob.cancel()
+                    }
                 }
             }
     ) {

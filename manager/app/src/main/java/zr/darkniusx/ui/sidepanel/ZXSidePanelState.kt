@@ -68,6 +68,8 @@ enum class RogCrosshairPreset(val id: String, @StringRes val labelRes: Int) {
     companion object {
         fun fromStyle(
             rawStyle: String?,
+            showDot: Boolean = true,
+            showCross: Boolean = true,
             showCircle: Boolean = false,
             showAngle: Boolean = false
         ): RogCrosshairPreset = when (rawStyle?.lowercase()) {
@@ -77,7 +79,7 @@ enum class RogCrosshairPreset(val id: String, @StringRes val labelRes: Int) {
             "sniper_bracket" -> SNIPER_BRACKET
             "tri_diamond", "chevron" -> TRI_DIAMOND
             "custom", "dot" -> CUSTOM
-            "cross" -> if (showCircle || showAngle) CUSTOM else PRECISION_CROSS
+            "cross" -> if (!showDot || !showCross || showCircle || showAngle) CUSTOM else PRECISION_CROSS
             else -> ROG_TACTICAL
         }
     }
@@ -112,7 +114,7 @@ data class SidePanelCrosshairState(
     val offsetY: Int = 0
 ) {
     val preset: RogCrosshairPreset
-        get() = RogCrosshairPreset.fromStyle(style, showCircle, showAngle)
+        get() = RogCrosshairPreset.fromStyle(style, showDot, showCross, showCircle, showAngle)
 
     val parsedColor: Color
         get() = runCatching {
@@ -726,10 +728,14 @@ class ZXSidePanelStateHolder {
         val prefs = boundPrefs ?: return
         val p = "gs_app_${pkgKey}_"
 
+        val savedShowDot = prefs.getBoolean("${p}ch_dot", true)
+        val savedShowCross = prefs.getBoolean("${p}ch_cross", true)
         val savedShowCircle = prefs.getBoolean("${p}ch_circle", false)
         val savedShowAngle = prefs.getBoolean("${p}ch_angle", false)
         val normalizedStyle = RogCrosshairPreset.fromStyle(
             rawStyle = prefs.getString("${p}ch_style", RogCrosshairPreset.ROG_TACTICAL.id),
+            showDot = savedShowDot,
+            showCross = savedShowCross,
             showCircle = savedShowCircle,
             showAngle = savedShowAngle
         ).id
@@ -737,8 +743,8 @@ class ZXSidePanelStateHolder {
         crosshair = SidePanelCrosshairState(
             enabled = prefs.getBoolean("${p}ch_enabled", false),
             style = normalizedStyle,
-            showDot = prefs.getBoolean("${p}ch_dot", true),
-            showCross = prefs.getBoolean("${p}ch_cross", true),
+            showDot = savedShowDot,
+            showCross = savedShowCross,
             showCircle = savedShowCircle,
             showAngle = savedShowAngle,
             outline = prefs.getBoolean("${p}ch_outline", true),

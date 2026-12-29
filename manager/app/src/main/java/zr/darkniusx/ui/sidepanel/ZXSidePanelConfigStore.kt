@@ -550,18 +550,22 @@ object ZXSidePanelConfigStore {
 
     fun loadPerAppCrosshairConfig(prefs: SharedPreferences, pkg: String): SidePanelCrosshairState {
         val p = "gs_app_${pkg}_"
+        val showDot = prefs.getBoolean("${p}ch_dot", true)
+        val showCross = prefs.getBoolean("${p}ch_cross", true)
         val showCircle = prefs.getBoolean("${p}ch_circle", false)
         val showAngle = prefs.getBoolean("${p}ch_angle", false)
         val normalizedStyle = RogCrosshairPreset.fromStyle(
             rawStyle = prefs.getString("${p}ch_style", RogCrosshairPreset.ROG_TACTICAL.id),
+            showDot = showDot,
+            showCross = showCross,
             showCircle = showCircle,
             showAngle = showAngle
         ).id
         return SidePanelCrosshairState(
             enabled = prefs.getBoolean("${p}ch_enabled", false),
             style = normalizedStyle,
-            showDot = prefs.getBoolean("${p}ch_dot", true),
-            showCross = prefs.getBoolean("${p}ch_cross", true),
+            showDot = showDot,
+            showCross = showCross,
             showCircle = showCircle,
             showAngle = showAngle,
             outline = prefs.getBoolean("${p}ch_outline", true),

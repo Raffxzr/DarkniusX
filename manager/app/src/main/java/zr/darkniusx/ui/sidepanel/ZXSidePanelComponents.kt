@@ -794,7 +794,30 @@ fun CrosshairReticleCanvas(
                 this.alpha = alpha
             }
     ) {
-        val scale = size.width / 120f
+        val baseUnit = 1.dp.toPx() * (canvasSize.value / 120f).coerceAtMost(1f)
+        val maxExtentUnits = when (activePreset) {
+            RogCrosshairPreset.ROG_TACTICAL ->
+                max(crosshair.gap + crosshair.size * 0.38f, max(crosshair.gap, 4f) + crosshair.size * 0.28f)
+            RogCrosshairPreset.PRECISION_CROSS ->
+                crosshair.gap + crosshair.size * 0.56f
+            RogCrosshairPreset.HOLO_RING ->
+                max(crosshair.gap + crosshair.size * 0.48f, 12f) + crosshair.size * 0.18f
+            RogCrosshairPreset.SNIPER_BRACKET ->
+                max(crosshair.gap, 4f) + crosshair.size * 0.85f
+            RogCrosshairPreset.TRI_DIAMOND ->
+                max(crosshair.gap + crosshair.size * 0.22f, 6f) + crosshair.size * 0.46f
+            RogCrosshairPreset.CUSTOM ->
+                max(crosshair.circleRadius, crosshair.gap + crosshair.size * 0.5f)
+        }
+        val padUnits = crosshair.thickness + if (crosshair.outline) 4f else 1f
+        val requiredHalfPx = (maxExtentUnits + padUnits) * baseUnit
+        val availableHalfPx = min(size.width, size.height) * 0.48f
+        val fitRatio = if (requiredHalfPx > availableHalfPx && requiredHalfPx > 0f) {
+            availableHalfPx / requiredHalfPx
+        } else {
+            1f
+        }
+        val scale = baseUnit * fitRatio
         val cx = size.width / 2f
         val cy = size.height / 2f
         val sz = crosshair.size * scale

@@ -1367,11 +1367,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
-        // Single non-touchable Crosshair overlay window (persists whether sidepanel is open or collapsed)
+        // Single non-touchable Crosshair overlay window (persists whether sidepanel is open or collapsed).
+        // 192dp bounds keep maximum size (64dp) + gap (24dp) + outline unclipped at 1:1 dp scale.
         val chDensity = resources.displayMetrics.density
         val chParams = WindowManager.LayoutParams(
-            (120 * chDensity).roundToInt(),
-            (120 * chDensity).roundToInt(),
+            (192 * chDensity).roundToInt(),
+            (192 * chDensity).roundToInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -1392,7 +1393,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             setContent {
                 AZenithTheme {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CrosshairReticleCanvas(crosshair = panelState.crosshair)
+                        CrosshairReticleCanvas(crosshair = panelState.crosshair, canvasSize = 192.dp)
                     }
                 }
             }
@@ -1915,19 +1916,18 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun updateCrosshairOverlayLayout() {
-        val view = crosshairView ?: return
-        val params = crosshairLayoutParams ?: return
-        val wm = windowManager ?: return
-        val density = resources.displayMetrics.density
-        val targetX = (panelState.crosshair.offsetX * density).roundToInt()
-        val targetY = (panelState.crosshair.offsetY * density).roundToInt()
-        if (params.x == targetX && params.y == targetY) return
-        params.x = targetX
-        params.y = targetY
         mainHandler.post {
-            if (isViewAttached && view.isAttachedToWindow) {
-                runCatching { wm.updateViewLayout(view, params) }
-            }
+            val view = crosshairView ?: return@post
+            val params = crosshairLayoutParams ?: return@post
+            val wm = windowManager ?: return@post
+            if (!isViewAttached || !view.isAttachedToWindow) return@post
+            val density = resources.displayMetrics.density
+            val targetX = (panelState.crosshair.offsetX * density).roundToInt()
+            val targetY = (panelState.crosshair.offsetY * density).roundToInt()
+            if (params.x == targetX && params.y == targetY) return@post
+            params.x = targetX
+            params.y = targetY
+            runCatching { wm.updateViewLayout(view, params) }
         }
     }
 
