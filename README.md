@@ -97,7 +97,7 @@ Licensed under the **Apache License, Version 2.0**. Full terms are in [LICENSE](
 
 | Role | Developer |
 | :--- | :--- |
-| DarkniusX Maintainer | [Raffxzr](https://github.com/Raffxzr) ([Telegram](https://t.me/Faranzz04)) |
+| DarkniusX Maintainer | [Raffxzr](https://github.com/Raffxzr) |
 | AZenith Author | [@Zexshia (Liliya)](https://github.com/Liliya2727) |
 | AZenith Collaborators | [@rianixia](https://github.com/ryanistr), [@kanaochar](https://github.com/kanaodnd) |
 
