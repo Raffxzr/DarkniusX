@@ -592,6 +592,7 @@ jobs:
         env:
           CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           NOTIFY_TYPE: ci
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
@@ -609,6 +610,23 @@ jobs:
             export BUILD_VERSION="$(tr -d '\n\r ' < version)"
             export BUILD_TYPE="$(tr -d '\n\r ' < version_type)"
             export SHORT_SHA="$(git rev-parse --short HEAD)"
+            LAST_SUCCESS_SHA="$(
+              curl -fsSL \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?branch=${BRANCH_NAME}&status=success&per_page=10" 2>/dev/null \
+              | python3 -c '
+          import json, os, sys
+          cur = os.environ.get("AFTER_SHA", "")
+          data = json.load(sys.stdin)
+          for run in data.get("workflow_runs", []):
+              sha = (run.get("head_sha") or "").strip()
+              if sha and sha != cur:
+                  print(sha)
+                  break
+          ' 2>/dev/null || true
+            )"
+            export LAST_SUCCESS_SHA
             bash .github/scripts/telebot.sh "$APK_PATH"
           else
             echo "Telegram secrets not configured; skipping APK Telegram upload."
@@ -685,6 +703,7 @@ jobs:
         env:
           CHAT_ID: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           NOTIFY_TYPE: ci
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
@@ -702,6 +721,23 @@ jobs:
             export BUILD_VERSION="$(tr -d '\n\r ' < version)"
             export BUILD_TYPE="$(tr -d '\n\r ' < version_type)"
             export SHORT_SHA="$(git rev-parse --short HEAD)"
+            LAST_SUCCESS_SHA="$(
+              curl -fsSL \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?branch=${BRANCH_NAME}&status=success&per_page=10" 2>/dev/null \
+              | python3 -c '
+          import json, os, sys
+          cur = os.environ.get("AFTER_SHA", "")
+          data = json.load(sys.stdin)
+          for run in data.get("workflow_runs", []):
+              sha = (run.get("head_sha") or "").strip()
+              if sha and sha != cur:
+                  print(sha)
+                  break
+          ' 2>/dev/null || true
+            )"
+            export LAST_SUCCESS_SHA
             bash .github/scripts/telebot.sh "${{ steps.compileZip.outputs.zipName }}"
           else
             echo "Telegram secrets not configured; skipping zip Telegram upload."
