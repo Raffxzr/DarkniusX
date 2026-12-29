@@ -222,6 +222,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import zr.darkniusx.ui.navigation.subPaneTransitionSpec
 import zr.darkniusx.ui.theme.AZenithTheme
 import zr.darkniusx.ui.component.ResetConfirmDialog
 import zr.darkniusx.ui.util.ConfigUtils
@@ -1470,32 +1471,33 @@ private fun MainSidepanelContent(
                     }
                 }
 
-                // Subscreen overlay with symmetric M3 Shared Axis X slide + fade
+                // Subscreen overlay following the configured PageTransitionStyle (default Depth Zoom)
                 AnimatedContent(
                     targetState = state.activeSubscreen,
                     transitionSpec = {
                         when {
                             targetState != null && initialState == null -> {
-                                (slideInHorizontally(
-                                    initialOffsetX = { (it * 0.18f).roundToInt() },
-                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
-                                ) + fadeIn(tween(180))) togetherWith ExitTransition.None
+                                subPaneTransitionSpec(
+                                    isEntering = true,
+                                    style = state.pageTransitionStyle,
+                                    overlayMode = true
+                                )
                             }
                             targetState == null && initialState != null -> {
-                                EnterTransition.None togetherWith (slideOutHorizontally(
-                                    targetOffsetX = { (it * 0.18f).roundToInt() },
-                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                ) + fadeOut(tween(140)))
+                                subPaneTransitionSpec(
+                                    isEntering = false,
+                                    style = state.pageTransitionStyle,
+                                    overlayMode = true
+                                )
                             }
                             else -> {
                                 val isBack = targetState == "touchRecord" && initialState == "touchMacroEdit"
-                                (slideInHorizontally(
-                                    initialOffsetX = { if (isBack) -(it * 0.18f).roundToInt() else (it * 0.18f).roundToInt() },
-                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
-                                ) + fadeIn(tween(180))) togetherWith (slideOutHorizontally(
-                                    targetOffsetX = { if (isBack) (it * 0.18f).roundToInt() else -(it * 0.18f).roundToInt() },
-                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                ) + fadeOut(tween(140)))
+                                subPaneTransitionSpec(
+                                    isEntering = !isBack,
+                                    style = state.pageTransitionStyle,
+                                    isDirectionalBack = isBack,
+                                    overlayMode = false
+                                )
                             }
                         }
                     },
@@ -1508,6 +1510,9 @@ private fun MainSidepanelContent(
                             "antiInterference" -> stringResource(R.string.sidepanel_tool_dnd)
                             "networkPing" -> stringResource(R.string.quick_settings_network)
                             "thermalBattery" -> stringResource(R.string.sidepanel_widget_thermal_title)
+                            "freqLimit" -> stringResource(R.string.sidepanel_freq_limit_title)
+                            "ramFlush" -> stringResource(R.string.sidepanel_ram_flush_title)
+                            "thermalKiller" -> stringResource(R.string.sidepanel_thermal_title)
                             "liveMonitor" -> stringResource(R.string.livemonitor_title)
                             "screenRecord" -> stringResource(R.string.sidepanel_screen_record_title)
                             "crosshair" -> stringResource(R.string.crosshair_title)
@@ -1548,6 +1553,9 @@ private fun MainSidepanelContent(
                                 "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
                                     SidePanelWidgetContent(widgetId = currentSubscreen, state = state)
                                 }
+                                "freqLimit" -> FreqLimitSubscreen(state = state)
+                                "ramFlush" -> RamFlushSubscreen(state = state)
+                                "thermalKiller" -> ThermalKillerSubscreen(state = state)
                                 "liveMonitor" -> LiveMonitorSubscreen(state = state)
                                 "screenRecord" -> ScreenRecordSubscreen(state = state)
                                 "crosshair" -> CrosshairSubscreen(state = state)
@@ -1647,31 +1655,40 @@ private fun MainSidepanelContent(
                                         }
                                     }
 
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = scheme.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                state.requestResetConfirm { state.resetCurrentSubscreen() }
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    val supportsReset = currentSubscreen in setOf(
+                                        "crosshair",
+                                        "liveMonitor",
+                                        "display",
+                                        "appsManager",
+                                        "freqLimit"
+                                    )
+                                    if (supportsReset) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = scheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    state.requestResetConfirm { state.resetCurrentSubscreen() }
+                                                }
                                         ) {
-                                            Icon(
-                                                imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                                contentDescription = stringResource(R.string.gamespace_reset_to_default),
-                                                tint = scheme.onSurface,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.common_reset),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = scheme.onSurface
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = ZXSidePanelIcons.get("restart_alt"),
+                                                    contentDescription = stringResource(R.string.gamespace_reset_to_default),
+                                                    tint = scheme.onSurface,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.common_reset),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = scheme.onSurface
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1972,24 +1989,46 @@ private fun SidePanelQuickSettingsGrid(
             "screenshot" -> stringResource(R.string.sidepanel_tool_screenshot)
             "record" -> stringResource(R.string.common_record)
             "bypass_charging" -> stringResource(R.string.sidepanel_tile_standby)
-            "cleanup" -> stringResource(R.string.sidepanel_tile_cleanup)
+            "cleanup" -> stringResource(R.string.sidepanel_ram_flush_title)
             else -> tool.name
         }
         QuickSettingTileSpec(
             key = "qt_${tool.id}",
             label = shortLabel,
             icon = tool.icon,
-            active = if (tool.id == "record") state.isScreenRecording else tool.active,
-            opensSettings = tool.id == "record",
+            active = when (tool.id) {
+                "record" -> state.isScreenRecording
+                "cleanup" -> state.isRamFlushing
+                else -> tool.active
+            },
+            opensSettings = tool.id == "record" || tool.id == "cleanup",
             onClick = {
-                if (tool.id == "record") {
-                    state.openSubscreen("screenRecord")
-                } else {
-                    state.triggerQuickTool(tool.id)
+                when (tool.id) {
+                    "record" -> state.openSubscreen("screenRecord")
+                    "cleanup" -> state.openSubscreen("ramFlush")
+                    else -> state.triggerQuickTool(tool.id)
                 }
             }
         )
-    }
+    } + listOf(
+        QuickSettingTileSpec(
+            key = "tune_freqLimit",
+            label = stringResource(R.string.sidepanel_tile_freq_limit),
+            icon = "speed",
+            active = state.cpuFreqOffsetIndex > 0 || state.gpuFreqOffsetIndex > 0,
+            opensSettings = true,
+            onClick = { state.openSubscreen("freqLimit") }
+        ),
+        QuickSettingTileSpec(
+            key = "tune_thermalKiller",
+            label = stringResource(R.string.sidepanel_tile_thermal_killer),
+            icon = "local_fire_department",
+            active = state.thermalStatus?.runtime?.engaged == true ||
+                (state.thermalStatus?.config?.mode ?: "off") != "off",
+            opensSettings = true,
+            onClick = { state.openSubscreen("thermalKiller") }
+        )
+    )
 
     val antiTiles = state.antiInterference.map { item ->
         val shortLabel = when (item.id) {
