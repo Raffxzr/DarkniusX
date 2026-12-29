@@ -1508,3 +1508,513 @@ private fun SidePanelFlushModeRow(
         }
     }
 }
+
+@Composable
+fun ThermalKillerSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val status = state.thermalStatus
+    var pendingStaticConfirm by remember { mutableStateOf(false) }
+
+    val currentMode = status?.config?.mode ?: "off"
+    val engaged = status?.runtime?.engaged == true
+    val safetyTripped = status?.runtime?.safetyTripped == true
+
+    val statusLabel = when {
+        safetyTripped -> stringResource(R.string.sidepanel_thermal_status_tripped)
+        engaged -> stringResource(R.string.sidepanel_thermal_status_engaged)
+        currentMode != "off" -> stringResource(R.string.sidepanel_thermal_status_standby)
+        else -> stringResource(R.string.sidepanel_thermal_status_off)
+    }
+    val statusBg = when {
+        safetyTripped -> scheme.errorContainer
+        engaged -> scheme.primaryContainer
+        currentMode != "off" -> scheme.secondaryContainer
+        else -> scheme.surfaceContainerHighest
+    }
+    val statusFg = when {
+        safetyTripped -> scheme.onErrorContainer
+        engaged -> scheme.onPrimaryContainer
+        currentMode != "off" -> scheme.onSecondaryContainer
+        else -> scheme.onSurfaceVariant
+    }
+
+    val batteryTempText = status?.runtime?.batteryTempC?.let {
+        String.format(Locale.US, "%.1f°C", it)
+    } ?: "${state.tempCelsius}°C"
+    val socTempText = status?.runtime?.socTempC?.let {
+        String.format(Locale.US, "%.1f°C", it)
+    } ?: stringResource(R.string.sidepanel_thermal_temp_na)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 1. Live Thermal & Safety Status Hero Card
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = engaged || safetyTripped,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = statusBg,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get(if (safetyTripped) "warning" else "local_fire_department"),
+                            contentDescription = null,
+                            tint = statusFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_thermal_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = statusBg,
+                            contentColor = statusFg
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !state.isThermalLoading && !state.isThermalMutating) {
+                            state.refreshThermalStatus()
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (state.isThermalLoading || state.isThermalMutating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = scheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("refresh"),
+                                contentDescription = stringResource(R.string.sidepanel_freq_limit_retry),
+                                tint = scheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_thermal_battery_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = batteryTempText,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (safetyTripped) scheme.error else scheme.onSurface
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_thermal_soc_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = socTempText,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            if (status != null) {
+                val safetyText = if (status.config.safetyEnabled) {
+                    stringResource(R.string.sidepanel_thermal_safety_cutoff, status.config.safetyTempC)
+                } else {
+                    stringResource(R.string.sidepanel_thermal_safety_disabled)
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (safetyTripped || !status.config.safetyEnabled) {
+                        scheme.errorContainer
+                    } else {
+                        scheme.surfaceContainerHighest
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get(if (safetyTripped) "warning" else "shield"),
+                            contentDescription = null,
+                            tint = if (safetyTripped || !status.config.safetyEnabled) {
+                                scheme.onErrorContainer
+                            } else {
+                                scheme.primary
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = safetyText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (safetyTripped || !status.config.safetyEnabled) {
+                                scheme.onErrorContainer
+                            } else {
+                                scheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            } else if (state.isThermalLoading) {
+                Text(
+                    text = stringResource(R.string.sidepanel_thermal_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+
+            if (state.thermalError != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("warning"),
+                            contentDescription = null,
+                            tint = scheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = state.thermalError ?: stringResource(R.string.sidepanel_thermal_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (status == null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = scheme.primaryContainer,
+                            contentColor = scheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { state.refreshThermalStatus() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = stringResource(R.string.sidepanel_freq_limit_retry),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Quick Mode Selector (Off / Auto / Static)
+        if (status != null) {
+            M3WidgetCard(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val modes = listOf(
+                    "off" to stringResource(R.string.sidepanel_thermal_mode_off),
+                    "auto" to stringResource(R.string.sidepanel_thermal_mode_auto),
+                    "static" to stringResource(R.string.sidepanel_thermal_mode_static)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    modes.forEach { (modeId, label) ->
+                        val isSelected = currentMode == modeId
+                        val isStaticPending = modeId == "static" && pendingStaticConfirm
+                        val bgColor by animateColorAsState(
+                            targetValue = when {
+                                isStaticPending -> scheme.error
+                                isSelected && modeId == "static" -> scheme.errorContainer
+                                isSelected -> scheme.primaryContainer
+                                else -> scheme.surfaceContainerHighest
+                            },
+                            animationSpec = tween(200),
+                            label = "ThermalModeBg_$modeId"
+                        )
+                        val fgColor by animateColorAsState(
+                            targetValue = when {
+                                isStaticPending -> scheme.onError
+                                isSelected && modeId == "static" -> scheme.onErrorContainer
+                                isSelected -> scheme.onPrimaryContainer
+                                else -> scheme.onSurface
+                            },
+                            animationSpec = tween(200),
+                            label = "ThermalModeFg_$modeId"
+                        )
+                        val pillShape = RoundedCornerShape(14.dp)
+                        Surface(
+                            shape = pillShape,
+                            color = bgColor,
+                            contentColor = fgColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .clip(pillShape)
+                                .clickable(enabled = !state.isThermalMutating) {
+                                    if (modeId == "static" && currentMode != "static") {
+                                        pendingStaticConfirm = !pendingStaticConfirm
+                                    } else {
+                                        pendingStaticConfirm = false
+                                        if (modeId != currentMode) {
+                                            state.setThermalMode(modeId)
+                                        }
+                                    }
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = pendingStaticConfirm && !state.isThermalMutating,
+                    enter = expandVertically() + fadeIn(tween(150)),
+                    exit = shrinkVertically() + fadeOut(tween(120))
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.errorContainer,
+                        contentColor = scheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sidepanel_thermal_static_confirm),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onErrorContainer
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { pendingStaticConfirm = false }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = stringResource(R.string.common_cancel),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.error,
+                                    contentColor = scheme.onError,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            pendingStaticConfirm = false
+                                            state.setThermalMode("static")
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = stringResource(R.string.sidepanel_thermal_static_confirm_btn),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Active Game Auto-Mode Toggle
+            val activePkg = state.activeGamePackage?.trim().orEmpty()
+            if (activePkg.isNotEmpty() && !DarkniusToolsRepository.isSpoofProtectedPackage(activePkg)) {
+                val activeLabel = remember(activePkg) {
+                    ZXSidePanelConfigStore.resolveAppLabel(context, activePkg)
+                }
+                val isIncluded = status.config.packages.contains(activePkg)
+                M3WidgetCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = activeLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.sidepanel_thermal_active_game_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        M3ExpressiveSwitch(
+                            checked = isIncluded,
+                            onCheckedChange = {
+                                if (!state.isThermalMutating) {
+                                    state.toggleThermalActiveGame()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 4. Emergency Restore Action
+            if (engaged || safetyTripped) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !state.isThermalMutating) {
+                            pendingStaticConfirm = false
+                            state.restoreThermal()
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("restart_alt"),
+                            contentDescription = null,
+                            tint = scheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.sidepanel_thermal_restore_now),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
