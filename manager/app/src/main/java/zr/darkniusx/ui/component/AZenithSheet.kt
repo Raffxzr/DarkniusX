@@ -20,6 +20,7 @@ import zr.darkniusx.ui.theme.azShape
 import zr.darkniusx.ui.theme.azShapeCorners
 import zr.darkniusx.ui.theme.currentPersonalization
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -99,6 +101,7 @@ data class SheetItem(
     val label: String,
     val summary: String? = null,
     val icon: ImageVector? = null,
+    @DrawableRes val iconRes: Int? = null,
     val selected: Boolean = false,
     val enabled: Boolean = true,
     /** Crossfade the label through a blur when the option text changes. */
@@ -443,7 +446,23 @@ private fun SheetRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.icon != null) {
+        if (item.iconRes != null) {
+            Surface(
+                shape = azShape(12.dp),
+                color = scheme.primary.copy(alpha = 0.12f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = item.iconRes),
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .padding(7.dp)
+                        .size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+        } else if (item.icon != null) {
             SmallLeadingIcon(icon = item.icon)
             Spacer(modifier = Modifier.width(16.dp))
         }
