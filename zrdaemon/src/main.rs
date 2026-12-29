@@ -315,6 +315,7 @@ fn real_main() -> c_int {
             | "--set-mali-governor"
             | "--set-thermalcore"
             | "--check-mali-path"
+            | "--freq-info"
             | "--fstrim"
             | "--enable-dnd"
             | "--disable-dnd"

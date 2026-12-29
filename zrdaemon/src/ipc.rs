@@ -687,6 +687,10 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
         log_info!("inotify", "config.json freq_offset updated value={}", new_cfg.freq_offset);
     }
 
+    if old_cfg.gpu_freq_offset != new_cfg.gpu_freq_offset {
+        log_info!("inotify", "config.json gpu_freq_offset updated value={}", new_cfg.gpu_freq_offset);
+    }
+
     if old_cfg.standby_path != new_cfg.standby_path
         || old_cfg.standby_chg != new_cfg.standby_chg
     {

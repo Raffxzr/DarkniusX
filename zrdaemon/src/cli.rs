@@ -97,6 +97,7 @@ pub fn handle_utility_call(cmd: &str, arg: &str) -> c_int {
         "--set-mali-governor" => utility::sets_mali_gov(arg),
         "--set-thermalcore" => utility::setthermalcore(arg),
         "--check-mali-path" => utility::check_mali_path(),
+        "--freq-info" => utility::print_freq_info(),
         "--fstrim" => utility::fstrim(),
         "--enable-dnd" => utility::enable_dnd(),
         "--disable-dnd" => utility::disable_dnd(),
@@ -404,6 +405,7 @@ pub fn print_help() {
     println!("            --set-thermalcore <0|1>");
     println!("                               Start/stop thermalcore daemon");
     println!("            --check-mali-path  Print whether a Mali GPU devfreq path exists");
+    println!("            --freq-info        Print detected CPU cluster and GPU frequency tables as JSON");
     println!("            --fstrim           Trim filesystems now");
     println!("            --enable-dnd / --disable-dnd");
     println!("                               Toggle Do Not Disturb now");

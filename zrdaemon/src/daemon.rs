@@ -293,9 +293,11 @@ pub fn main_daemon() -> c_int {
         // iteration. Profile application already honours the current limiter,
         // so a standalone re-balance is only needed on a transition.
         let freqoffset = ctx.config_freqoffset_str();
+        let gpu_freqoffset = ctx.config_gpu_freqoffset_str();
         let balance_sig = format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}",
             freqoffset,
+            gpu_freqoffset,
             real_screen_state as u8,
             ctx.profile.cur_mode as i32,
         );
@@ -303,16 +305,17 @@ pub fn main_daemon() -> c_int {
             let in_balance_or_eco = real_screen_state
                 && (ctx.profile.cur_mode == ProfileMode::BalancedProfile
                     || ctx.profile.cur_mode == ProfileMode::EcoMode);
-            let should_apply = if freqoffset == "Disabled" {
-                // Preserve the original transition-only semantics here, gated
-                // to Balanced/Eco so toggling freqoffset to Disabled mid-game
-                // or on initial startup never clobbers Performance freq locks.
-                in_balance_or_eco
-                    && ctx.last_freqoffset_str() != "Disabled"
-                    && ctx.last_freqoffset_str() != "Initial"
-            } else {
-                in_balance_or_eco
-            };
+            let cpu_resetting = freqoffset == "Disabled"
+                && ctx.last_freqoffset_str() != "Disabled"
+                && ctx.last_freqoffset_str() != "Initial";
+            let gpu_resetting = gpu_freqoffset == "Disabled"
+                && ctx.last_gpu_freqoffset != "Disabled"
+                && ctx.last_gpu_freqoffset != "Initial";
+            let should_apply = in_balance_or_eco
+                && (freqoffset != "Disabled"
+                    || gpu_freqoffset != "Disabled"
+                    || cpu_resetting
+                    || gpu_resetting);
             if should_apply {
                 crate::profiles_bin::run_detached(&["applyfreqbalance"]);
             }
@@ -324,6 +327,7 @@ pub fn main_daemon() -> c_int {
         let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
         ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
         ctx.last_freqoffset[n] = 0;
+        ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
 
         // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
         // loop running so games are still detected and gameinfo stays

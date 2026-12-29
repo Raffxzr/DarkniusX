@@ -488,3 +488,15 @@ pub fn check_mali_path() {
         std::process::exit(1);
     }
 }
+
+/// Print detected CPU cluster and GPU frequency tables as single-line JSON.
+pub fn print_freq_info() {
+    let info = crate::profiles_bin::utils::collect_freq_info();
+    match serde_json::to_string(&info) {
+        Ok(json) => println!("{json}"),
+        Err(err) => {
+            eprintln!("ERROR: failed to serialize freq info: {err}");
+            std::process::exit(1);
+        }
+    }
+}
