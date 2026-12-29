@@ -129,9 +129,6 @@ import zr.darkniusx.ui.screens.tools.SpoofScreen
 import zr.darkniusx.ui.screens.tools.ThermalKillerScreen
 import zr.darkniusx.ui.subscreens.*
 import zr.darkniusx.ui.theme.AZenithTheme
-import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
-import zr.darkniusx.ui.theme.PREF_EXPERIMENTAL_LIQUID_GLASS
-import zr.darkniusx.ui.theme.liquidGlassAmbientBackdrop
 import zr.darkniusx.ui.util.*
 import zr.darkniusx.ui.theme.NavLabelMode
 import zr.darkniusx.ui.theme.NavStyle
@@ -603,10 +600,6 @@ fun MainScreen(fromTileType: String? = null) {
     }
     
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
-    var isLiquidGlassEnabled by remember {
-        mutableStateOf(settingsPrefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false))
-    }
-    val effectiveBlurEnabled = isBlurEnabled || isLiquidGlassEnabled
     val hazeState = remember { HazeState() }
     var rootStatus by remember { mutableStateOf(false) }
     var moduleInstalled by remember { mutableStateOf(false) }
@@ -628,13 +621,11 @@ fun MainScreen(fromTileType: String? = null) {
     val refreshPrefs = {
         val newBlur = settingsPrefs.getBoolean("expressive_blur_ui", false)
         if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
-        val newGlass = settingsPrefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false)
-        if (isLiquidGlassEnabled != newGlass) isLiquidGlassEnabled = newGlass
         val newScroll = settingsPrefs.getBoolean("use_scroll_animation", true)
         if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
     }
 
-    // Sync blur, Liquid Glass, and scroll toggles immediately when changed
+    // Sync blur and scroll toggles immediately when changed from Personalization
     // instead of waiting for the 2-second root-probing loop below.
     DisposableEffect(settingsPrefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -642,10 +633,6 @@ fun MainScreen(fromTileType: String? = null) {
                 "expressive_blur_ui" -> {
                     val newBlur = prefs.getBoolean("expressive_blur_ui", false)
                     if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
-                }
-                PREF_EXPERIMENTAL_LIQUID_GLASS -> {
-                    val newGlass = prefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false)
-                    if (isLiquidGlassEnabled != newGlass) isLiquidGlassEnabled = newGlass
                 }
                 "use_scroll_animation" -> {
                     val newScroll = prefs.getBoolean("use_scroll_animation", true)
@@ -753,8 +740,7 @@ fun MainScreen(fromTileType: String? = null) {
     val activeDialogCount = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     CompositionLocalProvider(
         LocalAppHazeState provides hazeState,
-        zr.darkniusx.ui.component.LocalAppBlurEnabled provides effectiveBlurEnabled,
-        LocalLiquidGlassEnabled provides isLiquidGlassEnabled,
+        zr.darkniusx.ui.component.LocalAppBlurEnabled provides isBlurEnabled,
         zr.darkniusx.ui.component.LocalActiveDialogCount provides activeDialogCount
     ) {
         RootDialogsProvider {
@@ -809,13 +795,7 @@ fun MainScreen(fromTileType: String? = null) {
                         // consumer demands it, so this has zero cost when blur is off or
                         // the navbar is hidden.
                         .hazeSource(hazeState)
-                        .then(
-                            if (isLiquidGlassEnabled) {
-                                Modifier.liquidGlassAmbientBackdrop()
-                            } else {
-                                Modifier.background(MaterialTheme.colorScheme.surface)
-                            }
-                        )
+                        .background(MaterialTheme.colorScheme.surface)
                         .nestedScroll(nestedScrollConnection),
                     enterTransition = { zr.darkniusx.ui.navigation.enterTransition() },
                     exitTransition = { zr.darkniusx.ui.navigation.exitTransition() },
@@ -1397,8 +1377,8 @@ fun MainScreen(fromTileType: String? = null) {
                                         ?: R.string.app_name
                                 ),
                                 onItemSelected = onNavSelected,
-                                blurring = effectiveBlurEnabled,
-                                accentPanel = currentPersonalization().vibrantNav && !effectiveBlurEnabled,
+                                blurring = isBlurEnabled,
+                                accentPanel = currentPersonalization().vibrantNav && !isBlurEnabled,
                                 scale = currentPersonalization().navScale,
                                 spacing = currentPersonalization().navSpacing,
                                 cornerFraction = currentPersonalization().navRadius,
@@ -1429,14 +1409,14 @@ fun MainScreen(fromTileType: String? = null) {
                                 // through every page a long scroll crosses. Null during
                                 // a manual swipe, where the offset drives the pill.
                                 selectionRouteOverride = navSelectionPage?.let { pagerRoutes[it] },
-                                isBlurEnabled = effectiveBlurEnabled,
+                                isBlurEnabled = isBlurEnabled,
                                 hazeState = hazeState,
                                 navStyle = currentPersonalization().navStyle,
                                 navShape = currentPersonalization().navRadius,
                                 navLabels = currentPersonalization().navLabels,
                                 // The blur owns the bar's colour, so the tint is off
                                 // whenever it is on regardless of what the pref still says.
-                                vibrantNav = currentPersonalization().vibrantNav && !effectiveBlurEnabled,
+                                vibrantNav = currentPersonalization().vibrantNav && !isBlurEnabled,
                                 navScale = currentPersonalization().navScale,
                                 navSpacing = currentPersonalization().navSpacing,
                                 modifier = Modifier.align(Alignment.BottomCenter),
