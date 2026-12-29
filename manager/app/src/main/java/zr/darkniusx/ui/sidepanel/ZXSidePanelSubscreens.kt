@@ -1115,3 +1115,396 @@ private fun SidePanelFreqLimitCard(
         }
     }
 }
+
+@Composable
+fun RamFlushSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    var pendingExtremeConfirm by remember { mutableStateOf(false) }
+
+    val targetUsedFraction = if (state.ramTotalMb > 0L) {
+        (state.ramUsedMb.toFloat() / state.ramTotalMb.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedUsedFraction by animateFloatAsState(
+        targetValue = targetUsedFraction,
+        animationSpec = tween(320),
+        label = "RamUsageFraction"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 1. Live Memory Telemetry & Last Flush Summary Card
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = state.isRamFlushing,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = if (state.isRamFlushing) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("cleaning_services"),
+                            contentDescription = null,
+                            tint = if (state.isRamFlushing) scheme.onPrimaryContainer else scheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_ram_flush_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.ramWhitelistCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sidepanel_ram_flush_whitelist_count,
+                                    state.ramWhitelistCount
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !state.isRamStatusLoading && !state.isRamFlushing) {
+                            state.refreshRamStatus()
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (state.isRamStatusLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = scheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("refresh"),
+                                contentDescription = stringResource(R.string.sidepanel_freq_limit_retry),
+                                tint = scheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.ramTotalMb > 0L) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.sidepanel_ram_flush_used,
+                                state.ramUsedMb,
+                                state.ramTotalMb
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.sidepanel_ram_flush_available,
+                                state.ramAvailableMb
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.primary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { animatedUsedFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                        color = if (animatedUsedFraction >= 0.85f) scheme.error else scheme.primary,
+                        trackColor = scheme.surfaceContainerHighest
+                    )
+                }
+            } else if (state.isRamStatusLoading) {
+                Text(
+                    text = stringResource(R.string.sidepanel_ram_flush_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+
+            state.lastFlushResult?.let { last ->
+                val lastModeLabel = when (last.mode) {
+                    "aggressive" -> stringResource(R.string.flush_mode_aggressive)
+                    "extreme" -> stringResource(R.string.flush_mode_extreme)
+                    else -> stringResource(R.string.flush_mode_safe)
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.sidepanel_ram_flush_last_summary,
+                            lastModeLabel,
+                            last.reclaimedMb,
+                            last.killedProcesses
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            if (state.ramStatusError != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("warning"),
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = state.ramStatusError ?: stringResource(R.string.sidepanel_ram_flush_error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 2. Flush Mode Action Cards (Safe, Aggressive, Extreme)
+        M3WidgetCard(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SidePanelFlushModeRow(
+                icon = "shield",
+                title = stringResource(R.string.flush_mode_safe),
+                description = stringResource(R.string.flush_mode_safe_desc),
+                containerColor = scheme.secondaryContainer,
+                contentColor = scheme.onSecondaryContainer,
+                running = state.isRamFlushing && state.ramFlushModeRunning == "safe",
+                enabled = !state.isRamFlushing,
+                onClick = {
+                    pendingExtremeConfirm = false
+                    state.triggerRamFlush("safe")
+                }
+            )
+
+            SidePanelFlushModeRow(
+                icon = "cleaning_services",
+                title = stringResource(R.string.flush_mode_aggressive),
+                description = stringResource(R.string.flush_mode_aggressive_desc),
+                containerColor = scheme.tertiaryContainer,
+                contentColor = scheme.onTertiaryContainer,
+                running = state.isRamFlushing && state.ramFlushModeRunning == "aggressive",
+                enabled = !state.isRamFlushing,
+                onClick = {
+                    pendingExtremeConfirm = false
+                    state.triggerRamFlush("aggressive")
+                }
+            )
+
+            SidePanelFlushModeRow(
+                icon = "warning",
+                title = stringResource(R.string.flush_mode_extreme),
+                description = stringResource(R.string.flush_mode_extreme_desc),
+                containerColor = if (pendingExtremeConfirm) scheme.error else scheme.errorContainer,
+                contentColor = if (pendingExtremeConfirm) scheme.onError else scheme.onErrorContainer,
+                running = state.isRamFlushing && state.ramFlushModeRunning == "extreme",
+                enabled = !state.isRamFlushing,
+                onClick = {
+                    pendingExtremeConfirm = !pendingExtremeConfirm
+                }
+            )
+
+            AnimatedVisibility(
+                visible = pendingExtremeConfirm && !state.isRamFlushing,
+                enter = expandVertically() + fadeIn(tween(150)),
+                exit = shrinkVertically() + fadeOut(tween(120))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_ram_flush_extreme_confirm),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onErrorContainer
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { pendingExtremeConfirm = false }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(R.string.common_cancel),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = scheme.error,
+                                contentColor = scheme.onError,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        pendingExtremeConfirm = false
+                                        state.triggerRamFlush("extreme")
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(R.string.sidepanel_ram_flush_confirm_btn),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidePanelFlushModeRow(
+    icon: String,
+    title: String,
+    description: String,
+    containerColor: Color,
+    contentColor: Color,
+    running: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .graphicsLayer { alpha = if (enabled || running) 1f else 0.55f }
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (running) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = contentColor
+                    )
+                } else {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get(icon),
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (running) stringResource(R.string.sidepanel_ram_flush_running_short) else title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
