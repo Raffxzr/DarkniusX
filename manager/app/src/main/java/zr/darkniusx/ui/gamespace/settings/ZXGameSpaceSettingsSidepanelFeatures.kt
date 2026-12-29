@@ -111,6 +111,9 @@ import zr.darkniusx.ui.mainscreens.LabelText
 import zr.darkniusx.ui.sidepanel.EnabledPerAppColorScheme
 import zr.darkniusx.ui.sidepanel.EnabledPerAppCrosshair
 import zr.darkniusx.ui.sidepanel.LiveMonitorHeroIllustration
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
+import zr.darkniusx.ui.navigation.subPaneTransitionSpec
 import zr.darkniusx.ui.sidepanel.ZXSidePanelConfigStore
 import zr.darkniusx.ui.subscreens.SidepanelPackageIcon
 
@@ -464,23 +467,20 @@ private fun SidepanelFeatureTransition(
     label: String,
     content: @Composable (String?) -> Unit
 ) {
+    val context = LocalContext.current
+    val pageTransitionStyle = remember(context) {
+        PageTransitionStyle.fromKey(
+            context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                .getString(PREF_PAGE_TRANSITION_STYLE, null)
+        )
+    }
     AnimatedContent(
         targetState = selectedKey,
         transitionSpec = {
-            val forward = targetState != null
-            if (forward) {
-                (
-                    slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn()
-                ).togetherWith(
-                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeOut()
-                )
-            } else {
-                (
-                    slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeIn()
-                ).togetherWith(
-                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeOut()
-                )
-            }
+            subPaneTransitionSpec(
+                isEntering = targetState != null,
+                style = pageTransitionStyle
+            )
         },
         modifier = Modifier.fillMaxSize(),
         label = label

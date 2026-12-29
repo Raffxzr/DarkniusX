@@ -194,6 +194,9 @@ import zr.darkniusx.ui.subscreens.ColorSliderItem
 import zr.darkniusx.ui.subscreens.TelemetryPhase
 import zr.darkniusx.ui.subscreens.reduceTelemetry
 import zr.darkniusx.ui.subscreens.rememberLiveBypassBatteryStats
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
+import zr.darkniusx.ui.navigation.subPaneTransitionSpec
 import zr.darkniusx.ui.util.AudioUtil
 import zr.darkniusx.ui.util.DebugUtils
 import zr.darkniusx.ui.util.ConfigUtils
@@ -350,16 +353,19 @@ internal fun SettingsTweaksPane(
     }
 
     val mainScrollState = rememberScrollState()
+    val pageTransitionStyle = remember(context) {
+        PageTransitionStyle.fromKey(
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getString(PREF_PAGE_TRANSITION_STYLE, null)
+        )
+    }
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
-            if (targetState != TweaksSubTab.Main) {
-                (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn())
-                    .togetherWith(slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeOut())
-            } else {
-                (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeIn())
-                    .togetherWith(slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeOut())
-            }
+            subPaneTransitionSpec(
+                isEntering = targetState != TweaksSubTab.Main,
+                style = pageTransitionStyle
+            )
         },
         modifier = modifier.fillMaxSize(),
         label = "TweaksSubTabTransition"
