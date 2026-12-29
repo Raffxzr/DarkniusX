@@ -99,11 +99,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.CircleShape
 import zr.darkniusx.ExpressiveShapes
-import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.currentPersonalization
-import zr.darkniusx.ui.theme.liquidGlassCard
-import zr.darkniusx.ui.theme.liquidGlassPressScale
-import zr.darkniusx.ui.theme.rememberLiquidPressBloom
 
 
 private val largeCorner = 26.dp
@@ -135,8 +131,6 @@ fun ExpressiveList(
 ) {
     if (content.isEmpty()) return
     val m = currentPersonalization().cornerMultiplier
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val useGlassSurface = isLiquidGlass && containerColor == MaterialTheme.colorScheme.surfaceContainerLow
 
     Column(modifier = modifier) {
         if (title.isNotEmpty()) {
@@ -161,29 +155,10 @@ fun ExpressiveList(
                         index == content.size - 1 -> bottomShape(m)
                         else -> middleShape(m)
                     }
-                    val topR = when {
-                        content.size == 1 || index == 0 -> largeCorner * m
-                        else -> smallCorner * m
-                    }
-                    val bottomR = when {
-                        content.size == 1 || index == content.size - 1 -> largeCorner * m
-                        else -> smallCorner * m
-                    }
                     Column(
-                        modifier = if (useGlassSurface) {
-                            Modifier.liquidGlassCard(
-                                shape = shape,
-                                cornerRadiusDp = topR,
-                                topStartRadiusDp = topR,
-                                topEndRadiusDp = topR,
-                                bottomEndRadiusDp = bottomR,
-                                bottomStartRadiusDp = bottomR
-                            )
-                        } else {
-                            Modifier
-                                .clip(shape)
-                                .background(containerColor, shape)
-                        }
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(containerColor, shape)
                     ) {
                         ProvideRowShape(shape) { itemContent() }
                     }
@@ -205,7 +180,6 @@ fun <T> ExpressiveLazyList(
     itemContentIndexed: (@Composable (index: Int, T) -> Unit)? = null,
 ) {
     val m = currentPersonalization().cornerMultiplier
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     Column(modifier = modifier) {
         if (title.isNotEmpty()) {
             Text(
@@ -231,16 +205,9 @@ fun <T> ExpressiveLazyList(
                     index == items.lastIndex -> bottomShape(m)
                     else -> middleShape(m)
                 }
-                val topR = when {
-                    items.size == 1 || index == 0 -> largeCorner * m
-                    else -> smallCorner * m
-                }
-                val bottomR = when {
-                    items.size == 1 || index == items.lastIndex -> largeCorner * m
-                    else -> smallCorner * m
-                }
                 Column(
                     modifier = Modifier
+
                         .animateItem(
                             fadeInSpec = null,
                             fadeOutSpec = null,
@@ -249,22 +216,8 @@ fun <T> ExpressiveLazyList(
                                 stiffness = Spring.StiffnessLow
                             )
                         )
-                        .then(
-                            if (isLiquidGlass) {
-                                Modifier.liquidGlassCard(
-                                    shape = shape,
-                                    cornerRadiusDp = topR,
-                                    topStartRadiusDp = topR,
-                                    topEndRadiusDp = topR,
-                                    bottomEndRadiusDp = bottomR,
-                                    bottomStartRadiusDp = bottomR
-                                )
-                            } else {
-                                Modifier
-                                    .clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            }
-                        )
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     CompositionLocalProvider(
                         LocalContentColor provides MaterialTheme.colorScheme.onSurface
@@ -298,12 +251,6 @@ fun ExpressiveListItem(
     focusIndex: Int? = null,
     enabled: Boolean = true,
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val rowInteraction = remember { MutableInteractionSource() }
-    val pressBloom by rememberLiquidPressBloom(
-        interactionSource = rowInteraction,
-        enabled = isLiquidGlass && enabled && (onClick != null || onLongClick != null)
-    )
     val animatedItemAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.5f,
         animationSpec = tween(durationMillis = 300),
@@ -312,11 +259,6 @@ fun ExpressiveListItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isLiquidGlass && pressBloom > 0.001f) {
-                    Modifier.liquidGlassPressScale(pressBloom, maxScale = 1.012f)
-                } else Modifier
-            )
             .then(
                 if (enabled) {
                     Modifier.gamepadFocusOutline(
@@ -330,8 +272,6 @@ fun ExpressiveListItem(
             .let {
                 if (enabled && (onClick != null || onLongClick != null)) {
                     it.combinedClickable(
-                        interactionSource = rowInteraction,
-                        indication = LocalIndication.current,
                         enabled = true,
                         onClick = onClick ?: {},
                         onLongClick = onLongClick
@@ -396,16 +336,10 @@ fun ExpressiveListItemHighlight(
     focusKey: String? = null,
     focusIndex: Int? = null,
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val resolvedContainer = if (isLiquidGlass && containerColor == MaterialTheme.colorScheme.surfaceContainerLow) {
-        Color.Transparent
-    } else {
-        containerColor
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(resolvedContainer) 
+            .background(containerColor) 
             .gamepadFocusOutline(
                 register = true,
                 focusKey = focusKey,
@@ -473,16 +407,10 @@ fun ExpressiveInfoCard(
     focusKey: String? = null,
     focusIndex: Int? = null,
 ) {
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val resolvedContainer = if (isLiquidGlass && containerColor == MaterialTheme.colorScheme.surfaceContainerLow) {
-        Color.Transparent
-    } else {
-        containerColor
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(resolvedContainer) 
+            .background(containerColor) 
             .gamepadFocusOutline(
                 register = true,
                 focusKey = focusKey,
