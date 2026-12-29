@@ -2045,13 +2045,78 @@
 
     <!-- CPU & GPU Frequency Limiter -->
     <string name="gpu_freq_offset">Limit GPU Freq</string>
-    <string name="cpu_freq_offset_desc">Caps maximum CPU clock in Balanced and Eco profiles</string>
-    <string name="gpu_freq_offset_desc">Caps maximum GPU clock in Balanced and Eco profiles</string>
-    <string name="gamespace_gpu_freq_offset_desc">GPU frequency ceiling in Balanced and Eco</string>
+    <string name="cpu_freq_offset_desc">Caps maximum CPU clock across Performance, Balanced, and Eco profiles</string>
+    <string name="gpu_freq_offset_desc">Caps maximum GPU clock across Performance, Balanced, and Eco profiles</string>
+    <string name="gamespace_gpu_freq_offset_desc">GPU frequency ceiling across all profiles</string>
     <string name="section_gpu_settings">GPU Settings</string>
     <string name="freq_limit_off_short">Off</string>
     <string name="freq_limit_max_mhz">%1$d MHz (Max)</string>
     <string name="freq_limit_mhz_only">%1$d MHz</string>
     <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
     <string name="freq_limit_preview_unavailable">Frequency table unavailable on this kernel</string>
+
+    <!-- Page Transitions -->
+    <string name="str_page_transition">Menu Transition Style</string>
+    <string name="str_page_transition_summary">Animation style when opening menus and subscreens</string>
+    <string name="str_page_transition_depth_zoom">Depth Zoom</string>
+    <string name="str_page_transition_vertical_sheet">Vertical Sheet</string>
+    <string name="str_page_transition_classic_slide">Classic Slide</string>
+
+    <!-- Side Panel Limit Freq -->
+    <string name="sidepanel_widget_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_widget_freq_limit_desc">Live CPU &amp; GPU frequency caps</string>
+    <string name="sidepanel_tile_freq_limit">Limit Freq</string>
+    <string name="sidepanel_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_freq_limit_all_profiles_note">Applies immediately across Performance, Balanced, and Eco</string>
+    <string name="sidepanel_freq_limit_cpu_short">CPU</string>
+    <string name="sidepanel_freq_limit_gpu_short">GPU</string>
+    <string name="sidepanel_freq_limit_cpu_toast">CPU Limit Freq: %1$s</string>
+    <string name="sidepanel_freq_limit_gpu_toast">GPU Limit Freq: %1$s</string>
+    <string name="sidepanel_freq_limit_reset_toast">CPU &amp; GPU frequency limits reset</string>
+    <string name="sidepanel_freq_limit_loading">Reading CPU &amp; GPU frequency tables...</string>
+    <string name="sidepanel_freq_limit_error">Unable to read frequency tables</string>
+    <string name="sidepanel_freq_limit_retry">Retry</string>
+
+    <!-- Side Panel 3-Mode RAM Flush -->
+    <string name="sidepanel_ram_flush_title">RAM Flush</string>
+    <string name="sidepanel_ram_flush_running">Running %1$s RAM Flush...</string>
+    <string name="sidepanel_ram_flush_running_short">Flushing...</string>
+    <string name="sidepanel_ram_flush_done">RAM Flush (%1$s): freed %2$d MB (%3$d killed)</string>
+    <string name="sidepanel_ram_flush_done_extreme">RAM Flush (%1$s): freed %2$d MB (%3$d killed, %4$d stopped)</string>
+    <string name="sidepanel_ram_flush_failed">RAM Flush failed</string>
+    <string name="sidepanel_ram_flush_extreme_confirm">Force-stops background apps outside your whitelist. Active game stays protected.</string>
+    <string name="sidepanel_ram_flush_confirm_btn">Run Extreme</string>
+    <string name="sidepanel_ram_flush_whitelist_count">%1$d whitelisted</string>
+    <string name="sidepanel_ram_flush_last_summary">Last (%1$s): +%2$d MB, %3$d proc</string>
+    <string name="sidepanel_ram_flush_available">%1$d MB free</string>
+    <string name="sidepanel_ram_flush_used">%1$d / %2$d MB used</string>
+    <string name="sidepanel_ram_flush_loading">Reading memory status...</string>
+    <string name="sidepanel_ram_flush_error">Unable to read RAM status</string>
+
+    <!-- Side Panel Thermal Killer -->
+    <string name="sidepanel_tile_thermal_killer">Thermal</string>
+    <string name="sidepanel_thermal_title">Thermal Killer</string>
+    <string name="sidepanel_thermal_status_engaged">Engaged</string>
+    <string name="sidepanel_thermal_status_standby">Standby</string>
+    <string name="sidepanel_thermal_status_tripped">Safety Cutoff</string>
+    <string name="sidepanel_thermal_status_off">Off</string>
+    <string name="sidepanel_thermal_mode_off">Off</string>
+    <string name="sidepanel_thermal_mode_auto">Auto</string>
+    <string name="sidepanel_thermal_mode_static">Static</string>
+    <string name="sidepanel_thermal_battery_label">Battery</string>
+    <string name="sidepanel_thermal_soc_label">SoC</string>
+    <string name="sidepanel_thermal_safety_cutoff">Safety cutoff: %1$d°C</string>
+    <string name="sidepanel_thermal_safety_disabled">Safety cutoff disabled</string>
+    <string name="sidepanel_thermal_static_confirm">Disables thermal throttling globally until turned off or safety cutoff triggers.</string>
+    <string name="sidepanel_thermal_static_confirm_btn">Enable Static</string>
+    <string name="sidepanel_thermal_active_game">Active Game</string>
+    <string name="sidepanel_thermal_active_game_desc">Include current game in Auto mode</string>
+    <string name="sidepanel_thermal_restore_now">Restore Thermals Now</string>
+    <string name="sidepanel_thermal_loading">Loading Thermal Killer status...</string>
+    <string name="sidepanel_thermal_error">Unable to load Thermal Killer status</string>
+    <string name="sidepanel_thermal_mode_updated">Thermal Killer: %1$s</string>
+    <string name="sidepanel_thermal_restored_toast">Stock thermal controls restored</string>
+    <string name="sidepanel_thermal_game_added">Added current game to Thermal Killer</string>
+    <string name="sidepanel_thermal_game_removed">Removed current game from Thermal Killer</string>
+    <string name="sidepanel_thermal_temp_na">N/A</string>
 </resources>

@@ -1873,13 +1873,78 @@
 
     <!-- Pembatas Frekuensi CPU & GPU -->
     <string name="gpu_freq_offset">Batasi Frek. GPU</string>
-    <string name="cpu_freq_offset_desc">Membatasi frekuensi maksimum CPU di profil Seimbang dan Hemat</string>
-    <string name="gpu_freq_offset_desc">Membatasi frekuensi maksimum GPU di profil Seimbang dan Hemat</string>
-    <string name="gamespace_gpu_freq_offset_desc">Batas frekuensi maksimum GPU di Seimbang dan Hemat</string>
+    <string name="cpu_freq_offset_desc">Membatasi frekuensi maksimum CPU di profil Performa, Seimbang, dan Hemat</string>
+    <string name="gpu_freq_offset_desc">Membatasi frekuensi maksimum GPU di profil Performa, Seimbang, dan Hemat</string>
+    <string name="gamespace_gpu_freq_offset_desc">Batas frekuensi maksimum GPU di semua profil</string>
     <string name="section_gpu_settings">Pengaturan GPU</string>
     <string name="freq_limit_off_short">Mati</string>
     <string name="freq_limit_max_mhz">%1$d MHz (Maks)</string>
     <string name="freq_limit_mhz_only">%1$d MHz</string>
     <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
     <string name="freq_limit_preview_unavailable">Tabel frekuensi tidak tersedia di kernel ini</string>
+
+    <!-- Transisi Halaman -->
+    <string name="str_page_transition">Gaya Transisi Menu</string>
+    <string name="str_page_transition_summary">Gaya animasi saat membuka menu dan sub-halaman</string>
+    <string name="str_page_transition_depth_zoom">Depth Zoom</string>
+    <string name="str_page_transition_vertical_sheet">Lembar Vertikal</string>
+    <string name="str_page_transition_classic_slide">Geser Klasik</string>
+
+    <!-- Side Panel Batas Frekuensi -->
+    <string name="sidepanel_widget_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_widget_freq_limit_desc">Batas frekuensi CPU &amp; GPU langsung</string>
+    <string name="sidepanel_tile_freq_limit">Limit Freq</string>
+    <string name="sidepanel_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_freq_limit_all_profiles_note">Berlaku langsung di profil Performa, Seimbang, dan Hemat</string>
+    <string name="sidepanel_freq_limit_cpu_short">CPU</string>
+    <string name="sidepanel_freq_limit_gpu_short">GPU</string>
+    <string name="sidepanel_freq_limit_cpu_toast">Limit Frek. CPU: %1$s</string>
+    <string name="sidepanel_freq_limit_gpu_toast">Limit Frek. GPU: %1$s</string>
+    <string name="sidepanel_freq_limit_reset_toast">Batas frekuensi CPU &amp; GPU direset</string>
+    <string name="sidepanel_freq_limit_loading">Membaca tabel frekuensi CPU &amp; GPU...</string>
+    <string name="sidepanel_freq_limit_error">Gagal membaca tabel frekuensi</string>
+    <string name="sidepanel_freq_limit_retry">Coba Lagi</string>
+
+    <!-- Side Panel RAM Flush 3 Mode -->
+    <string name="sidepanel_ram_flush_title">RAM Flush</string>
+    <string name="sidepanel_ram_flush_running">Menjalankan RAM Flush %1$s...</string>
+    <string name="sidepanel_ram_flush_running_short">Membersihkan...</string>
+    <string name="sidepanel_ram_flush_done">RAM Flush (%1$s): lega %2$d MB (%3$d proses)</string>
+    <string name="sidepanel_ram_flush_done_extreme">RAM Flush (%1$s): lega %2$d MB (%3$d proses, %4$d dihentikan)</string>
+    <string name="sidepanel_ram_flush_failed">RAM Flush gagal</string>
+    <string name="sidepanel_ram_flush_extreme_confirm">Menghentikan paksa aplikasi latar belakang di luar daftar putih. Game aktif tetap aman.</string>
+    <string name="sidepanel_ram_flush_confirm_btn">Jalankan Ekstrem</string>
+    <string name="sidepanel_ram_flush_whitelist_count">%1$d daftar putih</string>
+    <string name="sidepanel_ram_flush_last_summary">Terakhir (%1$s): +%2$d MB, %3$d proses</string>
+    <string name="sidepanel_ram_flush_available">%1$d MB tersedia</string>
+    <string name="sidepanel_ram_flush_used">%1$d / %2$d MB terpakai</string>
+    <string name="sidepanel_ram_flush_loading">Membaca status memori...</string>
+    <string name="sidepanel_ram_flush_error">Gagal membaca status RAM</string>
+
+    <!-- Side Panel Thermal Killer -->
+    <string name="sidepanel_tile_thermal_killer">Termal</string>
+    <string name="sidepanel_thermal_title">Thermal Killer</string>
+    <string name="sidepanel_thermal_status_engaged">Aktif</string>
+    <string name="sidepanel_thermal_status_standby">Siaga</string>
+    <string name="sidepanel_thermal_status_tripped">Batas Aman</string>
+    <string name="sidepanel_thermal_status_off">Mati</string>
+    <string name="sidepanel_thermal_mode_off">Mati</string>
+    <string name="sidepanel_thermal_mode_auto">Otomatis</string>
+    <string name="sidepanel_thermal_mode_static">Statis</string>
+    <string name="sidepanel_thermal_battery_label">Baterai</string>
+    <string name="sidepanel_thermal_soc_label">SoC</string>
+    <string name="sidepanel_thermal_safety_cutoff">Batas aman: %1$d°C</string>
+    <string name="sidepanel_thermal_safety_disabled">Batas aman nonaktif</string>
+    <string name="sidepanel_thermal_static_confirm">Menonaktifkan throttling termal secara global sampai dimatikan atau batas aman aktif.</string>
+    <string name="sidepanel_thermal_static_confirm_btn">Aktifkan Statis</string>
+    <string name="sidepanel_thermal_active_game">Game Aktif</string>
+    <string name="sidepanel_thermal_active_game_desc">Sertakan game ini di mode Otomatis</string>
+    <string name="sidepanel_thermal_restore_now">Pulihkan Termal Sekarang</string>
+    <string name="sidepanel_thermal_loading">Memuat status Thermal Killer...</string>
+    <string name="sidepanel_thermal_error">Gagal memuat status Thermal Killer</string>
+    <string name="sidepanel_thermal_mode_updated">Thermal Killer: %1$s</string>
+    <string name="sidepanel_thermal_restored_toast">Kontrol termal bawaan dipulihkan</string>
+    <string name="sidepanel_thermal_game_added">Game aktif ditambahkan ke Thermal Killer</string>
+    <string name="sidepanel_thermal_game_removed">Game aktif dihapus dari Thermal Killer</string>
+    <string name="sidepanel_thermal_temp_na">T/A</string>
 </resources>
