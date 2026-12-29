@@ -454,7 +454,7 @@ fun RogCrosshairColorAndOutlineSection(
                         .clickable(enabled = enabled) { onSelectColor(hex) }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = selected,
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(100))

@@ -1916,7 +1916,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun updateCrosshairOverlayLayout() {
-        mainHandler.post {
+        Handler(Looper.getMainLooper()).post {
             val view = crosshairView ?: return@post
             val params = crosshairLayoutParams ?: return@post
             val wm = windowManager ?: return@post
