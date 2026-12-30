@@ -22,6 +22,8 @@
 - `darkniusx-eclipse-core-symbol-duotone-light.svg`: Transparent obsidian + slate symbol for light surfaces.
 - `darkniusx-eclipse-core-symbol-white.svg`: Pure 1-color white mark (Android monochrome icon, dark watermarks).
 - `darkniusx-eclipse-core-symbol-black.svg`: Pure 1-color black mark (light watermarks, print).
+- `darkniusx-banner.vectorcraft`: Native editable VectorCraft v5 master (`1920x1080`, 6 named layers, live `Fira Sans` text) for `mainfiles/module.banner.jpg`.
+- `darkniusx-banner.svg`: Editable layered SVG banner export with live `<text>` elements for cross-tool editing (VectorCraft, Inkscape, Illustrator, Figma).
 
 ## Clear Space & Minimum Size
 

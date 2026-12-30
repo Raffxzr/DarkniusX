@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <radialGradient id="radial-gradient-1" cx="1390" cy="540" r="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22252f"/>
+      <stop offset="0.32" stop-color="#15171e" stop-opacity="0.88"/>
+      <stop offset="0.68" stop-color="#0d0e12" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#0a0a0c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="radial-gradient-2" cx="1390" cy="540" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="0.48" stop-color="#b4b7c0" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#0a0a0c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="linear-gradient-1" x1="910" y1="1020" x2="1870" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.22" stop-color="#b4b7c0" stop-opacity="0.22"/>
+      <stop offset="0.35" stop-color="#ffffff" stop-opacity="0.36"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.1"/>
+      <stop offset="0.65" stop-color="#ffffff" stop-opacity="0.36"/>
+      <stop offset="0.78" stop-color="#b4b7c0" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <title>darkniusx-banner</title>
+  <g id="_01_Background" data-name="01 Background">
+    <rect id="Obsidian_Canvas" data-name="Obsidian Canvas" x="0" y="0" width="1920" height="1080" fill="#0a0a0c"/>
+    <circle id="Hero_Ambient_Glow" data-name="Hero Ambient Glow" cx="1390" cy="540" r="760" fill="url(#radial-gradient-1)"/>
+    <circle id="Core_Soft_Bloom" data-name="Core Soft Bloom" cx="1390" cy="540" r="230" fill="url(#radial-gradient-2)"/>
+  </g>
+  <g id="_02_Orbital_Rings" data-name="02 Orbital Rings">
+    <circle id="Orbit_1" data-name="Orbit 1" cx="1390" cy="540" r="272" fill="none" stroke="#b4b7c0" stroke-width="1.1" stroke-miterlimit="10" opacity="0.13"/>
+    <circle id="Orbit_2" data-name="Orbit 2" cx="1390" cy="540" r="330" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.105"/>
+    <circle id="Orbit_3" data-name="Orbit 3" cx="1390" cy="540" r="395" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.085"/>
+    <circle id="Orbit_4" data-name="Orbit 4" cx="1390" cy="540" r="466" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.068"/>
+    <circle id="Orbit_5" data-name="Orbit 5" cx="1390" cy="540" r="544" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.055"/>
+    <circle id="Orbit_6" data-name="Orbit 6" cx="1390" cy="540" r="628" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.045"/>
+    <circle id="Orbit_7" data-name="Orbit 7" cx="1390" cy="540" r="718" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.036"/>
+    <circle id="Orbit_8" data-name="Orbit 8" cx="1390" cy="540" r="814" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.028"/>
+    <circle id="Orbit_9" data-name="Orbit 9" cx="1390" cy="540" r="916" fill="none" stroke="#b4b7c0" stroke-miterlimit="10" opacity="0.022"/>
+  </g>
+  <g id="_03_Accretion_Beam" data-name="03 Accretion Beam">
+    <line id="Diagonal_Beam_45" data-name="Diagonal Beam 45" x1="910" y1="1020" x2="1870" y2="60" fill="none" stroke="url(#linear-gradient-1)" stroke-width="2.2" stroke-linecap="round" stroke-miterlimit="10"/>
+  </g>
+  <g id="_04_Dust_Particles" data-name="04 Dust Particles">
+    <circle id="Dust_1" data-name="Dust 1" cx="760.6" cy="296.3" r="1.1" fill="#ffffff" opacity="0.32"/>
+    <circle id="Dust_2" data-name="Dust 2" cx="1499.5" cy="839.8" r="1.25" fill="#ffffff" opacity="0.36"/>
+    <circle id="Dust_3" data-name="Dust 3" cx="1009.9" cy="267.1" r="1.25" fill="#ffffff" opacity="0.22"/>
+    <circle id="Dust_4" data-name="Dust 4" cx="1002.2" cy="722.2" r="1.5" fill="#ffffff" opacity="0.34"/>
+    <circle id="Dust_5" data-name="Dust 5" cx="965.3" cy="746.1" r="1.1" fill="#b4b7c0" opacity="0.14"/>
+    <circle id="Dust_6" data-name="Dust 6" cx="708.2" cy="988.1" r="0.9" fill="#b4b7c0" opacity="0.27"/>
+    <circle id="Dust_7" data-name="Dust 7" cx="913.7" cy="215" r="1.1" fill="#b4b7c0" opacity="0.15"/>
+    <circle id="Dust_8" data-name="Dust 8" cx="651.3" cy="829.6" r="1.5" fill="#ffffff" opacity="0.27"/>
+    <circle id="Dust_9" data-name="Dust 9" cx="1716.7" cy="907.9" r="1.1" fill="#ffffff" opacity="0.31"/>
+    <circle id="Dust_10" data-name="Dust 10" cx="1591.2" cy="1009.5" r="1.25" fill="#ffffff" opacity="0.3"/>
+    <circle id="Dust_11" data-name="Dust 11" cx="983.7" cy="169.3" r="1.1" fill="#b4b7c0" opacity="0.3"/>
+    <circle id="Dust_12" data-name="Dust 12" cx="1326.5" cy="250.2" r="1.85" fill="#b4b7c0" opacity="0.3"/>
+    <circle id="Dust_13" data-name="Dust 13" cx="1399.4" cy="222.8" r="1.1" fill="#ffffff" opacity="0.28"/>
+    <circle id="Dust_14" data-name="Dust 14" cx="1129.6" cy="1029.9" r="0.9" fill="#ffffff" opacity="0.34"/>
+    <circle id="Dust_15" data-name="Dust 15" cx="1681.9" cy="453.3" r="1.25" fill="#b4b7c0" opacity="0.42"/>
+    <circle id="Dust_16" data-name="Dust 16" cx="1686.6" cy="763.1" r="1.5" fill="#ffffff" opacity="0.18"/>
+    <circle id="Dust_17" data-name="Dust 17" cx="1430.9" cy="841" r="1.5" fill="#b4b7c0" opacity="0.4"/>
+    <circle id="Dust_18" data-name="Dust 18" cx="1130.4" cy="867.7" r="1.85" fill="#b4b7c0" opacity="0.16"/>
+    <circle id="Dust_19" data-name="Dust 19" cx="1729.2" cy="895" r="1.85" fill="#ffffff" opacity="0.26"/>
+    <circle id="Dust_20" data-name="Dust 20" cx="1815.4" cy="43.3" r="1.25" fill="#ffffff" opacity="0.37"/>
+    <circle id="Dust_21" data-name="Dust 21" cx="1621.2" cy="861.2" r="1.25" fill="#b4b7c0" opacity="0.18"/>
+    <circle id="Dust_22" data-name="Dust 22" cx="960.1" cy="499.3" r="1.85" fill="#ffffff" opacity="0.25"/>
+    <circle id="Dust_23" data-name="Dust 23" cx="1833.7" cy="762.1" r="1.25" fill="#b4b7c0" opacity="0.14"/>
+    <circle id="Dust_24" data-name="Dust 24" cx="1437" cy="249.4" r="0.9" fill="#b4b7c0" opacity="0.26"/>
+    <circle id="Dust_25" data-name="Dust 25" cx="998.3" cy="824.7" r="1.25" fill="#ffffff" opacity="0.14"/>
+    <circle id="Dust_26" data-name="Dust 26" cx="1757" cy="453.1" r="0.9" fill="#b4b7c0" opacity="0.29"/>
+    <circle id="Dust_27" data-name="Dust 27" cx="210" cy="185" r="1.1" fill="#b4b7c0" opacity="0.16"/>
+    <circle id="Dust_28" data-name="Dust 28" cx="360" cy="130" r="0.95" fill="#b4b7c0" opacity="0.14"/>
+    <circle id="Dust_29" data-name="Dust 29" cx="520" cy="220" r="1.3" fill="#b4b7c0" opacity="0.16"/>
+    <circle id="Dust_30" data-name="Dust 30" cx="145" cy="870" r="1" fill="#b4b7c0" opacity="0.14"/>
+    <circle id="Dust_31" data-name="Dust 31" cx="430" cy="920" r="1.2" fill="#b4b7c0" opacity="0.16"/>
+    <circle id="Dust_32" data-name="Dust 32" cx="680" cy="845" r="1.1" fill="#b4b7c0" opacity="0.14"/>
+  </g>
+  <g id="_05_Hero_Eclipse_Core" data-name="05 Hero Eclipse Core">
+    <path id="Eclipse_Halo_Top-Left" data-name="Eclipse Halo Top-Left" d="M1200.41 646.12 C1153.424 561.243 1168.314 455.513 1236.913 386.913 C1305.513 318.314 1411.243 303.424 1496.12 350.41 L1441.73 398.14 C1386.565 377.99 1324.721 391.664 1283.192 433.192 C1241.664 474.721 1227.99 536.565 1248.14 591.73 Z" fill="#b4b7c0"/>
+    <path id="Eclipse_Halo_Bottom-Right" data-name="Eclipse Halo Bottom-Right" d="M1579.59 433.88 C1626.576 518.757 1611.686 624.487 1543.087 693.087 C1474.487 761.686 1368.757 776.576 1283.88 729.59 L1338.27 681.86 C1393.435 702.01 1455.279 688.336 1496.808 646.808 C1538.336 605.279 1552.01 543.435 1531.86 488.27 Z" fill="#b4b7c0"/>
+    <polygon id="Eclipse_Singularity_Core" data-name="Eclipse Singularity Core" points="1612.89,317.11 1441.06,540 1468.59,618.59 1390,591.06 1167.11,762.89 1338.94,540 1311.41,461.41 1390,488.94" fill="#ffffff"/>
+  </g>
+  <g id="_06_Typography" data-name="06 Typography">
+    <text id="Wordmark_DarkniusX" data-name="Wordmark DarkniusX" transform="matrix(1 0 0 1 176 524)" x="0" y="0" xml:space="preserve" font-family="&apos;Fira Sans&apos;, sans-serif" font-size="136" font-weight="bold" fill="#ffffff" letter-spacing="-1.632"><tspan x="0" y="0">Darknius</tspan><tspan x="536.248" y="0" fill="#b4b7c0">X</tspan></text>
+    <path id="Accent_Rule" data-name="Accent Rule" d="M181.5 558 L262.5 558 C263.328 558 264 558.672 264 559.5 L264 559.5 C264 560.328 263.328 561 262.5 561 L181.5 561 C180.672 561 180 560.328 180 559.5 L180 559.5 C180 558.672 180.672 558 181.5 558 Z" fill="#b4b7c0" opacity="0.78"/>
+    <text id="Subtitle_Line_1" data-name="Subtitle Line 1" transform="matrix(1 0 0 1 180 608)" x="0" y="0" xml:space="preserve" font-family="&apos;Fira Sans&apos;, sans-serif" font-size="28" fill="#e3e6ee" letter-spacing="0.224"><tspan x="0" y="0">All-in-one Android performance &amp; maintenance module</tspan></text>
+    <text id="Subtitle_Line_2" data-name="Subtitle Line 2" transform="matrix(1 0 0 1 180 648)" x="0" y="0" xml:space="preserve" font-family="&apos;Fira Sans&apos;, sans-serif" font-size="22" fill="#9ba0ae" letter-spacing="0.44"><tspan x="0" y="0">Based on AZenith  ·  by Raffxzr</tspan></text>
+  </g>
+</svg>
