@@ -40,7 +40,7 @@ private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
 private const val KEY_MEDIA_TRANSFORM_PREFIX = "media_transform_"
 private const val KEY_BANNER_SEED_PREFIX = "banner_seed_"
-private const val KEY_DEFAULT_BANNER_SEED = "banner_seed_default_v1"
+private const val KEY_DEFAULT_BANNER_SEED = "banner_seed_default_v2"
 
 private fun bannerSeedKey(uriString: String?): String {
     if (uriString.isNullOrBlank()) return KEY_DEFAULT_BANNER_SEED
