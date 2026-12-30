@@ -37,7 +37,7 @@ use crate::profile::{
     profile_mode_name, restore_per_app_overrides, restore_saved_renderer, run_profiler,
     show_sidepanel,
 };
-use crate::proc::{refresh_game_priority, set_priority, setspid};
+use crate::proc::{set_priority, setspid};
 use crate::startup::{
     init_daemon_context, load_initial_config_files, restore_tools_on_boot, validateprop,
     wait_for_binder_companion,
@@ -376,7 +376,6 @@ pub fn main_daemon() -> c_int {
                         ctx.game.prelaunched_pkg = None;
                         if is_app_priority_enabled(&ctx) {
                             set_priority(session_pid);
-                            ctx.game.last_prio_refresh_ms = now_ms;
                         }
                     }
                     ctx.need_profile_checkup = false;
@@ -427,7 +426,6 @@ pub fn main_daemon() -> c_int {
                 ctx.game.session_pid = 0;
                 ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                 ctx.game.game_pid_count = 0;
-                ctx.game.last_prio_refresh_ms = 0;
                 ctx.power.fg_away_active = false;
                 ctx.power.fg_away_timer = 0;
                 ctx.render.manual_sidepanel_shown = false;
@@ -687,16 +685,6 @@ pub fn main_daemon() -> c_int {
                     for i in 0..ctx.game.game_pid_count {
                         set_priority(ctx.game.game_pids[i as usize]);
                     }
-                    ctx.game.last_prio_refresh_ms = current_epoch_ms();
-                }
-            }
-            if real_screen_state && ctx.game.game_pid_count > 0 && is_app_priority_enabled(&ctx) {
-                let now_ms = current_epoch_ms();
-                if now_ms.saturating_sub(ctx.game.last_prio_refresh_ms) >= 5_000 {
-                    for i in 0..ctx.game.game_pid_count {
-                        refresh_game_priority(ctx.game.game_pids[i as usize]);
-                    }
-                    ctx.game.last_prio_refresh_ms = now_ms;
                 }
             }
             if !is_manual_mode {
@@ -772,13 +760,6 @@ pub(crate) fn select_live_freq_reapply_cmd(
 fn is_app_priority_enabled(ctx: &DaemonContext) -> bool {
     IS_TRUE!(ctx.opts_app_priority())
         || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
-}
-
-fn current_epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 fn restart_target_app_inner(pkg: &str) {
