@@ -523,6 +523,7 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
     ctx.render.has_applied_renderer = true;
 
     crate::tools::thermal::ensure_engaged_for_package_sync(pkg);
+    crate::tools::focus::update_game_session(Some(pkg));
 
     // 2. Apply per-app overrides in BOTH Auto Mode and Manual Mode.
     let manual = is_manual_mode(ctx);

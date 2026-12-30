@@ -52,6 +52,10 @@ data class TelemetrySessionSummary(
     val fpsActiveAvg: Int?,
     val fpsActiveMin: Int?,
     val cpuTempMax: Double?,
+    val gpuTempMax: Double?,
+    val gpuTempAvg: Double?,
+    val pmicTempMax: Double?,
+    val skinTempMax: Double?,
     val batTempStart: Double?,
     val batTempEnd: Double?,
     val batTempDelta: Double?,
@@ -84,7 +88,10 @@ data class TelemetryCsvSample(
     val ftAvg: Float?,
     val ftMax: Float?,
     val cpuTemp: Float?,
+    val gpuTemp: Float?,
     val batTemp: Float?,
+    val pmicTemp: Float?,
+    val skinTemp: Float?,
     val gpuFreqKhz: Long?,
     val gpuLoad: Float?,
     val cpuFreqLKhz: Long?,
@@ -111,7 +118,11 @@ data class TelemetryCsvDetail(
     val avgCurrentMa: Int?,
     val avgVoltageMv: Int?,
     val batLevelStart: Int?,
-    val batLevelEnd: Int?
+    val batLevelEnd: Int?,
+    val gpuTempAvg: Double?,
+    val gpuTempMax: Double?,
+    val pmicTempMax: Double?,
+    val skinTempMax: Double?
 )
 
 object FpsTelemetryRepo {
@@ -228,6 +239,10 @@ object FpsTelemetryRepo {
 
         val tempObj = obj.optJSONObject("temp")
         val cpuTempMax = tempObj?.optValidDouble("cpu_max")
+        val gpuTempMax = tempObj?.optValidDouble("gpu_max")
+        val gpuTempAvg = tempObj?.optValidDouble("gpu_avg")
+        val pmicTempMax = tempObj?.optValidDouble("pmic_max")
+        val skinTempMax = tempObj?.optValidDouble("skin_max")
         val batTempStart = tempObj?.optValidDouble("bat_start")
         val batTempEnd = tempObj?.optValidDouble("bat_end")
         val batTempDelta = tempObj?.optSignedDouble("bat_delta")
@@ -268,6 +283,10 @@ object FpsTelemetryRepo {
             fpsActiveAvg = fpsActiveAvg,
             fpsActiveMin = fpsActiveMin,
             cpuTempMax = cpuTempMax,
+            gpuTempMax = gpuTempMax,
+            gpuTempAvg = gpuTempAvg,
+            pmicTempMax = pmicTempMax,
+            skinTempMax = skinTempMax,
             batTempStart = batTempStart,
             batTempEnd = batTempEnd,
             batTempDelta = batTempDelta,
@@ -379,7 +398,10 @@ object FpsTelemetryRepo {
                     ftAvg = cols.col("ft_avg").toPosFloat()?.takeIf { it > 0f },
                     ftMax = cols.col("ft_max").toPosFloat()?.takeIf { it > 0f },
                     cpuTemp = cols.col("cpu_temp").toPosFloat()?.takeIf { it > 0f },
+                    gpuTemp = cols.col("gpu_temp").toPosFloat()?.takeIf { it > 0f },
                     batTemp = cols.col("bat_temp").toPosFloat()?.takeIf { it > 0f },
+                    pmicTemp = cols.col("pmic_temp").toPosFloat()?.takeIf { it > 0f },
+                    skinTemp = cols.col("skin_temp").toPosFloat()?.takeIf { it > 0f },
                     gpuFreqKhz = cols.col("gpu_freq").toPosLong(),
                     gpuLoad = cols.col("gpu_load").toPosFloat(),
                     cpuFreqLKhz = cols.col("cpu_freq_l").toPosLong(),
@@ -407,6 +429,9 @@ object FpsTelemetryRepo {
         val maVals = samples.mapNotNull { it.currentMa }.filter { it > 0f }
         val mvVals = samples.mapNotNull { it.voltageMv }
         val batLevels = samples.mapNotNull { it.batLevel }
+        val gpuTemps = samples.mapNotNull { it.gpuTemp }
+        val pmicTemps = samples.mapNotNull { it.pmicTemp }
+        val skinTemps = samples.mapNotNull { it.skinTemp }
 
         return TelemetryCsvDetail(
             samples = samples,
@@ -423,7 +448,11 @@ object FpsTelemetryRepo {
             avgCurrentMa = maVals.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             avgVoltageMv = mvVals.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             batLevelStart = batLevels.firstOrNull(),
-            batLevelEnd = batLevels.lastOrNull()
+            batLevelEnd = batLevels.lastOrNull(),
+            gpuTempAvg = gpuTemps.takeIf { it.isNotEmpty() }?.average(),
+            gpuTempMax = gpuTemps.maxOrNull()?.toDouble(),
+            pmicTempMax = pmicTemps.maxOrNull()?.toDouble(),
+            skinTempMax = skinTemps.maxOrNull()?.toDouble()
         )
     }
 

@@ -3134,6 +3134,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             panelState.muted = curVol == 0
         }
         panelState.syncSystemDndState(readSystemDndOn())
+        serviceScope.launch(Dispatchers.IO) {
+            if (!checkRootGranted()) return@launch
+            DarkniusToolsRepository.focusStatus().onSuccess { st ->
+                withContext(Dispatchers.Main) {
+                    panelState.syncFocusModeState(st.runtime.engaged)
+                }
+            }
+        }
     }
 
     private var brightnessApplyJob: Job? = null
@@ -3695,6 +3703,39 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val actual = readSystemDndOn()
                     withContext(Dispatchers.Main) {
                         panelState.syncSystemDndState(actual)
+                    }
+                }
+            }
+            "focus_mode" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (!checkRootGranted()) {
+                        withContext(Dispatchers.Main) {
+                            panelState.syncFocusModeState(false)
+                            panelState.showToast(getString(R.string.sidepanel_focus_error), "shield")
+                        }
+                        return@launch
+                    }
+                    val res = if (active) {
+                        DarkniusToolsRepository.focusApply(panelState.currentAppPackage.ifBlank { null })
+                    } else {
+                        DarkniusToolsRepository.focusRestore()
+                    }
+                    withContext(Dispatchers.Main) {
+                        res.fold(
+                            onSuccess = { st ->
+                                panelState.syncFocusModeState(st.runtime.engaged)
+                                val msg = if (st.runtime.engaged) {
+                                    getString(R.string.sidepanel_focus_enabled, st.runtime.restrictedCount)
+                                } else {
+                                    getString(R.string.sidepanel_focus_disabled)
+                                }
+                                panelState.showToast(msg, "shield")
+                            },
+                            onFailure = {
+                                panelState.syncFocusModeState(!active)
+                                panelState.showToast(getString(R.string.sidepanel_focus_error), "shield")
+                            }
+                        )
                     }
                 }
             }

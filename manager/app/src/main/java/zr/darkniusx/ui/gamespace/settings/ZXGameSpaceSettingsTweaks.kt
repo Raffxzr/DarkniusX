@@ -1820,22 +1820,22 @@ private fun GovernorsSubPane(
                 )
 
                 SettingsActionCard(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.default_cpu_gov),
-                    summary = stringResource(R.string.default_cpu_gov_desc),
-                    trailingBadge = tweakViewModel.defaultGovIndex?.let { govs.getOrNull(it) } ?: "Auto",
-                    onClick = { if (govs.isNotEmpty()) defaultGovDropDown.show() },
-                    modifier = Modifier.zxDropDownAnchor(defaultGovDropDown),
-                    shape = blockMiddleShape
-                )
-
-                SettingsActionCard(
                     icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.performance_cpu_gov),
                     summary = stringResource(R.string.performance_cpu_gov_desc),
                     trailingBadge = tweakViewModel.performanceGovIndex?.let { govs.getOrNull(it) } ?: "Auto",
                     onClick = { if (govs.isNotEmpty()) performanceGovDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(performanceGovDropDown),
+                    shape = blockMiddleShape
+                )
+
+                SettingsActionCard(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.default_cpu_gov),
+                    summary = stringResource(R.string.default_cpu_gov_desc),
+                    trailingBadge = tweakViewModel.defaultGovIndex?.let { govs.getOrNull(it) } ?: "Auto",
+                    onClick = { if (govs.isNotEmpty()) defaultGovDropDown.show() },
+                    modifier = Modifier.zxDropDownAnchor(defaultGovDropDown),
                     shape = blockMiddleShape
                 )
 
@@ -1860,22 +1860,22 @@ private fun GovernorsSubPane(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 SettingsActionCard(
-                    icon = Icons.Rounded.Layers,
-                    title = stringResource(R.string.balanced_io_scheduler),
-                    summary = stringResource(R.string.gamespace_io_balanced_desc),
-                    trailingBadge = tweakViewModel.balancedIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
-                    onClick = { if (ioScheds.isNotEmpty()) balancedIODropDown.show() },
-                    modifier = Modifier.zxDropDownAnchor(balancedIODropDown),
-                    shape = blockTopShape
-                )
-
-                SettingsActionCard(
                     icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.performance_io_scheduler),
                     summary = stringResource(R.string.gamespace_io_performance_desc),
                     trailingBadge = tweakViewModel.performanceIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) performanceIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(performanceIODropDown),
+                    shape = blockTopShape
+                )
+
+                SettingsActionCard(
+                    icon = Icons.Rounded.Layers,
+                    title = stringResource(R.string.balanced_io_scheduler),
+                    summary = stringResource(R.string.gamespace_io_balanced_desc),
+                    trailingBadge = tweakViewModel.balancedIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
+                    onClick = { if (ioScheds.isNotEmpty()) balancedIODropDown.show() },
+                    modifier = Modifier.zxDropDownAnchor(balancedIODropDown),
                     shape = blockMiddleShape
                 )
 
@@ -1915,22 +1915,22 @@ private fun GovernorsSubPane(
 
                     if (hasMaliGovs) {
                         SettingsActionCard(
-                            icon = Icons.Rounded.DeveloperBoard,
-                            title = stringResource(R.string.balanced_mali_gov),
-                            summary = stringResource(R.string.gamespace_mali_balanced_desc),
-                            trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
-                            onClick = { balancedMaliDropDown.show() },
-                            modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
-                            shape = blockMiddleShape
-                        )
-
-                        SettingsActionCard(
                             icon = Icons.Rounded.Bolt,
                             title = stringResource(R.string.performance_mali_gov),
                             summary = stringResource(R.string.gamespace_mali_performance_desc),
                             trailingBadge = tweakViewModel.performanceMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                             onClick = { performanceMaliDropDown.show() },
                             modifier = Modifier.zxDropDownAnchor(performanceMaliDropDown),
+                            shape = blockMiddleShape
+                        )
+
+                        SettingsActionCard(
+                            icon = Icons.Rounded.DeveloperBoard,
+                            title = stringResource(R.string.balanced_mali_gov),
+                            summary = stringResource(R.string.gamespace_mali_balanced_desc),
+                            trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
+                            onClick = { balancedMaliDropDown.show() },
+                            modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
                             shape = blockMiddleShape
                         )
 

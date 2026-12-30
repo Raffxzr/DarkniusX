@@ -2031,6 +2031,7 @@ private fun SidePanelQuickSettingsGrid(
     val antiTiles = state.antiInterference.map { item ->
         val shortLabel = when (item.id) {
             "dnd" -> stringResource(R.string.sidepanel_tool_dnd)
+            "focus_mode" -> stringResource(R.string.sidepanel_tile_focus_mode)
             "calls" -> stringResource(R.string.sidepanel_tile_no_calls)
             "autobright" -> stringResource(R.string.sidepanel_tile_lock_bright)
             else -> item.name

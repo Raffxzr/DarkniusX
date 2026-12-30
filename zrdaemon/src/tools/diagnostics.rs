@@ -36,9 +36,10 @@ const APPLIST_JSON_PATH: &str = "/data/adb/.config/DarkniusX/gamelist/darkniusxA
 const THERMAL_SYS_DIR: &str = "/sys/class/thermal";
 const BATTERY_TEMP_PATH: &str = "/sys/class/power_supply/battery/temp";
 
-const MANAGED_TOOL_FILES: [&str; 9] = [
+const MANAGED_TOOL_FILES: [&str; 10] = [
     "lod.json",
     "flush_whitelist.json",
+    "focus.json",
     "cleaner.json",
     "doze.json",
     "doze_overlays.json",

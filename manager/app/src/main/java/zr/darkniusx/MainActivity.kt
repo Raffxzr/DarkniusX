@@ -125,6 +125,7 @@ import zr.darkniusx.ui.navigation.safePopBackStack
 import zr.darkniusx.ui.screens.tools.AppManagerScreen
 import zr.darkniusx.ui.screens.tools.DiagnosticsScreen
 import zr.darkniusx.ui.screens.tools.FlushScreen
+import zr.darkniusx.ui.screens.tools.FocusScreen
 import zr.darkniusx.ui.screens.tools.LodScreen
 import zr.darkniusx.ui.screens.tools.MaintenanceScreen
 import zr.darkniusx.ui.screens.tools.SpoofScreen
@@ -1155,6 +1156,11 @@ fun MainScreen(fromTileType: String? = null) {
                     composable("tools/flush") {
                         zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             FlushScreen(navController)
+                        }
+                    }
+                    composable("tools/focus") {
+                        zr.darkniusx.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            FocusScreen(navController)
                         }
                     }
                     composable(

@@ -190,18 +190,6 @@ fun GovSettings(
                     ExpressiveList(
                         content = listOf(
                             {
-                                JumpRow(activeId = jumpPulse, entryId = "gov.cpu_default") {
-                                    ExpressiveDropdownItem(
-                                                                        icon = Icons.Outlined.Water,
-                                                                        title = stringResource(R.string.default_cpu_gov),
-                                                                        summary = stringResource(R.string.default_cpu_gov_desc),
-                                                                        items = viewModel.availableGovernors ?: emptyList(),
-                                                                        selectedIndex = viewModel.defaultGovIndex!!,
-                                                                        onItemSelected = { viewModel.updateDefaultGovernor(it) }
-                                                                    )
-                                }
-                            },
-                            {
                                 JumpRow(activeId = jumpPulse, entryId = "gov.cpu_performance") {
                                     ExpressiveDropdownItem(
                                                                         icon = Icons.Outlined.OfflineBolt,
@@ -210,6 +198,18 @@ fun GovSettings(
                                                                         items = viewModel.availableGovernors ?: emptyList(),
                                                                         selectedIndex = viewModel.performanceGovIndex!!,
                                                                         onItemSelected = { viewModel.updatePerformanceGovernor(it) }
+                                                                    )
+                                }
+                            },
+                            {
+                                JumpRow(activeId = jumpPulse, entryId = "gov.cpu_default") {
+                                    ExpressiveDropdownItem(
+                                                                        icon = Icons.Outlined.Water,
+                                                                        title = stringResource(R.string.default_cpu_gov),
+                                                                        summary = stringResource(R.string.default_cpu_gov_desc),
+                                                                        items = viewModel.availableGovernors ?: emptyList(),
+                                                                        selectedIndex = viewModel.defaultGovIndex!!,
+                                                                        onItemSelected = { viewModel.updateDefaultGovernor(it) }
                                                                     )
                                 }
                             },
@@ -256,18 +256,6 @@ fun GovSettings(
                         ExpressiveList(
                             content = listOf(
                                 {
-                                    JumpRow(activeId = jumpPulse, entryId = "gov.io_balanced") {
-                                        ExpressiveDropdownItem(
-                                                                                icon = Icons.Outlined.Water,
-                                                                                title = stringResource(R.string.balanced_io_scheduler),
-                                                                                summary = stringResource(R.string.balanced_io_scheduler_desc),
-                                                                                items = viewModel.availableIOSchedulers ?: emptyList(),
-                                                                                selectedIndex = viewModel.balancedIOIndex!!,
-                                                                                onItemSelected = { viewModel.updateBalancedIO(it) }
-                                                                            )
-                                    }
-                                },
-                                {
                                     JumpRow(activeId = jumpPulse, entryId = "gov.io_performance") {
                                         ExpressiveDropdownItem(
                                                                                 icon = Icons.Outlined.OfflineBolt,
@@ -276,6 +264,18 @@ fun GovSettings(
                                                                                 items = viewModel.availableIOSchedulers ?: emptyList(),
                                                                                 selectedIndex = viewModel.performanceIOIndex!!,
                                                                                 onItemSelected = { viewModel.updatePerformanceIO(it) }
+                                                                            )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "gov.io_balanced") {
+                                        ExpressiveDropdownItem(
+                                                                                icon = Icons.Outlined.Water,
+                                                                                title = stringResource(R.string.balanced_io_scheduler),
+                                                                                summary = stringResource(R.string.balanced_io_scheduler_desc),
+                                                                                items = viewModel.availableIOSchedulers ?: emptyList(),
+                                                                                selectedIndex = viewModel.balancedIOIndex!!,
+                                                                                onItemSelected = { viewModel.updateBalancedIO(it) }
                                                                             )
                                     }
                                 },
@@ -338,18 +338,6 @@ fun GovSettings(
                             viewModel.powersaveMaliGovIndex != null
                         ) {
                             gpuRows.add {
-                                JumpRow(activeId = jumpPulse, entryId = "gov.mali_balanced") {
-                                    ExpressiveDropdownItem(
-                                        icon = Icons.Outlined.Water,
-                                        title = stringResource(R.string.balanced_mali_gov),
-                                        summary = stringResource(R.string.balanced_mali_gov_desc),
-                                        items = viewModel.availableMaliGovernors ?: emptyList(),
-                                        selectedIndex = viewModel.balancedMaliGovIndex!!,
-                                        onItemSelected = { viewModel.updateBalancedMaliGov(it) }
-                                    )
-                                }
-                            }
-                            gpuRows.add {
                                 JumpRow(activeId = jumpPulse, entryId = "gov.mali_performance") {
                                     ExpressiveDropdownItem(
                                         icon = Icons.Outlined.OfflineBolt,
@@ -358,6 +346,18 @@ fun GovSettings(
                                         items = viewModel.availableMaliGovernors ?: emptyList(),
                                         selectedIndex = viewModel.performanceMaliGovIndex!!,
                                         onItemSelected = { viewModel.updatePerformanceMaliGov(it) }
+                                    )
+                                }
+                            }
+                            gpuRows.add {
+                                JumpRow(activeId = jumpPulse, entryId = "gov.mali_balanced") {
+                                    ExpressiveDropdownItem(
+                                        icon = Icons.Outlined.Water,
+                                        title = stringResource(R.string.balanced_mali_gov),
+                                        summary = stringResource(R.string.balanced_mali_gov_desc),
+                                        items = viewModel.availableMaliGovernors ?: emptyList(),
+                                        selectedIndex = viewModel.balancedMaliGovIndex!!,
+                                        onItemSelected = { viewModel.updateBalancedMaliGov(it) }
                                     )
                                 }
                             }

@@ -73,6 +73,7 @@ import zr.darkniusx.data.CleanerStatus
 import zr.darkniusx.data.DarkniusToolsRepository
 import zr.darkniusx.data.DozeStatus
 import zr.darkniusx.data.FlushStatus
+import zr.darkniusx.data.FocusStatus
 import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.LodStatus
 import zr.darkniusx.data.SpoofStatus
@@ -151,6 +152,18 @@ fun formatLodSummary(context: Context, status: LodStatus?): String {
 fun formatFlushSummary(context: Context, status: FlushStatus?): String {
     if (status == null) return context.getString(R.string.tools_status_unknown)
     return context.getString(R.string.tools_status_ram_short, status.memAvailableMb, status.memTotalMb)
+}
+
+fun formatFocusSummary(context: Context, status: FocusStatus?): String {
+    if (status == null) return context.getString(R.string.tools_status_unknown)
+    if (status.runtime.engaged) {
+        return context.getString(R.string.tools_status_focus_active, status.runtime.restrictedCount)
+    }
+    return when (status.config.mode) {
+        "auto" -> context.getString(R.string.tools_status_focus_auto, status.config.whitelist.size)
+        "manual" -> context.getString(R.string.tools_status_focus_active, status.runtime.restrictedCount)
+        else -> context.getString(R.string.tools_status_focus_off)
+    }
 }
 
 internal fun cleanerIntervalLabel(context: Context, minutes: Long): String {

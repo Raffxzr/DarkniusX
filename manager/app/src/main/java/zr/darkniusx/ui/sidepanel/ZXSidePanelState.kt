@@ -433,7 +433,8 @@ class ZXSidePanelStateHolder {
     }
 
     val antiInterference = mutableStateListOf(
-        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false)
+        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false),
+        SidePanelAntiInterferenceItem(id = "focus_mode", name = "Focus Mode", icon = "shield", active = false)
     )
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
@@ -818,7 +819,7 @@ class ZXSidePanelStateHolder {
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
-            if (item.id == "dnd") continue
+            if (item.id == "dnd" || item.id == "focus_mode") continue
             val defaultActive = false
             val savedActive = prefs.getBoolean("${p}anti_${item.id}", defaultActive)
             antiInterference[i] = item.copy(active = savedActive)
@@ -867,7 +868,7 @@ class ZXSidePanelStateHolder {
         editor.remove("${p}disp_con")
 
         for (item in antiInterference) {
-            if (item.id == "dnd") continue
+            if (item.id == "dnd" || item.id == "focus_mode") continue
             editor.putBoolean("${p}anti_${item.id}", item.active)
         }
         for (tool in quickTools) {
@@ -1356,13 +1357,22 @@ class ZXSidePanelStateHolder {
         }
     }
 
+    fun syncFocusModeState(active: Boolean) {
+        val idx = antiInterference.indexOfFirst { it.id == "focus_mode" }
+        if (idx == -1) return
+        val item = antiInterference[idx]
+        if (item.active != active) {
+            antiInterference[idx] = item.copy(active = active)
+        }
+    }
+
     fun toggleAntiInterference(id: String) {
         val idx = antiInterference.indexOfFirst { it.id == id }
         if (idx == -1) return
         val item = antiInterference[idx]
         val updated = item.copy(active = !item.active)
         antiInterference[idx] = updated
-        if (id != "dnd") {
+        if (id != "dnd" && id != "focus_mode") {
             saveCurrentAppPreferences()
         }
         onAntiInterferenceChangedRequest?.invoke(id, updated.active)

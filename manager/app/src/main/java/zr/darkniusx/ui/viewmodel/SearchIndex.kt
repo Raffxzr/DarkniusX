@@ -920,6 +920,15 @@ object SearchIndex {
             keywordsRes = listOf(R.string.flush_mode_safe, R.string.flush_mode_aggressive, R.string.flush_mode_extreme)
         ),
         SearchEntry(
+            id = "tools.focus",
+            titleRes = R.string.focus_title,
+            summaryRes = R.string.focus_desc,
+            icon = Icons.Rounded.DoNotDisturbOn,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/focus"),
+            keywordsRes = listOf(R.string.focus_strict_title, R.string.focus_mode_auto, R.string.focus_mode_manual)
+        ),
+        SearchEntry(
             id = "tools.cleaner",
             titleRes = R.string.tools_item_cleaner,
             summaryRes = R.string.cleaner_run_now,

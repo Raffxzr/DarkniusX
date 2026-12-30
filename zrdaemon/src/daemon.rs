@@ -249,6 +249,7 @@ pub fn main_daemon() -> c_int {
         if crate::core::binder_companion_died() {
             log_fatal!("daemon", "binder companion lock released, stopping daemon");
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             notify("Daemon Error", "Binder companion daemon crashed. Stopping DarkniusX.", false, 0, None);
             set("sys.darkniusx.service", "");
@@ -258,6 +259,7 @@ pub fn main_daemon() -> c_int {
 
         if should_exit {
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             break;
         }
@@ -265,6 +267,7 @@ pub fn main_daemon() -> c_int {
         if crate::util::exit_signal() {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             crate::screenrec::shutdown();
             set("sys.darkniusx.service", "");
@@ -388,6 +391,7 @@ pub fn main_daemon() -> c_int {
                     }
                     restore_per_app_lod(&mut ctx);
                     ctx.game.gamestart = Some(current_focused_game.clone());
+                    crate::tools::focus::update_game_session(Some(&current_focused_game));
                     ctx.game.session_pid = session_pid;
                     ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
                     ctx.game.prelaunch_until_ms = 0;
@@ -422,6 +426,7 @@ pub fn main_daemon() -> c_int {
                     restore_per_app_overrides(&mut ctx);
                 }
                 ctx.game.gamestart = None;
+                crate::tools::focus::update_game_session(None);
                 ctx.game.active_app_name = None;
                 ctx.game.session_pid = 0;
                 ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
@@ -670,6 +675,7 @@ pub fn main_daemon() -> c_int {
                             ctx.game.active_app_name.as_deref().unwrap_or(&gs));
                         restore_per_app_lod(&mut ctx);
                         ctx.game.gamestart = None;
+                        crate::tools::focus::update_game_session(None);
                         ctx.game.active_app_name = None;
                         ctx.game.session_pid = 0;
                         ctx.game.prelaunched_pkg = None;
