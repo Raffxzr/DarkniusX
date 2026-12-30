@@ -1699,13 +1699,13 @@
     <string name="spoof_custom_field_soc_manufacturer">Produsen SoC (opsional)</string>
     <string name="spoof_custom_required_error">Manufacturer, Brand, Model, Device, dan Product wajib diisi (ASCII cetak, maks 128 karakter).</string>
     <string name="spoof_custom_save">Simpan Profil</string>
-    <string name="spoof_per_app_title">Device Spoof (EXP)</string>
+    <string name="spoof_per_app_title">Device Spoof</string>
     <string name="spoof_per_app_desc">Spoof identitas perangkat per game via Zygisk. Edit profil kustom di Tools → Game Spoofer.</string>
     <string name="spoof_per_app_custom_label">Kustom (%1$s)</string>
     <string name="spoof_per_app_edit_custom">Buka Game Spoofer untuk Profil Kustom</string>
     <string name="spoof_badge_prefix">Spoof: %1$s</string>
     <string name="exp_thermal_killer_title">Thermal Killer</string>
-    <string name="exp_thermal_killer_search_title">Thermal Killer (Eksperimental)</string>
+    <string name="exp_thermal_killer_search_title">Thermal Killer</string>
     <string name="exp_thermal_killer_desc">Menggantikan Disable Thermal lama dengan engine native yang dapat dipulihkan: mode Otomatis (per aplikasi) atau Statis, nonaktifkan zona atau spoof suhu, buka batas SoC, koordinasi Thermalcore, dan Batas Aman Baterai.</string>
     <string name="exp_thermal_killer_badge_thermal">Termal</string>
     <string name="exp_thermal_killer_open">Buka Thermal Killer</string>
@@ -1795,7 +1795,7 @@
     <string name="thermal_empty_list">Tidak ada aplikasi yang cocok dengan pencarian atau filter saat ini.</string>
     <string name="thermal_pkg_enabled_snackbar">%1$s ditambahkan ke daftar Otomatis Thermal Killer</string>
     <string name="thermal_pkg_disabled_snackbar">%1$s dihapus dari daftar Otomatis Thermal Killer</string>
-    <string name="thermal_per_app_title">Thermal Killer (EXP)</string>
+    <string name="thermal_per_app_title">Thermal Killer</string>
     <string name="thermal_per_app_desc">Tekan pembatasan termal saat aplikasi ini berjalan di latar depan (mode Otomatis).</string>
     <string name="thermal_per_app_desc_inactive_mode">Tersimpan di daftar Otomatis — alihkan Thermal Killer ke mode Otomatis di Tools agar berlaku per aplikasi.</string>
     <string name="thermal_badge_label">Termal</string>

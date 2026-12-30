@@ -1871,13 +1871,13 @@
     <string name="spoof_custom_field_soc_manufacturer">SoC Manufacturer (optional)</string>
     <string name="spoof_custom_required_error">Manufacturer, Brand, Model, Device, and Product are required (printable ASCII, max 128 chars).</string>
     <string name="spoof_custom_save">Save Profile</string>
-    <string name="spoof_per_app_title">Device Spoof (EXP)</string>
+    <string name="spoof_per_app_title">Device Spoof</string>
     <string name="spoof_per_app_desc">Spoof device identity per game via Zygisk. Edit custom profiles in Tools → Game Spoofer.</string>
     <string name="spoof_per_app_custom_label">Custom (%1$s)</string>
     <string name="spoof_per_app_edit_custom">Open Game Spoofer for Custom Profiles</string>
     <string name="spoof_badge_prefix">Spoof: %1$s</string>
     <string name="exp_thermal_killer_title">Thermal Killer</string>
-    <string name="exp_thermal_killer_search_title">Thermal Killer (Experimental)</string>
+    <string name="exp_thermal_killer_search_title">Thermal Killer</string>
     <string name="exp_thermal_killer_desc">Replaces legacy Disable Thermal with a reversible native engine: Auto (per-app) or Static mode, zone disable or temp spoofing, SoC limit unlock, Thermalcore coordination, and a Battery Safety Cutoff.</string>
     <string name="exp_thermal_killer_badge_thermal">Thermal</string>
     <string name="exp_thermal_killer_open">Open Thermal Killer</string>
@@ -1967,7 +1967,7 @@
     <string name="thermal_empty_list">No eligible apps match the current search or filter.</string>
     <string name="thermal_pkg_enabled_snackbar">Added %1$s to Thermal Killer Auto list</string>
     <string name="thermal_pkg_disabled_snackbar">Removed %1$s from Thermal Killer Auto list</string>
-    <string name="thermal_per_app_title">Thermal Killer (EXP)</string>
+    <string name="thermal_per_app_title">Thermal Killer</string>
     <string name="thermal_per_app_desc">Suppress thermal throttling while this app is in the foreground (Auto mode).</string>
     <string name="thermal_per_app_desc_inactive_mode">Saved to Auto list — switch Thermal Killer to Auto mode in Tools to apply per-app.</string>
     <string name="thermal_badge_label">Thermal</string>
