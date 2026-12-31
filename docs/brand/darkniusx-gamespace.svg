@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="radial-gradient-1" cx="512" cy="512" r="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#282c38"/>
+      <stop offset="0.42" stop-color="#171922" stop-opacity="0.9"/>
+      <stop offset="0.75" stop-color="#0e0f14" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#0a0a0c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="radial-gradient-2" cx="512" cy="512" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.11"/>
+      <stop offset="0.48" stop-color="#b4b7c0" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#0a0a0c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="linear-gradient-1" x1="104" y1="920" x2="920" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.22" stop-color="#b4b7c0" stop-opacity="0.18"/>
+      <stop offset="0.35" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="0.65" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="0.78" stop-color="#b4b7c0" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="linear-gradient-2" x1="760" y1="290" x2="240" y2="740" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a8acb8"/>
+      <stop offset="0.28" stop-color="#e2e5ec"/>
+      <stop offset="0.52" stop-color="#ffffff"/>
+      <stop offset="0.78" stop-color="#f4f5f8"/>
+      <stop offset="1" stop-color="#b4b7c0"/>
+    </linearGradient>
+  </defs>
+  <title>darkniusx-gamespace</title>
+  <g id="_01_Background" data-name="01 Background">
+    <rect id="Obsidian_Canvas" data-name="Obsidian Canvas" x="0" y="0" width="1024" height="1024" fill="#0a0a0c"/>
+    <circle id="Ambient_Radial_Glow" data-name="Ambient Radial Glow" cx="512" cy="512" r="512" fill="url(#radial-gradient-1)"/>
+    <circle id="Core_Soft_Bloom" data-name="Core Soft Bloom" cx="512" cy="512" r="280" fill="url(#radial-gradient-2)"/>
+    <circle id="Bg_Orbit_1" data-name="Bg Orbit 1" cx="512" cy="512" r="290" fill="none" stroke="#b4b7c0" stroke-width="1.6" stroke-miterlimit="10" opacity="0.14"/>
+    <circle id="Bg_Orbit_2" data-name="Bg Orbit 2" cx="512" cy="512" r="370" fill="none" stroke="#b4b7c0" stroke-width="1.5" stroke-miterlimit="10" opacity="0.095"/>
+    <circle id="Bg_Orbit_3" data-name="Bg Orbit 3" cx="512" cy="512" r="450" fill="none" stroke="#b4b7c0" stroke-width="1.4" stroke-miterlimit="10" opacity="0.055"/>
+    <line id="Diagonal_Accretion_Beam" data-name="Diagonal Accretion Beam" x1="104" y1="920" x2="920" y2="104" fill="none" stroke="url(#linear-gradient-1)" stroke-width="2.4" stroke-linecap="round" stroke-miterlimit="10"/>
+  </g>
+  <g id="_02_Controller_Shell" data-name="02 Controller Shell">
+    <path id="Controller_Body" data-name="Controller Body" d="M618 340 C652 332 702 334 734 368 C754.033 389.369 774.959 435.71 791.416 489.752 C776.405 504.659 759.302 519.833 740.48 534.88 C715.69 554.7 687.92 574.3 658.22 592.91 C649.646 598.285 640.912 603.577 632.045 608.77 C619.82 603.415 605.032 602 586 602 L512 602 L438 602 C406 602 386 606 370 626 C344 662 312 696 270 692 C228 688 200 638 212 574 C228 488 260 400 290 368 C322 334 372 332 406 340 C407.132 340.283 408.278 340.553 409.439 340.81 L450 420 C455.333 429.333 464 434 476 434 L548 434 C560 434 568.667 429.333 574 420 L614.561 340.81 C615.722 340.553 616.868 340.283 618 340 Z M460 414 L423.699 343.26 C444.957 346 471.955 346 512 346 C552.045 346 579.043 346 600.301 343.26 L564 414 C560 420 554 423 546 423 L478 423 C470 423 464 420 460 414 Z M547.36 349.64 L512 376.16 L498.4 371.4 L503.16 385 L476.64 420.36 L512 393.84 L525.6 398.6 L520.84 385 Z M680 382 C668.954 382 660 390.954 660 402 C660 413.046 668.954 422 680 422 C691.046 422 700 413.046 700 402 C700 390.954 691.046 382 680 382 Z M340 400 C314.595 400 294 420.595 294 446 C294 471.405 314.595 492 340 492 C365.405 492 386 471.405 386 446 C386 420.595 365.405 400 340 400 Z M640 422 C628.954 422 620 430.954 620 442 C620 453.046 628.954 462 640 462 C651.046 462 660 453.046 660 442 C660 430.954 651.046 422 640 422 Z M720 422 C708.954 422 700 430.954 700 442 C700 453.046 708.954 462 720 462 C731.046 462 740 453.046 740 442 C740 430.954 731.046 422 720 422 Z M470 454 C463.373 454 458 459.373 458 466 C458 472.627 463.373 478 470 478 C476.627 478 482 472.627 482 466 C482 459.373 476.627 454 470 454 Z M554 454 C547.373 454 542 459.373 542 466 C542 472.627 547.373 478 554 478 C560.627 478 566 472.627 566 466 C566 459.373 560.627 454 554 454 Z M680 462 C668.954 462 660 470.954 660 482 C660 493.046 668.954 502 680 502 C691.046 502 700 493.046 700 482 C700 470.954 691.046 462 680 462 Z M590 480 C564.595 480 544 500.595 544 526 C544 551.405 564.595 572 590 572 C615.405 572 636 551.405 636 526 C636 500.595 615.405 480 590 480 Z M406.5 489 C401.833 489 399.5 491.333 399.5 496 L399.5 517.5 L378 517.5 C373.333 517.5 371 519.833 371 524.5 L371 539.5 C371 544.167 373.333 546.5 378 546.5 L399.5 546.5 L399.5 568 C399.5 572.667 401.833 575 406.5 575 L421.5 575 C426.167 575 428.5 572.667 428.5 568 L428.5 546.5 L450 546.5 C454.667 546.5 457 544.167 457 539.5 L457 524.5 C457 519.833 454.667 517.5 450 517.5 L428.5 517.5 L428.5 496 C428.5 491.333 426.167 489 421.5 489 Z M774.18 576.9 C785.652 567.66 796.579 558.321 806.899 548.928 C808.74 557.269 810.445 565.644 812 574 C824 638 796 688 754 692 C720.873 695.155 693.967 674.669 671.319 648.208 C676.551 645.063 681.736 641.883 686.87 638.67 C718.23 619.06 747.66 598.25 774.18 576.9 Z" fill="#ffffff"/>
+  </g>
+  <g id="_03_Controller_Accents" data-name="03 Controller Accents">
+    <path id="Left_Shoulder_Bumper" data-name="Left Shoulder Bumper" d="M402 322 C366 310 318 316 292 344 C318 328 364 325 398 333 Z" fill="#b4b7c0"/>
+    <path id="Right_Shoulder_Bumper" data-name="Right Shoulder Bumper" d="M622 322 C658 310 706 316 732 344 C706 328 660 325 626 333 Z" fill="#b4b7c0"/>
+    <circle id="Left_Stick_Ring" data-name="Left Stick Ring" cx="340" cy="446" r="29" fill="none" stroke="#b4b7c0" stroke-width="9" stroke-miterlimit="10"/>
+    <circle id="Right_Stick_Ring" data-name="Right Stick Ring" cx="590" cy="526" r="29" fill="none" stroke="#b4b7c0" stroke-width="9" stroke-miterlimit="10"/>
+    <circle id="D-Pad_Center_Dish" data-name="D-Pad Center Dish" cx="414" cy="532" r="6" fill="#b4b7c0"/>
+  </g>
+  <g id="_04_Orbital_Ring" data-name="04 Orbital Ring">
+    <path id="Orbital_Halo_Sweep" data-name="Orbital Halo Sweep" d="M527.12 346.61 C564.32 321.52 607.4 314.57 645.48 304.55 C683.56 294.52 719.44 288.45 751.38 286.63 C783.31 284.81 811.29 287.2 834.23 294.11 C857.16 301.01 875.32 312.66 886.44 329.27 C897.55 345.89 900.89 366.99 896.71 389.48 C892.53 411.98 881.2 436.14 863.82 461.17 C846.45 486.2 822.96 512.12 794.59 537.82 C766.21 563.51 732.96 588.95 696.51 612.9 C660.06 636.85 620.44 659.29 579.67 679.09 C538.9 698.88 497 716.03 456.11 729.62 C415.23 743.21 375.37 753.26 338.54 759.2 C301.71 765.13 267.93 766.97 238.83 764.47 C209.74 761.97 185.26 755.14 166.87 743.82 C148.49 732.51 136.4 716.39 132.35 697.66 C128.3 678.93 131.9 658.05 141.95 635.99 C152 613.93 162.86 585.52 191.42 567.2 C176.25 597.03 157.02 617.2 149.03 638.87 C141.04 660.55 139.69 679.49 144.21 694.6 C148.74 709.72 158.82 721.37 174.83 730.05 C190.84 738.73 212.95 744.18 240.14 745.68 C267.34 747.19 299.55 744.76 334.98 738.41 C370.42 732.05 409.07 721.78 448.83 708.11 C488.6 694.44 529.47 677.38 569.27 657.82 C609.07 638.26 647.78 616.2 683.33 592.84 C718.88 569.48 751.27 544.82 778.75 520.22 C806.24 495.61 828.81 471.07 845.27 448.08 C861.74 425.08 872.03 403.65 876.04 385.31 C880.04 366.96 878.06 351.93 870.54 339.37 C863.03 326.82 849.39 316.35 829.26 309.21 C809.13 302.08 782.74 298.45 751.79 298.88 C720.83 299.31 685.33 303.76 647.24 311.98 C609.16 320.2 570.79 337.95 527.12 346.61 Z" fill="url(#linear-gradient-2)"/>
+  </g>
+</svg>

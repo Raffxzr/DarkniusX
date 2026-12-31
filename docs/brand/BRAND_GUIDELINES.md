@@ -17,7 +17,9 @@
 ## Master Files (`docs/brand/`)
 
 - `darkniusx-eclipse-core-dark.svg`: Full 1:1 Obsidian emblem (Dark default, matches `logo.jpg` and Manager icon).
-- `darkniusx-eclipse-core-light.svg`: Full 1:1 Alabaster emblem (Light variant for light surfaces; Game Space retains its original icon).
+- `darkniusx-eclipse-core-light.svg`: Full 1:1 Alabaster emblem (Light variant for light surfaces).
+- `darkniusx-gamespace.vectorcraft`: Native editable VectorCraft master (`1024x1024`, 4 named layers: Obsidian radial/orbital background, Pathfinder-cut controller shell with Eclipse Core center singularity, Machined Silver accents, and seamless tapered orbital ring) for `ic_launcher_gamespace`.
+- `darkniusx-gamespace.svg` / `darkniusx-gamespace.png`: Vector SVG and `1024x1024` PNG exports of the DarkniusX Game Space Eclipse Pad icon.
 - `darkniusx-eclipse-core-symbol-duotone-dark.svg`: Transparent white + silver symbol for dark surfaces.
 - `darkniusx-eclipse-core-symbol-duotone-light.svg`: Transparent obsidian + slate symbol for light surfaces.
 - `darkniusx-eclipse-core-symbol-white.svg`: Pure 1-color white mark (Android monochrome icon, dark watermarks).
