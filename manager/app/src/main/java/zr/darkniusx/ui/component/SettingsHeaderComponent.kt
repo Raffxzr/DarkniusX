@@ -208,7 +208,7 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AppInfoTextItem(title = stringResource(R.string.app_name_settings), value = context.getString(R.string.app_name))
-            AppInfoTextItem(title = stringResource(R.string.str_author), value = stringResource(R.string.str_archhaven_devs))
+            AppInfoTextItem(title = stringResource(R.string.str_author), value = stringResource(R.string.str_author_name))
             AppInfoTextItem(title = stringResource(R.string.str_build_date), value = buildDateString, tabularNums = true)
             AppInfoTextItem(title = stringResource(R.string.str_version_code), value = BuildConfig.VERSION_CODE.toString(), tabularNums = true)
             AppInfoTextItem(title = stringResource(R.string.str_package_name), value = context.packageName)
