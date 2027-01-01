@@ -15,14 +15,28 @@ on:
           - both
           - zrprjkt
           - darkniusx
+      mode:
+        description: "Jenis notifikasi (info = pengumuman, release = kirim ulang rilis)"
+        required: false
+        default: "info"
+        type: choice
+        options:
+          - info
+          - release
+      release_tag:
+        description: "Tag rilis GitHub (wajib jika mode=release, mis. v1.2)"
+        required: false
+        default: ""
+        type: string
       title:
-        description: "Judul pengumuman"
-        required: true
+        description: "Judul pengumuman (khusus mode=info)"
+        required: false
         default: "DarkniusX Update"
         type: string
       message:
-        description: "Isi pesan / pengumuman"
-        required: true
+        description: "Isi pesan / pengumuman (khusus mode=info)"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -90,8 +104,78 @@ jobs:
             echo "CHAT_ID_DARKNIUSX not configured; skipping @DarkniusX."
           fi
 
+      - name: Prepare Dispatched Release Data & Asset
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release'
+        id: dispatch_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG_NAME" ]; then
+            echo "Error: release_tag is required when mode=release." >&2
+            exit 1
+          fi
+          gh release view "$TAG_NAME" --json name,body,url,assets > release.json
+          TITLE="$(jq -r --arg tag "$TAG_NAME" 'if (.name // "") != "" then .name else "DarkniusX " + $tag end' release.json)"
+          RELEASE_URL="$(jq -r '.url // ""' release.json)"
+          DOWNLOAD_URL="$(jq -r '[.assets[] | select(.name | endswith(".zip")) | .url][0] // (.assets[0].url // "")' release.json)"
+          jq -r '.body // ""' release.json > release-body.md
+
+          mkdir -p release-assets
+          ZIP_FILE=""
+          if gh release download "$TAG_NAME" --pattern "*.zip" --dir release-assets 2>/dev/null; then
+            ZIP_FILE="$(find release-assets -maxdepth 1 -name "*.zip" | head -n 1 || true)"
+          fi
+
+          {
+            echo "title=$TITLE"
+            echo "release_url=$RELEASE_URL"
+            echo "download_url=$DOWNLOAD_URL"
+            echo "zip_path=$ZIP_FILE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Send Dispatched Release Notification
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release'
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID_ZRPRJKT: ${{ secrets.CHAT_ID_ZRPRJKT }}
+          CHAT_ID_DARKNIUSX: ${{ secrets.CHAT_ID_DARKNIUSX || secrets.CHAT_ID }}
+          TARGET: ${{ inputs.target }}
+          NOTIFY_TYPE: release
+          TITLE: ${{ steps.dispatch_release.outputs.title }}
+          VERSION: ${{ inputs.release_tag }}
+          RELEASE_URL: ${{ steps.dispatch_release.outputs.release_url }}
+          DOWNLOAD_URL: ${{ steps.dispatch_release.outputs.download_url }}
+          ZIP_PATH: ${{ steps.dispatch_release.outputs.zip_path }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "BOT_TOKEN secret not configured; skipping release notification."
+            exit 0
+          fi
+          export BUILD_TYPE="$(tr -d '\n\r ' < version_type 2>/dev/null || true)"
+          export COMMIT_MESSAGE="$(cat release-body.md 2>/dev/null || true)"
+          if [ "$TARGET" = "both" ] || [ "$TARGET" = "zrprjkt" ]; then
+            if [ -n "$CHAT_ID_ZRPRJKT" ]; then
+              CHAT_ID="$CHAT_ID_ZRPRJKT" \
+              RELEASE_STYLE="banner" \
+              THUMB_PATH="$GITHUB_WORKSPACE/mainfiles/module.banner.jpg" \
+                bash .github/scripts/telebot.sh
+            else
+              echo "CHAT_ID_ZRPRJKT not configured; skipping @ZrPrjkt."
+            fi
+          fi
+          if [ "$TARGET" = "both" ] || [ "$TARGET" = "darkniusx" ]; then
+            if [ -n "$CHAT_ID_DARKNIUSX" ]; then
+              CHAT_ID="$CHAT_ID_DARKNIUSX" bash .github/scripts/telebot.sh "$ZIP_PATH"
+            else
+              echo "CHAT_ID_DARKNIUSX not configured; skipping @DarkniusX."
+            fi
+          fi
+
       - name: Send Manual Announcement
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'release'
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID_ZRPRJKT: ${{ secrets.CHAT_ID_ZRPRJKT }}
