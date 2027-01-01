@@ -9,6 +9,9 @@
   <img src="https://img.shields.io/badge/Android-10%2B-1f1f1f?style=for-the-badge&labelColor=0d0d0d&logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Root-KSU%20Next%20%7C%20Magisk%20%7C%20APatch-1f1f1f?style=for-the-badge&labelColor=0d0d0d" alt="Root Managers">
   <img src="https://img.shields.io/badge/License-Apache%202.0-1f1f1f?style=for-the-badge&labelColor=0d0d0d" alt="Apache 2.0 License">
+  <br>
+  <a href="https://t.me/ZrPrjkt"><img src="https://img.shields.io/badge/Telegram-@ZrPrjkt-1f1f1f?style=for-the-badge&labelColor=0d0d0d&logo=telegram&logoColor=white" alt="Telegram Channel"></a>
+  <a href="https://t.me/DarkniusX"><img src="https://img.shields.io/badge/CI%20Channel-@DarkniusX-1f1f1f?style=for-the-badge&labelColor=0d0d0d&logo=telegram&logoColor=white" alt="Telegram CI Channel"></a>
 </p>
 
 All-in-one Android performance and device maintenance module for KernelSU Next, KernelSU, Magisk, and APatch, forked from [Liliya2727/AZenith](https://github.com/Liliya2727/AZenith). DarkniusX runs consolidated native Rust daemons (`darkniusx-service` with integrated profile tuning, ThermalCore, screen recorder, and game list helper, plus `darkniusx-appmonitoring` over direct Binder IPC) and a pure-Rust Zygisk module (`zygisk_spoof`) alongside the Material 3 Expressive Manager app (`zr.darkniusx`), storing all module configuration under `/data/adb/.config/DarkniusX/`.
@@ -43,12 +46,10 @@ All native maintenance, gaming, and thermal features run directly inside `darkni
 Inherited from AZenith and kept isolated under `/data/adb/.config/DarkniusX/`:
 
 - **Auto Mode & Profiles**: Switches between Performance (game in focus), Balanced, and ECO (battery saver) automatically, or manually when Auto Mode is off, with custom CPU governors, I/O schedulers, Mali GPU governors, and universal CPU/GPU frequency limiters (`Performance`, `Balanced`, and `Eco`) with live snapped target MHz readouts.
-- **Game Space & ROG Crosshair**: Landscape, gamepad-ready overlay (`A` select, `B` back, `L1`/`R1` switch tab) with library tiles, BGM playlists, custom wallpapers, floating app windows, and a ROG-inspired tactical Crosshair editor with 5 vector presets, 7 gaming colors, opacity control, and D-pad X/Y calibration.
+- **Game Space**: Landscape, gamepad-ready overlay (`A` select, `B` back, `L1`/`R1` switch tab) with library tiles, BGM playlists, custom wallpapers, floating app windows, and a ROG-inspired tactical Crosshair editor with 5 vector presets, 7 gaming colors, opacity control, and D-pad X/Y calibration.
 - **Sidepanel & FPS Telemetry Recorder**: Edge handle bar with **Depth Zoom + Container Morph** transitions (`Depth Zoom`, `Vertical Sheet`, `Classic Slide`), quick subscreens for **Limit Freq**, 3-mode **RAM Flush**, **Thermal Killer**, and **Focus Mode**, live FPS, frame time, 1% low, battery, **CPU/GPU/PMIC/Skin/Battery** temperature timelines, CSV/JSON logging under `/data/adb/.config/DarkniusX/frameratedata/`, and 1080p full-page PNG telemetry report export (Save & Share).
 - **Per-App Tuning**: Overrides Lite Mode CPU caps, graphics renderer, refresh rate, resolution downscale, Pixel LOD, Game Spoofer profile, Do Not Disturb, app priority, and game preload per package.
 - **Thermalcore & Bypass Charging**: Adapts thermal limits under sustained load and supports hardware-probed standby charging while gaming.
-
-**Settings → Experimental Labs** remains available as an opt-in shell (`/data/adb/.config/DarkniusX/tools/experimental.json`) for future experimental features (currently empty after moving Game Spoofer and Thermal Killer into main features).
 
 ## CLI Commands (`su`)
 
