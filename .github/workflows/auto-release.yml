@@ -142,8 +142,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          SEMVER="$(tr -d '\n\r ' < version)"
-          VERSION_CODE="$(git rev-list HEAD --count)"
+          export SEMVER="$(tr -d '\n\r ' < version)"
+          export VERSION_CODE="$(git rev-list HEAD --count)"
           TAG_SHA="$(git rev-parse HEAD)"
 
           git fetch origin main
