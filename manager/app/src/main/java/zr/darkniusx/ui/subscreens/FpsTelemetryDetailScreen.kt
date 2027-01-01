@@ -71,11 +71,14 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -83,6 +86,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -137,6 +143,7 @@ import zr.darkniusx.ui.component.ScaffoldContentColor
 import zr.darkniusx.ui.component.SheetItem
 import zr.darkniusx.ui.component.SheetRowStyle
 import zr.darkniusx.ui.component.SkeletonSettingsList
+import zr.darkniusx.ui.component.ZenithSnackbarHost
 import zr.darkniusx.ui.component.appBarFade
 import zr.darkniusx.ui.component.gamepadNotFocusable
 import zr.darkniusx.ui.component.gamepadScreenEntry
@@ -149,6 +156,7 @@ import zr.darkniusx.ui.util.FpsTelemetryRepo
 import zr.darkniusx.ui.util.TelemetryCsvDetail
 import zr.darkniusx.ui.util.TelemetryCsvSample
 import zr.darkniusx.ui.util.TelemetryRating
+import zr.darkniusx.ui.util.TelemetryReportExporter
 import zr.darkniusx.ui.util.TelemetrySessionSummary
 import java.util.Locale
 import kotlin.math.abs
@@ -186,7 +194,7 @@ private enum class TelemetryChartTab(
 ) {
     FPS("FPS", "Frames per second & refresh rate", Icons.Rounded.Speed),
     FRAMETIME("Frametime", "Average & peak frame time (ms)", Icons.Rounded.Timer),
-    THERMAL("Temperature", "CPU & battery temperature (°C)", Icons.Rounded.Thermostat),
+    THERMAL("Temperature", "CPU, GPU, battery & sensor temps (°C)", Icons.Rounded.Thermostat),
     LOAD("CPU & GPU Load", "Processor & graphics utilization (%)", Icons.Rounded.Memory),
     POWER("Power", "Estimated power draw (W)", Icons.Rounded.Bolt)
 }
@@ -215,6 +223,9 @@ fun FpsTelemetryDetailScreen(
     var selectedChartTab by remember(fileBase) { mutableStateOf<TelemetryChartTab?>(null) }
     var showMetricSheet by remember { mutableStateOf(false) }
     var requestHideMetricSheet by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val colorScheme = MaterialTheme.colorScheme
 
     val availableTabs = remember(csvDetail) {
         val samples = csvDetail?.samples ?: emptyList()
@@ -269,8 +280,64 @@ fun FpsTelemetryDetailScreen(
             topBar = {
                 FpsTelemetryDetailTopAppBar(
                     title = summary?.appLabel ?: stringResource(R.string.fps_telemetry_title),
-                    showDelete = summary != null,
+                    showActions = summary != null,
+                    isExporting = isExporting,
                     onBack = { navController.safePopBackStack() },
+                    onSaveImage = {
+                        val currentSummary = summary ?: return@FpsTelemetryDetailTopAppBar
+                        if (isExporting) return@FpsTelemetryDetailTopAppBar
+                        coroutineScope.launch {
+                            isExporting = true
+                            val result = TelemetryReportExporter.saveReportToGallery(
+                                context = context,
+                                session = currentSummary,
+                                csv = csvDetail,
+                                colorScheme = colorScheme
+                            )
+                            isExporting = false
+                            result.fold(
+                                onSuccess = { saved ->
+                                    val snackResult = snackbarHostState.showSnackbar(
+                                        message = context.getString(R.string.fps_telemetry_saved_snackbar, saved.fileName),
+                                        actionLabel = context.getString(R.string.fps_telemetry_share_action),
+                                        duration = SnackbarDuration.Long
+                                    )
+                                    if (snackResult == SnackbarResult.ActionPerformed) {
+                                        TelemetryReportExporter.launchShareIntent(context, saved.uri)
+                                    }
+                                },
+                                onFailure = {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.fps_telemetry_save_failed)
+                                    )
+                                }
+                            )
+                        }
+                    },
+                    onShareImage = {
+                        val currentSummary = summary ?: return@FpsTelemetryDetailTopAppBar
+                        if (isExporting) return@FpsTelemetryDetailTopAppBar
+                        coroutineScope.launch {
+                            isExporting = true
+                            val result = TelemetryReportExporter.createShareUri(
+                                context = context,
+                                session = currentSummary,
+                                csv = csvDetail,
+                                colorScheme = colorScheme
+                            )
+                            isExporting = false
+                            result.fold(
+                                onSuccess = { uri ->
+                                    TelemetryReportExporter.launchShareIntent(context, uri)
+                                },
+                                onFailure = {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.fps_telemetry_save_failed)
+                                    )
+                                }
+                            )
+                        }
+                    },
                     onDelete = {
                         deleteDialog.showConfirm(
                             title = context.getString(R.string.fps_telemetry_delete_title),
@@ -282,6 +349,7 @@ fun FpsTelemetryDetailScreen(
                     scrollBehavior = scrollBehavior
                 )
             },
+            snackbarHost = { ZenithSnackbarHost(snackbarHostState) },
             contentColor = ScaffoldContentColor(),
             containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
         ) { innerPadding ->
@@ -345,8 +413,14 @@ fun FpsTelemetryDetailScreen(
                         csv?.avgRefreshHz?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_refresh_rate), "$it Hz")) }
                     }
 
+                    val gpuTempMax = s.gpuTempMax ?: csv?.gpuTempMax
+                    val gpuTempAvg = s.gpuTempAvg ?: csv?.gpuTempAvg
+                    val pmicTempMax = s.pmicTempMax ?: csv?.pmicTempMax
+                    val skinTempMax = s.skinTempMax ?: csv?.skinTempMax
+
                     val thermalPowerTiles = buildList {
                         s.cpuTempMax?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_cpu_peak_temp), String.format(Locale.US, "%.1f", it), "°C")) }
+                        gpuTempMax?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_gpu_peak_temp), String.format(Locale.US, "%.1f", it), "°C")) }
                         s.avgPowerMw?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_avg_power), String.format(Locale.US, "%.2f", it / 1000.0), "W")) }
                         if (csv?.batLevelStart != null && csv.batLevelEnd != null) {
                             add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_battery_level), "${csv.batLevelStart}% → ${csv.batLevelEnd}%"))
@@ -354,6 +428,30 @@ fun FpsTelemetryDetailScreen(
                     }
 
                     val thermalRows = buildList {
+                        gpuTempAvg?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    stringResource(R.string.fps_telemetry_metric_gpu_avg_temp),
+                                    String.format(Locale.US, "%.1f °C", it)
+                                )
+                            )
+                        }
+                        pmicTempMax?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    stringResource(R.string.fps_telemetry_metric_pmic_peak_temp),
+                                    String.format(Locale.US, "%.1f °C", it)
+                                )
+                            )
+                        }
+                        skinTempMax?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    stringResource(R.string.fps_telemetry_metric_skin_peak_temp),
+                                    String.format(Locale.US, "%.1f °C", it)
+                                )
+                            )
+                        }
                         if (s.batTempStart != null && s.batTempEnd != null) {
                             add(
                                 TelemetryMetricRow(
@@ -989,7 +1087,11 @@ private fun availableChartTabs(samples: List<TelemetryCsvSample>): List<Telemetr
     return buildList {
         if (samples.any { it.fps != null }) add(TelemetryChartTab.FPS)
         if (samples.any { it.ftAvg != null || it.ftMax != null }) add(TelemetryChartTab.FRAMETIME)
-        if (samples.any { it.cpuTemp != null || it.batTemp != null }) add(TelemetryChartTab.THERMAL)
+        if (samples.any {
+                it.cpuTemp != null || it.gpuTemp != null || it.batTemp != null ||
+                    it.pmicTemp != null || it.skinTemp != null
+            }
+        ) add(TelemetryChartTab.THERMAL)
         if (samples.any { it.cpuLoad != null || it.gpuLoad != null }) add(TelemetryChartTab.LOAD)
         if (samples.any { it.currentMa != null && it.voltageMv != null }) add(TelemetryChartTab.POWER)
     }
@@ -1028,9 +1130,21 @@ private fun buildChartSeries(
             if (cpuVals.any { it != null }) {
                 add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
             }
+            val gpuVals = samples.map { it.gpuTemp }
+            if (gpuVals.any { it != null }) {
+                add(ChartSeries("GPU Temp", gpuVals, warningColor, dashed = false))
+            }
             val batVals = samples.map { it.batTemp }
             if (batVals.any { it != null }) {
                 add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
+            }
+            val pmicVals = samples.map { it.pmicTemp }
+            if (pmicVals.any { it != null }) {
+                add(ChartSeries("PMIC Temp", pmicVals, Color(0xFF26A69A), dashed = false))
+            }
+            val skinVals = samples.map { it.skinTemp }
+            if (skinVals.any { it != null }) {
+                add(ChartSeries("Skin Temp", skinVals, Color(0xFFEC407A), dashed = false))
             }
         }
         TelemetryChartTab.LOAD -> {
@@ -1604,8 +1718,11 @@ private fun TelemetryTimelineCard(
 @Composable
 private fun FpsTelemetryDetailTopAppBar(
     title: String,
-    showDelete: Boolean,
+    showActions: Boolean,
+    isExporting: Boolean,
     onBack: () -> Unit,
+    onSaveImage: () -> Unit,
+    onShareImage: () -> Unit,
     onDelete: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior
 ) {
@@ -1639,9 +1756,37 @@ private fun FpsTelemetryDetailTopAppBar(
                 }
             },
             actions = {
-                if (showDelete) {
+                if (showActions) {
+                    if (isExporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(
+                            onClick = onSaveImage,
+                            modifier = Modifier.focusProperties { canFocus = false }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Save,
+                                contentDescription = stringResource(R.string.fps_telemetry_save_image)
+                            )
+                        }
+                        IconButton(
+                            onClick = onShareImage,
+                            modifier = Modifier.focusProperties { canFocus = false }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.fps_telemetry_share_image)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onDelete,
+                        enabled = !isExporting,
                         modifier = Modifier.focusProperties { canFocus = false }
                     ) {
                         Icon(

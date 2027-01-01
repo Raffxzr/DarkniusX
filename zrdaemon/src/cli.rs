@@ -428,7 +428,7 @@ pub fn print_help() {
     println!("                               Use 'darkniusx-service preload --help' for options");
     println!();
     println!("     tool <SUBCMD> [ARGS...]   Run DarkniusX utility tools with JSON output");
-    println!("                               Subcommands: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal");
+    println!("                               Subcommands: lod, flush, focus, cleaner, fstrim, doze, apps, experimental, spoof, thermal, diagnostics");
     println!();
     println!("     -V,    --version          Show DarkniusX current version");
     println!();

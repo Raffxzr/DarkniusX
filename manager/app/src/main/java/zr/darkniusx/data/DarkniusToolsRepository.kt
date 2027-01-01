@@ -96,6 +96,38 @@ data class FlushWhitelistToggleResponse(
 )
 
 @Serializable
+data class FocusConfig(
+    val mode: String = "off",
+    val strict: Boolean = true,
+    val whitelist: List<String> = emptyList()
+)
+
+@Serializable
+data class FocusRuntimeState(
+    val engaged: Boolean = false,
+    val reason: String = "",
+    @SerialName("active_game") val activeGame: String? = null,
+    @SerialName("session_override") val sessionOverride: Boolean? = null,
+    @SerialName("restricted_count") val restrictedCount: Int = 0,
+    @SerialName("force_stopped_count") val forceStoppedCount: Int = 0,
+    @SerialName("last_updated") val lastUpdated: String = ""
+)
+
+@Serializable
+data class FocusStatus(
+    val config: FocusConfig = FocusConfig(),
+    val runtime: FocusRuntimeState = FocusRuntimeState()
+)
+
+@Serializable
+data class FocusWhitelistToggleResponse(
+    @SerialName("package") val packageName: String = "",
+    val whitelisted: Boolean = false,
+    val packages: List<String> = emptyList(),
+    val count: Int = 0
+)
+
+@Serializable
 data class CleanerLastRun(
     val timestamp: String = "",
     @SerialName("files_removed") val filesRemoved: Long = 0L,
@@ -501,6 +533,13 @@ object DarkniusToolsRepository {
         return (app.uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
     }
 
+    fun isBuiltInFocusProtected(app: InstalledAppMeta): Boolean {
+        if (app.isSystem) return true
+        if (app.packageName == MANAGER_PACKAGE) return true
+        if (SPOOF_PROTECTED_PACKAGES.contains(app.packageName.lowercase(Locale.US))) return true
+        return (app.uid % ANDROID_USER_STRIDE) < FIRST_APP_UID
+    }
+
     fun isValidDottedPackage(pkg: String): Boolean {
         val trimmed = pkg.trim()
         return trimmed.isNotEmpty() &&
@@ -631,6 +670,36 @@ object DarkniusToolsRepository {
         }
         return executeTool(listOf("flush", "whitelist-toggle", cleanPkg))
     }
+
+    suspend fun focusStatus(): Result<FocusStatus> = executeTool(listOf("focus", "status"))
+
+    suspend fun focusSetMode(mode: String): Result<FocusStatus> {
+        val cleanMode = mode.trim().lowercase(Locale.US)
+        if (cleanMode != "off" && cleanMode != "auto" && cleanMode != "manual") {
+            return Result.failure(ToolCommandException("Focus mode must be off, auto, or manual."))
+        }
+        return executeTool(listOf("focus", "set-mode", cleanMode))
+    }
+
+    suspend fun focusSetStrict(strict: Boolean): Result<FocusStatus> =
+        executeTool(listOf("focus", "set-strict", if (strict) "true" else "false"))
+
+    suspend fun focusWhitelistToggle(pkg: String): Result<FocusWhitelistToggleResponse> {
+        val cleanPkg = pkg.trim()
+        if (!isValidDottedPackage(cleanPkg)) {
+            return Result.failure(ToolCommandException("Invalid package name: $pkg"))
+        }
+        return executeTool(listOf("focus", "whitelist-toggle", cleanPkg))
+    }
+
+    suspend fun focusApply(activeGamePkg: String? = null): Result<FocusStatus> {
+        val cleanPkg = activeGamePkg?.trim()?.takeIf { isValidDottedPackage(it) }
+        val args = if (cleanPkg != null) listOf("focus", "apply", cleanPkg) else listOf("focus", "apply")
+        return executeTool(args)
+    }
+
+    suspend fun focusRestore(): Result<FocusStatus> =
+        executeTool(listOf("focus", "restore"))
 
     suspend fun cleanerStatus(): Result<CleanerStatus> = executeTool(listOf("cleaner", "status"))
 

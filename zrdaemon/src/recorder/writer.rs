@@ -53,7 +53,7 @@ pub fn build_summary_json(sess: &Session, reason: StopReason, incomplete: bool) 
     let ft = frametime::summarize(&sess.session_hist, sess.session_frames, sess.session_jank,
         sess.has_frametime, sess.session_jank_known);
     format!(
-        "{{\n  \"version\": 3,\n  \"pkg\": {},\n  \"profile\": {},\n  \"start\": {},\n  \"duration\": {},\n  \"stop_reason\": {},\n  \"incomplete\": {},\n  \"fps\": {{\"avg\": {}, \"min\": {}, \"low1\": {}, \"low01\": {}}},\n  \"fps_active\": {{\"avg\": {}, \"min\": {}}},\n  \"temp\": {{\"cpu_max\": {}, \"bat_start\": {}, \"bat_end\": {}, \"bat_delta\": {}, \"bat_min\": {}, \"bat_max\": {}}},\n  \"power\": {{\"avg_mw\": {}}},\n  \"jank\": {},\n  \"units\": {{\"temp\": \"C\", \"freq\": \"kHz\", \"power\": \"mW\"}}\n}}",
+        "{{\n  \"version\": 3,\n  \"pkg\": {},\n  \"profile\": {},\n  \"start\": {},\n  \"duration\": {},\n  \"stop_reason\": {},\n  \"incomplete\": {},\n  \"fps\": {{\"avg\": {}, \"min\": {}, \"low1\": {}, \"low01\": {}}},\n  \"fps_active\": {{\"avg\": {}, \"min\": {}}},\n  \"temp\": {{\"cpu_max\": {}, \"gpu_max\": {}, \"gpu_avg\": {}, \"pmic_max\": {}, \"skin_max\": {}, \"bat_start\": {}, \"bat_end\": {}, \"bat_delta\": {}, \"bat_min\": {}, \"bat_max\": {}}},\n  \"power\": {{\"avg_mw\": {}}},\n  \"jank\": {},\n  \"units\": {{\"temp\": \"C\", \"freq\": \"kHz\", \"power\": \"mW\"}}\n}}",
         json_str(&sess.pkg),
         json_str(&sess.profile),
         sess.start_epoch,
@@ -67,6 +67,10 @@ pub fn build_summary_json(sess: &Session, reason: StopReason, incomplete: bool) 
         st.fps_active_avg,
         st.fps_active_min,
         temp_json(st.cpu_max),
+        temp_json_opt(st.gpu_max),
+        temp_json_opt(st.gpu_avg),
+        temp_json_opt(st.pmic_max),
+        temp_json_opt(st.skin_max),
         temp_json_opt(st.bat_start),
         temp_json_opt(st.bat_end),
         temp_delta_json(st.bat_delta),
@@ -86,7 +90,7 @@ pub fn build_summary_json_rows(csv: &str, pkg: &str, profile: &str, start_epoch:
     let samples = parse_csv_rows(csv);
     let st = stats(&samples);
     format!(
-        "{{\n  \"version\": 3,\n  \"pkg\": {},\n  \"profile\": {},\n  \"start\": {},\n  \"duration\": {},\n  \"stop_reason\": {},\n  \"incomplete\": {},\n  \"fps\": {{\"avg\": {}, \"min\": {}, \"low1\": null, \"low01\": null}},\n  \"fps_active\": {{\"avg\": {}, \"min\": {}}},\n  \"temp\": {{\"cpu_max\": {}, \"bat_start\": {}, \"bat_end\": {}, \"bat_delta\": {}, \"bat_min\": {}, \"bat_max\": {}}},\n  \"power\": {{\"avg_mw\": {}}},\n  \"jank\": null,\n  \"units\": {{\"temp\": \"C\", \"freq\": \"kHz\", \"power\": \"mW\"}}\n}}",
+        "{{\n  \"version\": 3,\n  \"pkg\": {},\n  \"profile\": {},\n  \"start\": {},\n  \"duration\": {},\n  \"stop_reason\": {},\n  \"incomplete\": {},\n  \"fps\": {{\"avg\": {}, \"min\": {}, \"low1\": null, \"low01\": null}},\n  \"fps_active\": {{\"avg\": {}, \"min\": {}}},\n  \"temp\": {{\"cpu_max\": {}, \"gpu_max\": {}, \"gpu_avg\": {}, \"pmic_max\": {}, \"skin_max\": {}, \"bat_start\": {}, \"bat_end\": {}, \"bat_delta\": {}, \"bat_min\": {}, \"bat_max\": {}}},\n  \"power\": {{\"avg_mw\": {}}},\n  \"jank\": null,\n  \"units\": {{\"temp\": \"C\", \"freq\": \"kHz\", \"power\": \"mW\"}}\n}}",
         json_str(pkg),
         json_str(profile),
         start_epoch,
@@ -98,6 +102,10 @@ pub fn build_summary_json_rows(csv: &str, pkg: &str, profile: &str, start_epoch:
         st.fps_active_avg,
         st.fps_active_min,
         temp_json(st.cpu_max),
+        temp_json_opt(st.gpu_max),
+        temp_json_opt(st.gpu_avg),
+        temp_json_opt(st.pmic_max),
+        temp_json_opt(st.skin_max),
         temp_json_opt(st.bat_start),
         temp_json_opt(st.bat_end),
         temp_delta_json(st.bat_delta),
@@ -143,6 +151,10 @@ pub struct SummaryStats {
     pub fps_active_avg: i64,
     pub fps_active_min: i64,
     pub cpu_max: i64,
+    pub gpu_max: Option<i64>,
+    pub gpu_avg: Option<i64>,
+    pub pmic_max: Option<i64>,
+    pub skin_max: Option<i64>,
     /// Battery temperature (tenths of °C) across valid samples; None if none.
     pub bat_start: Option<i64>,
     pub bat_end: Option<i64>,
@@ -173,6 +185,11 @@ pub struct SampleAccum {
     fps_active_count: u64,
     fps_active_min: i64,
     cpu_max: Option<i64>,
+    gpu_sum: i64,
+    gpu_count: u64,
+    gpu_max: Option<i64>,
+    pmic_max: Option<i64>,
+    skin_max: Option<i64>,
     bat_first: Option<i64>,
     bat_last: Option<i64>,
     bat_min: Option<i64>,
@@ -204,6 +221,17 @@ impl SampleAccum {
         if s.cpu_temp != -1 {
             self.cpu_max = Some(self.cpu_max.map_or(s.cpu_temp, |v| v.max(s.cpu_temp)));
         }
+        if let Some(temp) = valid_sensor_temp(s.gpu_temp) {
+            self.gpu_sum += temp;
+            self.gpu_count += 1;
+            self.gpu_max = Some(self.gpu_max.map_or(temp, |v| v.max(temp)));
+        }
+        if let Some(temp) = valid_sensor_temp(s.pmic_temp) {
+            self.pmic_max = Some(self.pmic_max.map_or(temp, |v| v.max(temp)));
+        }
+        if let Some(temp) = valid_sensor_temp(s.skin_temp) {
+            self.skin_max = Some(self.skin_max.map_or(temp, |v| v.max(temp)));
+        }
         if let Some(temp) = valid_bat_temp(s.bat_temp) {
             if self.bat_first.is_none() {
                 self.bat_first = Some(temp);
@@ -233,12 +261,21 @@ impl SampleAccum {
         } else {
             (self.power_sum as f64 / self.power_count as f64).round() as i64
         };
+        let gpu_avg = if self.gpu_count == 0 {
+            None
+        } else {
+            Some((self.gpu_sum as f64 / self.gpu_count as f64).round() as i64)
+        };
         SummaryStats {
             fps_avg,
             fps_min,
             fps_active_avg,
             fps_active_min,
             cpu_max: self.cpu_max.unwrap_or(-1),
+            gpu_max: self.gpu_max,
+            gpu_avg,
+            pmic_max: self.pmic_max,
+            skin_max: self.skin_max,
             bat_start: self.bat_first,
             bat_end: self.bat_last,
             bat_delta: match (self.bat_first, self.bat_last) {
@@ -258,6 +295,15 @@ pub fn stats(samples: &[Sample]) -> SummaryStats {
     let active: Vec<i64> = samples.iter().map(|s| s.fps).filter(|v| *v > 0).collect();
     let (fps_active_avg, fps_active_min) = fps_avg_min(&active);
     let cpu_max = samples.iter().map(|s| s.cpu_temp).filter(|v| *v != -1).max().unwrap_or(-1);
+    let gpu_valid: Vec<i64> = samples.iter().filter_map(|s| valid_sensor_temp(s.gpu_temp)).collect();
+    let gpu_max = gpu_valid.iter().copied().max();
+    let gpu_avg = if gpu_valid.is_empty() {
+        None
+    } else {
+        Some((gpu_valid.iter().sum::<i64>() as f64 / gpu_valid.len() as f64).round() as i64)
+    };
+    let pmic_max = samples.iter().filter_map(|s| valid_sensor_temp(s.pmic_temp)).max();
+    let skin_max = samples.iter().filter_map(|s| valid_sensor_temp(s.skin_temp)).max();
     let bat = bat_stats(samples);
     let power: Vec<i64> = samples
         .iter()
@@ -275,12 +321,24 @@ pub fn stats(samples: &[Sample]) -> SummaryStats {
         fps_active_avg,
         fps_active_min,
         cpu_max,
+        gpu_max,
+        gpu_avg,
+        pmic_max,
+        skin_max,
         bat_start: bat.start,
         bat_end: bat.end,
         bat_delta: bat.delta,
         bat_min: bat.min,
         bat_max: bat.max,
         avg_mw,
+    }
+}
+
+fn valid_sensor_temp(tenths: i64) -> Option<i64> {
+    if tenths != -1 && (10..=1500).contains(&tenths) {
+        Some(tenths)
+    } else {
+        None
     }
 }
 
@@ -352,7 +410,10 @@ pub fn parse_csv_rows(content: &str) -> Vec<Sample> {
     let fps_i = col("fps").unwrap_or(1);
     let refresh_i = col("refresh_hz");
     let cpu_i = col("cpu_temp");
+    let gpu_temp_i = col("gpu_temp");
     let bat_i = col("bat_temp");
+    let pmic_i = col("pmic_temp");
+    let skin_i = col("skin_temp");
     let gpu_freq_i = col("gpu_freq");
     let gpu_load_i = col("gpu_load");
     let cpu_freq_l_i = col("cpu_freq_l");
@@ -379,7 +440,10 @@ pub fn parse_csv_rows(content: &str) -> Vec<Sample> {
             ft_avg_tenths: frametime::FT_MISSING,
             ft_max_tenths: frametime::FT_MISSING,
             cpu_temp: temp_opt(cpu_i),
+            gpu_temp: temp_opt(gpu_temp_i),
             bat_temp: temp_opt(bat_i),
+            pmic_temp: temp_opt(pmic_i),
+            skin_temp: temp_opt(skin_i),
             gpu_freq: get_opt(gpu_freq_i),
             gpu_load: get_opt(gpu_load_i),
             cpu_freq_l: get_opt(cpu_freq_l_i),
@@ -412,7 +476,7 @@ mod tests {
     use super::*;
 
     fn sample(fps: i64, cpu: i64, ma: i64, mv: i64) -> Sample {
-        Sample { t: 0, fps, refresh_hz: 120, ft_avg_tenths: -1, ft_max_tenths: -1, cpu_temp: cpu, bat_temp: 400, gpu_freq: -1, gpu_load: -1, cpu_freq_l: 2_000_000, cpu_freq_m: 2_200_000, cpu_freq_b: 2_500_000, cpu_load: 50, ma, mv, bat_lvl: 50 }
+        Sample { t: 0, fps, refresh_hz: 120, ft_avg_tenths: -1, ft_max_tenths: -1, cpu_temp: cpu, gpu_temp: -1, bat_temp: 400, pmic_temp: -1, skin_temp: -1, gpu_freq: -1, gpu_load: -1, cpu_freq_l: 2_000_000, cpu_freq_m: 2_200_000, cpu_freq_b: 2_500_000, cpu_load: 50, ma, mv, bat_lvl: 50 }
     }
 
     fn with_bat(mut s: Sample, bat: i64) -> Sample {
@@ -428,18 +492,18 @@ mod tests {
         s.ft_max_tenths = 335; // 33.5 ms
         let line = s.to_csv();
         let cols: Vec<&str> = line.split(',').collect();
-        assert_eq!(cols.len(), 16);
+        assert_eq!(cols.len(), 19);
         assert_eq!(cols[3], "16.7");
         assert_eq!(cols[4], "33.5");
         // Order preserved: t,fps,refresh_hz,ft_avg,ft_max,...
         assert_eq!(s.to_csv().split(',').take(5).collect::<Vec<_>>(),
             vec!["7", "120", "120", "16.7", "33.5"]);
-        // Overflow max renders as >=500.0 and keeps 16 columns.
+        // Overflow max renders as >=500.0 and keeps 19 columns.
         let mut o = sample(60, 500, 1000, 4000);
         o.ft_max_tenths = frametime::FT_OVERFLOW;
         let ol = o.to_csv();
         assert!(ol.split(',').nth(4).unwrap() == ">=500.0", "{}", ol);
-        assert_eq!(ol.split(',').count(), 16);
+        assert_eq!(ol.split(',').count(), 19);
         // Missing values stay -1.
         let m = sample(60, 500, 1000, 4000).to_csv();
         let mc: Vec<&str> = m.split(',').collect();
@@ -610,20 +674,26 @@ mod tests {
     }
 
     #[test]
-    fn csv_header_has_no_gpu_temp() {
-        assert_eq!(crate::recorder::SESSION_CSV_HEADER.split(',').count(), 16);
-        assert!(!crate::recorder::SESSION_CSV_HEADER.contains("gpu_temp"));
+    fn csv_header_includes_extra_thermal_columns() {
+        assert_eq!(crate::recorder::SESSION_CSV_HEADER.split(',').count(), 19);
         assert_eq!(
             crate::recorder::SESSION_CSV_HEADER,
-            "t,fps,refresh_hz,ft_avg,ft_max,cpu_temp,bat_temp,gpu_freq,gpu_load,cpu_freq_l,cpu_freq_m,cpu_freq_b,cpu_load,ma,mv,bat_lvl"
+            "t,fps,refresh_hz,ft_avg,ft_max,cpu_temp,gpu_temp,bat_temp,pmic_temp,skin_temp,gpu_freq,gpu_load,cpu_freq_l,cpu_freq_m,cpu_freq_b,cpu_load,ma,mv,bat_lvl"
         );
-        let line = sample(60, 500, 1000, 4000).to_csv();
+        let mut s = sample(60, 500, 1000, 4000);
+        s.gpu_temp = 585;
+        s.pmic_temp = 472;
+        s.skin_temp = 394;
+        let line = s.to_csv();
         let cols: Vec<&str> = line.split(',').collect();
-        assert_eq!(cols.len(), 16);
+        assert_eq!(cols.len(), 19);
         assert_eq!(cols[5], "50.0"); // cpu_temp
-        assert_eq!(cols[6], "40.0"); // bat_temp
-        assert_eq!(cols[7], "-1"); // gpu_freq stays, GPU temp is gone
-        assert_eq!(cols[10], "2200000"); // cpu_freq_m
+        assert_eq!(cols[6], "58.5"); // gpu_temp
+        assert_eq!(cols[7], "40.0"); // bat_temp
+        assert_eq!(cols[8], "47.2"); // pmic_temp
+        assert_eq!(cols[9], "39.4"); // skin_temp
+        assert_eq!(cols[10], "-1"); // gpu_freq
+        assert_eq!(cols[13], "2200000"); // cpu_freq_m
     }
 
     #[test]
@@ -664,9 +734,15 @@ mod tests {
         let json = build_summary_json_rows(csv, "com.example.game", "Performance", 1_700_000_000, 3, StopReason::Manual, false);
         assert!(json.contains("\"version\": 3"), "{}", json);
         assert!(
-            json.contains("\"temp\": {\"cpu_max\": 61.0, \"bat_start\": 43.0, \"bat_end\": 39.0, \"bat_delta\": -4.0, \"bat_min\": 39.0, \"bat_max\": 46.0}"),
+            json.contains("\"temp\": {\"cpu_max\": 61.0, \"gpu_max\": null, \"gpu_avg\": null, \"pmic_max\": null, \"skin_max\": null, \"bat_start\": 43.0, \"bat_end\": 39.0, \"bat_delta\": -4.0, \"bat_min\": 39.0, \"bat_max\": 46.0}"),
             "{}", json
         );
-        assert!(!json.contains("gpu_max"), "{}", json);
+
+        let csv_with_extra = "t,fps,refresh_hz,ft_avg,ft_max,cpu_temp,gpu_temp,bat_temp,pmic_temp,skin_temp,gpu_freq,gpu_load,cpu_freq_l,cpu_freq_m,cpu_freq_b,cpu_load,ma,mv,bat_lvl\n0,60,120,-1,-1,60.0,54.0,40.0,45.5,38.0,100000,50,2000000,2200000,2500000,50,1000,4000,50\n1,60,120,-1,-1,62.0,58.0,41.0,47.0,39.2,100000,50,2000000,2200000,2500000,50,1000,4000,50";
+        let json2 = build_summary_json_rows(csv_with_extra, "com.example.game", "Performance", 1_700_000_000, 2, StopReason::Manual, false);
+        assert!(
+            json2.contains("\"temp\": {\"cpu_max\": 62.0, \"gpu_max\": 58.0, \"gpu_avg\": 56.0, \"pmic_max\": 47.0, \"skin_max\": 39.2, \"bat_start\": 40.0, \"bat_end\": 41.0, \"bat_delta\": 1.0, \"bat_min\": 40.0, \"bat_max\": 41.0}"),
+            "{}", json2
+        );
     }
 }

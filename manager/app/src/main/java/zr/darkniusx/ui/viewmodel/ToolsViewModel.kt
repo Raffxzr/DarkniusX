@@ -37,6 +37,7 @@ import zr.darkniusx.data.DiagnosticsReport
 import zr.darkniusx.data.DozeStatus
 import zr.darkniusx.data.ExperimentalStatus
 import zr.darkniusx.data.FlushStatus
+import zr.darkniusx.data.FocusStatus
 import zr.darkniusx.data.FstrimStatus
 import zr.darkniusx.data.InstalledAppMeta
 import zr.darkniusx.data.LodStatus
@@ -51,6 +52,8 @@ class ToolsViewModel : ViewModel() {
     var lodStatus by mutableStateOf<LodStatus?>(null)
         private set
     var flushStatus by mutableStateOf<FlushStatus?>(null)
+        private set
+    var focusStatus by mutableStateOf<FocusStatus?>(null)
         private set
     var cleanerStatus by mutableStateOf<CleanerStatus?>(null)
         private set
@@ -100,6 +103,7 @@ class ToolsViewModel : ViewModel() {
                 coroutineScope {
                     val lodDef = async(Dispatchers.IO) { DarkniusToolsRepository.lodStatus() }
                     val flushDef = async(Dispatchers.IO) { DarkniusToolsRepository.flushStatus() }
+                    val focusDef = async(Dispatchers.IO) { DarkniusToolsRepository.focusStatus() }
                     val cleanerDef = async(Dispatchers.IO) { DarkniusToolsRepository.cleanerStatus() }
                     val fstrimDef = async(Dispatchers.IO) { DarkniusToolsRepository.fstrimStatus() }
                     val dozeDef = async(Dispatchers.IO) { DarkniusToolsRepository.dozeStatus() }
@@ -113,6 +117,7 @@ class ToolsViewModel : ViewModel() {
 
                     val lod = lodDef.await()
                     val flush = flushDef.await()
+                    val focus = focusDef.await()
                     val cleaner = cleanerDef.await()
                     val fstrim = fstrimDef.await()
                     val doze = dozeDef.await()
@@ -141,6 +146,7 @@ class ToolsViewModel : ViewModel() {
                     }
                     lod.onSuccess { lodStatus = it }
                     flush.onSuccess { flushStatus = it }
+                    focus.onSuccess { focusStatus = it }
                     cleaner.onSuccess { cleanerStatus = it }
                     fstrim.onSuccess { fstrimStatus = it }
                     doze.onSuccess { dozeStatus = it }
@@ -194,6 +200,10 @@ class ToolsViewModel : ViewModel() {
 
     fun updateFlush(status: FlushStatus) {
         flushStatus = status
+    }
+
+    fun updateFocus(status: FocusStatus) {
+        focusStatus = status
     }
 
     fun updateCleaner(status: CleanerStatus) {

@@ -351,16 +351,31 @@ fn parse_sidepanel_pref(raw: &str) -> bool {
     tail[..tag_end].contains("value=\"true\"")
 }
 
-/// Read the sidepanel toggle. `Some(false)` covers a missing file or a missing
-/// key (the manager's own default); `None` when the file is empty/unreadable at
-/// this instant (mid-rewrite), so the previous state is kept.
-fn read_sidepanel() -> Option<bool> {
-    match fs::read_to_string(SIDEPANEL_PREFS) {
+fn read_sidepanel_from(prefs_path: &std::path::Path) -> Option<bool> {
+    match fs::read_to_string(prefs_path) {
         Ok(raw) if raw.trim().is_empty() => None,
         Ok(raw) => Some(parse_sidepanel_pref(&raw)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // Android's SharedPreferencesImpl renames settings.xml -> settings.xml.bak
+            // briefly during each commit; treat that transient gap as mid-rewrite so
+            // settings edits do not flap the FPS gate off and restart probes.
+            let mut bak = prefs_path.as_os_str().to_os_string();
+            bak.push(".bak");
+            if std::path::Path::new(&bak).exists() {
+                None
+            } else {
+                Some(false)
+            }
+        }
         Err(_) => None,
     }
+}
+
+/// Read the sidepanel toggle. `Some(false)` covers a missing file or a missing
+/// key (the manager's own default); `None` when the file is empty/unreadable or
+/// mid-atomic-commit (`.bak` present), so the previous state is kept.
+fn read_sidepanel() -> Option<bool> {
+    read_sidepanel_from(std::path::Path::new(SIDEPANEL_PREFS))
 }
 
 /// Re-read the sidepanel toggle and publish it to `GATE`.
@@ -2809,5 +2824,27 @@ f2000000-f2010000 r-xp 00010000 fd:00 456 /system/lib/libgui.so\n";
             "x-1 [0] ... 1.0: binder_transaction: code=8"
         )
         .is_none());
+    }
+
+    #[test]
+    fn read_sidepanel_keeps_previous_state_during_sharedprefs_atomic_bak_swap() {
+        let dir = std::env::temp_dir().join(format!("dx_sysdaemon_prefs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let prefs = dir.join("settings.xml");
+        let bak = dir.join("settings.xml.bak");
+
+        // Neither file exists -> legitimately disabled.
+        assert_eq!(read_sidepanel_from(&prefs), Some(false));
+
+        // Mid-commit: settings.xml renamed to settings.xml.bak -> preserve prior state.
+        fs::write(&bak, "<map><boolean name=\"enable_sidepanel\" value=\"true\" /></map>").unwrap();
+        assert_eq!(read_sidepanel_from(&prefs), None);
+
+        // New settings.xml written -> parsed normally.
+        fs::write(&prefs, "<map><boolean name=\"enable_sidepanel\" value=\"true\" /></map>").unwrap();
+        assert_eq!(read_sidepanel_from(&prefs), Some(true));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

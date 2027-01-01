@@ -63,7 +63,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,12 +133,7 @@ import zr.darkniusx.ui.util.getHeaderImage
 import zr.darkniusx.ui.util.getMediaTransform
 import zr.darkniusx.ui.util.getRealDeviceName
 import zr.darkniusx.ui.util.getSELinuxStatus
-import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.currentPersonalization
-import zr.darkniusx.ui.theme.liquidGlassCard
-import zr.darkniusx.ui.theme.liquidGlassPressScale
-import zr.darkniusx.ui.theme.rememberLiquidGlassPalette
-import zr.darkniusx.ui.theme.rememberLiquidPressBloom
 
 
 private data class CachedVideoBannerFrame(
@@ -803,53 +797,12 @@ fun BannerCard(
         // The banner carries its own corner control, so the widget ramp does not
         // touch it. Using the same dial in both layouts keeps the corner steady
         // when the banner image is toggled on or off.
-        val isLiquidGlass = LocalLiquidGlassEnabled.current
-        val glassPalette = rememberLiquidGlassPalette()
-        val bannerInteraction = remember { MutableInteractionSource() }
-        val bannerPressBloom by rememberLiquidPressBloom(
-            interactionSource = bannerInteraction,
-            enabled = isLiquidGlass && clickable
-        )
-        val bannerBorderBrush = remember(glassPalette) {
-            Brush.linearGradient(
-                listOf(glassPalette.rimTopLeft, glassPalette.rimMid, glassPalette.rimBottomRight)
-            )
-        }
         Surface(
             modifier = modifier
-                .then(
-                    if (isLiquidGlass) Modifier.liquidGlassPressScale(bannerPressBloom, maxScale = 1.014f)
-                    else Modifier
-                )
-                .then(
-                    when {
-                        isLiquidGlass && tone == BannerTone.Neutral -> Modifier.liquidGlassCard(
-                            shape = bannerShape,
-                            cornerRadiusDp = 26.dp,
-                            elevated = true,
-                            pressProgress = bannerPressBloom
-                        )
-                        isLiquidGlass -> Modifier
-                            .clip(bannerShape)
-                            .border(width = 1.dp, brush = bannerBorderBrush, shape = bannerShape)
-                        else -> Modifier.clip(bannerShape)
-                    }
-                )
-                .then(
-                    if (clickable) {
-                        Modifier.clickable(
-                            interactionSource = bannerInteraction,
-                            indication = ripple(),
-                            onClick = onClick
-                        )
-                    } else Modifier
-                )
+                .clip(bannerShape)
+                .then(if (clickable) Modifier.clickable { onClick() } else Modifier)
                 .animateContentSize(animationSpec = spring()),
-            color = when {
-                isLiquidGlass && tone == BannerTone.Neutral -> Color.Transparent
-                isLiquidGlass -> statusBgColor.copy(alpha = 0.80f)
-                else -> statusBgColor
-            },
+            color = statusBgColor,
             shape = bannerShape
         ) {
             Row(
@@ -1025,14 +978,9 @@ fun InfoTile(
 
     val pers = currentPersonalization()
     val cardShape = pers.widgetCorner(26.dp)
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
     val useBento = bentoProfileValue != null
     val interactionSource = remember { MutableInteractionSource() }
     val isTouchPressed by interactionSource.collectIsPressedAsState()
-    val liquidPressBloom by rememberLiquidPressBloom(
-        interactionSource = interactionSource,
-        enabled = isLiquidGlass
-    )
     var isFocused by remember { mutableStateOf(false) }
     val isGamepadHolding = isFocused && onLongClick != null && GamepadShortcuts.isConfirmHolding
     val bentoPress by animateFloatAsState(
@@ -1065,25 +1013,13 @@ fun InfoTile(
                         scaleX = s
                         scaleY = s
                     }
-                } else if (isLiquidGlass) {
-                    Modifier.liquidGlassPressScale(liquidPressBloom, maxScale = 1.018f)
                 } else if (onLongClick != null) {
                     Modifier.springPressBounce(pressedScale = 0.96f)
                 } else {
                     Modifier
                 }
             )
-            .then(
-                if (isLiquidGlass) {
-                    Modifier.liquidGlassCard(
-                        shape = cardShape,
-                        cornerRadiusDp = 26.dp * pers.cornerMultiplier,
-                        pressProgress = liquidPressBloom
-                    )
-                } else {
-                    Modifier.clip(cardShape)
-                }
-            )
+            .clip(cardShape)
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadFocusOutline(
                 shape = cardShape,
@@ -1108,7 +1044,7 @@ fun InfoTile(
                     )
                 }
             ),
-        color = if (isLiquidGlass) Color.Transparent else cardBgColor,
+        color = cardBgColor,
         shape = cardShape
     ) {
         Column(
@@ -1335,31 +1271,11 @@ fun DeviceInfoCard() {
         label = "expandArrowRotation"
     )
 
-    val pers = currentPersonalization()
-    val shape = pers.widgetCorner(26.dp)
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val cardInteraction = remember { MutableInteractionSource() }
-    val cardPressBloom by rememberLiquidPressBloom(
-        interactionSource = cardInteraction,
-        enabled = isLiquidGlass
-    )
+    val shape = currentPersonalization().widgetCorner(26.dp)
     Surface(
         shape = shape,
-        color = if (isLiquidGlass) Color.Transparent else colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .then(
-                if (isLiquidGlass) {
-                    Modifier
-                        .liquidGlassPressScale(cardPressBloom, maxScale = 1.012f)
-                        .liquidGlassCard(
-                            shape = shape,
-                            cornerRadiusDp = 26.dp * pers.cornerMultiplier,
-                            pressProgress = cardPressBloom
-                        )
-                } else Modifier
-            )
-            .gamepadFocusOutline(shape = shape, onActivate = { isExpanded = !isExpanded }, register = true),
-        interactionSource = cardInteraction,
+        color = colorScheme.surfaceContainerLow,
+        modifier = Modifier.gamepadFocusOutline(shape = shape, onActivate = { isExpanded = !isExpanded }, register = true),
         onClick = { isExpanded = !isExpanded }
     ) {
         Column(
@@ -1482,15 +1398,11 @@ fun DeviceInfoCard() {
 @Composable
 fun DeviceInfoGridItem(modifier: Modifier = Modifier, title: String, value: String) {
     val colorScheme = MaterialTheme.colorScheme
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val glassPalette = rememberLiquidGlassPalette()
     Surface(
+
+
         modifier = modifier.height(86.dp),
-        color = if (isLiquidGlass) {
-            if (glassPalette.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.45f)
-        } else {
-            colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        },
+        color = colorScheme.surfaceVariant.copy(alpha = 0.5f), 
         shape = currentPersonalization().widgetCorner(18.dp, 86.dp)
     ) {
         Column(
@@ -1535,39 +1447,16 @@ fun DeviceInfoGridItem(modifier: Modifier = Modifier, title: String, value: Stri
 @Composable
 fun LinkCard(icon: ImageVector, titleRes: Int, descRes: Int, onClick: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
-    val pers = currentPersonalization()
-    val shape = pers.widgetCorner(26.dp)
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val linkInteraction = remember { MutableInteractionSource() }
-    val linkPressBloom by rememberLiquidPressBloom(
-        interactionSource = linkInteraction,
-        enabled = isLiquidGlass
-    )
+    val shape = currentPersonalization().widgetCorner(26.dp)
     
     Surface(
         shape = shape, 
-        color = if (isLiquidGlass) Color.Transparent else colorScheme.surfaceContainerLow,
+        color = colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isLiquidGlass) {
-                    Modifier
-                        .liquidGlassPressScale(linkPressBloom, maxScale = 1.015f)
-                        .liquidGlassCard(
-                            shape = shape,
-                            cornerRadiusDp = 26.dp * pers.cornerMultiplier,
-                            pressProgress = linkPressBloom
-                        )
-                } else {
-                    Modifier.clip(shape)
-                }
-            )
+            .clip(shape)
             .gamepadFocusOutline(shape = shape, onActivate = onClick, register = true)
-            .clickable(
-                interactionSource = linkInteraction,
-                indication = ripple(),
-                onClick = onClick
-            )
+            .clickable { onClick() }
     ) {
         Row(
             modifier = Modifier
@@ -1735,40 +1624,15 @@ fun RunningGameCard(
 
 
 
-    val pers = currentPersonalization()
-    val cardShape = pers.widgetCorner(26.dp)
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val glassPalette = rememberLiquidGlassPalette()
-    val gameCardInteraction = remember { MutableInteractionSource() }
-    val gameCardPressBloom by rememberLiquidPressBloom(
-        interactionSource = gameCardInteraction,
-        enabled = isLiquidGlass && !isNoApp
-    )
-    val rimBrush = remember(glassPalette) {
-        Brush.linearGradient(
-            listOf(glassPalette.rimTopLeft, glassPalette.rimMid, glassPalette.rimBottomRight)
-        )
-    }
+    val cardShape = currentPersonalization().widgetCorner(26.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (isLiquidGlass) {
-                    Modifier
-                        .liquidGlassPressScale(gameCardPressBloom, maxScale = 1.015f)
-                        .clip(cardShape)
-                        .border(width = 1.dp, brush = rimBrush, shape = cardShape)
-                } else {
-                    Modifier.clip(cardShape)
-                }
-            )
+            .clip(cardShape)
             .then(
 
                 if (!isNoApp) {
-                    Modifier.clickable(
-                        interactionSource = gameCardInteraction,
-                        indication = ripple()
-                    ) {
+                    Modifier.clickable {
                         val intent = pm.getLaunchIntentForPackage(pkgName)
                         if (intent != null) {
                             intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1777,11 +1641,7 @@ fun RunningGameCard(
                     }
                 } else Modifier
             ),
-        color = if (isLiquidGlass) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f)
-        } else {
-            MaterialTheme.colorScheme.primaryContainer
-        },
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = cardShape
     ) {
         Row(

@@ -45,7 +45,10 @@ pub fn sample_once(sess: &mut Session, t: i64) {
     }
 
     row.cpu_temp = sess.cpu_temp_path.as_ref().and_then(read_int).filter(|v| *v != 0).map(mc_to_deg_tenths).unwrap_or(-1);
+    row.gpu_temp = sess.gpu_temp_path.as_ref().and_then(|p| read_valid_temp_tenths(p)).unwrap_or(-1);
     row.bat_temp = max_temp(&sess.bat_temps).or_else(|| read_bat_temp_supply()).map(mc_to_deg_tenths).unwrap_or(-1);
+    row.pmic_temp = sess.pmic_temp_path.as_ref().and_then(|p| read_valid_temp_tenths(p)).unwrap_or(-1);
+    row.skin_temp = sess.skin_temp_path.as_ref().and_then(|p| read_valid_temp_tenths(p)).unwrap_or(-1);
 
     // All three frequency columns are *current* values read every tick:
     // cpufreq `scaling_cur_freq` for the CPU policies and GED
@@ -178,6 +181,30 @@ pub fn mc_to_deg_tenths(mc: i64) -> i64 {
     mc / 100
 }
 
+/// Normalize a raw thermal zone reading to tenths of °C and reject sentinel
+/// or out-of-range values (e.g. MTK -127000 absent sensors or >150 °C stubs).
+pub fn normalize_temp_tenths(raw: i64) -> Option<i64> {
+    if raw <= 0 || raw > 200_000 {
+        return None;
+    }
+    let tenths = if raw >= 1000 {
+        raw / 100
+    } else if raw >= 150 {
+        raw
+    } else {
+        raw * 10
+    };
+    if (10..=1500).contains(&tenths) {
+        Some(tenths)
+    } else {
+        None
+    }
+}
+
+fn read_valid_temp_tenths(path: &Path) -> Option<i64> {
+    read_int(path).and_then(normalize_temp_tenths)
+}
+
 fn read_gpu_load(dir: &Path) -> Option<i64> {
     if let Some(v) = read_int(dir.join("gpu_load")) {
         return Some(v);
@@ -264,6 +291,9 @@ impl std::fmt::Display for GpuLoadSrc {
 
 pub struct Nodes {
     pub cpu_zone: Option<CpuZone>,
+    pub gpu_zone: Option<CpuZone>,
+    pub pmic_zone: Option<CpuZone>,
+    pub skin_zone: Option<CpuZone>,
     pub bat_temps: Vec<PathBuf>,
     pub gpu_freq_src: Option<GpuFreqSrc>,
     pub gpu_load_src: Option<GpuLoadSrc>,
@@ -273,12 +303,40 @@ pub struct Nodes {
 }
 
 pub fn detect_nodes() -> Nodes {
-    let (cpu_zones, bat_temps) = thermal_zones();
+    let all_zones = enumerate_thermal_zones();
+    let cpu_zones: Vec<(PathBuf, String)> = all_zones
+        .iter()
+        .filter(|(_, t)| t.to_lowercase().contains("cpu"))
+        .cloned()
+        .collect();
+    let bat_temps: Vec<PathBuf> = all_zones
+        .iter()
+        .filter(|(_, t)| {
+            let l = t.to_lowercase();
+            !l.contains("cpu") && l.contains("battery")
+        })
+        .map(|(p, _)| p.clone())
+        .collect();
+
     let cpu_zone = choose_cpu_zone(&cpu_zones);
+    let mut used: Vec<PathBuf> = cpu_zone.iter().map(|z| z.path.clone()).collect();
+    let gpu_zone = choose_gpu_zone(&all_zones, &used);
+    if let Some(ref z) = gpu_zone {
+        used.push(z.path.clone());
+    }
+    let pmic_zone = choose_pmic_zone(&all_zones, &used);
+    if let Some(ref z) = pmic_zone {
+        used.push(z.path.clone());
+    }
+    let skin_zone = choose_skin_zone(&all_zones, &used);
+
     let (gpu_freq_src, gpu_load_src) = detect_gpu_nodes();
     let (cpu_freq_l, cpu_freq_m, cpu_freq_b) = pick_freq_paths(detect_cpu_policies());
     Nodes {
         cpu_zone,
+        gpu_zone,
+        pmic_zone,
+        skin_zone,
         bat_temps,
         gpu_freq_src,
         gpu_load_src,
@@ -333,14 +391,13 @@ fn detect_gpu_nodes() -> (Option<GpuFreqSrc>, Option<GpuLoadSrc>) {
     (None, None)
 }
 
-/// Enumerate thermal zones as (temp path, type string) groups so the caller
-/// can pick specific sensors by name instead of a blind max over guesses.
-fn thermal_zones() -> (Vec<(PathBuf, String)>, Vec<PathBuf>) {
+/// Enumerate all thermal zones as (temp path, type string) pairs so callers
+/// can pick specific CPU, GPU, PMIC, Skin, and Battery sensors by name.
+fn enumerate_thermal_zones() -> Vec<(PathBuf, String)> {
     let base = Path::new("/sys/class/thermal");
-    let mut cpu = Vec::new();
-    let mut bat = Vec::new();
+    let mut zones = Vec::new();
     let Ok(entries) = std::fs::read_dir(base) else {
-        return (cpu, bat);
+        return zones;
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -349,41 +406,126 @@ fn thermal_zones() -> (Vec<(PathBuf, String)>, Vec<PathBuf>) {
         }
         let Ok(t) = std::fs::read_to_string(path.join("type")) else { continue };
         let t = t.trim().to_string();
-        let temp = path.join("temp");
-        let lower = t.to_lowercase();
-        if lower.contains("cpu") {
-            cpu.push((temp, t));
-        } else if lower.contains("battery") {
-            bat.push(temp);
+        if !t.is_empty() {
+            zones.push((path.join("temp"), t));
         }
     }
-    (cpu, bat)
+    zones.sort_by(|a, b| a.0.cmp(&b.0));
+    zones
 }
 
 /// Choose ONE CPU thermal zone by type name (not by index, and never a max
 /// over arbitrary matched zones — readings like 100+°C came from such a pool).
 /// Prefers known CPU sensor names, then falls back to any cpu/soc zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CpuZone {
     pub path: PathBuf,
     pub type_name: String,
 }
 
-pub fn choose_cpu_zone(zones: &[(PathBuf, String)]) -> Option<CpuZone> {
-    // Exact-ish preferred sensor type names, in priority order.
-    const PREFERRED: &[&str] = &["cpu0", "cpu", "mtktscpu", "tscpu", "tzcpu", "tjmax", "soc"];
-    let lower: Vec<(PathBuf, String)> = zones
+fn choose_zone_by_priority(
+    zones: &[(PathBuf, String)],
+    excluded: &[PathBuf],
+    preferred: &[&str],
+    fallback_predicate: impl Fn(&str) -> bool,
+) -> Option<CpuZone> {
+    let candidates: Vec<(PathBuf, String)> = zones
         .iter()
+        .filter(|(p, _)| !excluded.iter().any(|e| e == p))
         .map(|(p, t)| (p.clone(), t.to_lowercase()))
         .collect();
-    for name in PREFERRED {
-        if let Some((p, t)) = lower.iter().find(|(_, tz)| tz == name) {
+    for name in preferred {
+        if let Some((p, t)) = candidates.iter().find(|(_, tz)| tz == name) {
             return Some(CpuZone { path: p.clone(), type_name: t.clone() });
         }
     }
-    // Fallback: first zone whose type contains "cpu" (sorted by path for determinism).
-    let mut sorted = lower.clone();
+    let mut sorted = candidates;
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    sorted.iter().find(|(_, tz)| tz.contains("cpu")).map(|(p, t)| CpuZone { path: p.clone(), type_name: t.clone() })
+    sorted
+        .iter()
+        .find(|(_, tz)| fallback_predicate(tz))
+        .map(|(p, t)| CpuZone { path: p.clone(), type_name: t.clone() })
+}
+
+pub fn choose_cpu_zone(zones: &[(PathBuf, String)]) -> Option<CpuZone> {
+    const PREFERRED: &[&str] = &["cpu0", "cpu", "mtktscpu", "tscpu", "tzcpu", "tjmax", "soc"];
+    choose_zone_by_priority(zones, &[], PREFERRED, |tz| tz.contains("cpu"))
+}
+
+pub fn choose_gpu_zone(zones: &[(PathBuf, String)], excluded: &[PathBuf]) -> Option<CpuZone> {
+    const PREFERRED: &[&str] = &[
+        "gpu",
+        "gpu0",
+        "gpuss-0",
+        "gpuss-1",
+        "gpuss-0-usr",
+        "gpuss-1-usr",
+        "gpuss-max-step",
+        "mtktsgpu",
+        "tsgpu",
+        "gpu-thermal",
+        "gpu_therm",
+        "mali",
+        "kgsl-3d0",
+        "adreno",
+    ];
+    choose_zone_by_priority(zones, excluded, PREFERRED, |tz| {
+        !tz.contains("cpu")
+            && !tz.contains("battery")
+            && (tz.contains("gpu") || tz.contains("mali") || tz.contains("kgsl") || tz.contains("adreno"))
+    })
+}
+
+pub fn choose_pmic_zone(zones: &[(PathBuf, String)], excluded: &[PathBuf]) -> Option<CpuZone> {
+    const PREFERRED: &[&str] = &[
+        "pmic",
+        "mtktspmic",
+        "pmic-thermal",
+        "pmic_therm",
+        "pmic-die",
+        "pm8550_tz",
+        "pm8450_tz",
+        "pm8350_tz",
+        "pm8250_tz",
+        "pm8150_tz",
+        "pmi8998_tz",
+    ];
+    choose_zone_by_priority(zones, excluded, PREFERRED, |tz| {
+        !tz.contains("battery")
+            && (tz.contains("pmic")
+                || tz.starts_with("pm8")
+                || tz.starts_with("pm7")
+                || tz.starts_with("pm6")
+                || tz.starts_with("pmi"))
+    })
+}
+
+pub fn choose_skin_zone(zones: &[(PathBuf, String)], excluded: &[PathBuf]) -> Option<CpuZone> {
+    const PREFERRED: &[&str] = &[
+        "skin",
+        "skin-thermal",
+        "skin_therm",
+        "quiet-therm",
+        "quiet_therm",
+        "quiet-therm-adc",
+        "xo-therm",
+        "xo_therm",
+        "shell_back",
+        "shell_front",
+        "shell_frame",
+        "mtktsap",
+        "ap_ntc",
+        "board-therm",
+        "board_therm",
+    ];
+    choose_zone_by_priority(zones, excluded, PREFERRED, |tz| {
+        tz.contains("skin")
+            || tz.contains("quiet_therm")
+            || tz.contains("quiet-therm")
+            || tz.contains("shell_back")
+            || tz.contains("xo-therm")
+            || tz.contains("xo_therm")
+    })
 }
 
 fn detect_cpu_policies() -> Vec<PathBuf> {
@@ -423,8 +565,46 @@ fn policy_id(p: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{freq_to_khz, parse_ged_freq_khz, pick_freq_paths, read_int, FreqUnit};
+    use super::{
+        choose_cpu_zone, choose_gpu_zone, choose_pmic_zone, choose_skin_zone, freq_to_khz,
+        normalize_temp_tenths, parse_ged_freq_khz, pick_freq_paths, read_int, FreqUnit,
+    };
     use std::path::PathBuf;
+
+    #[test]
+    fn thermal_zone_selectors_pick_distinct_sensors() {
+        let z = |id: &str, name: &str| {
+            (
+                PathBuf::from(format!("/sys/class/thermal/thermal_zone{id}/temp")),
+                name.to_string(),
+            )
+        };
+        let zones = vec![
+            z("0", "mtktscpu"),
+            z("1", "mtktsgpu"),
+            z("2", "mtktspmic"),
+            z("3", "quiet-therm-adc"),
+            z("4", "battery"),
+        ];
+        let cpu = choose_cpu_zone(&zones).unwrap();
+        assert_eq!(cpu.type_name, "mtktscpu");
+        let gpu = choose_gpu_zone(&zones, &[cpu.path.clone()]).unwrap();
+        assert_eq!(gpu.type_name, "mtktsgpu");
+        let pmic = choose_pmic_zone(&zones, &[cpu.path.clone(), gpu.path.clone()]).unwrap();
+        assert_eq!(pmic.type_name, "mtktspmic");
+        let skin = choose_skin_zone(&zones, &[cpu.path, gpu.path, pmic.path]).unwrap();
+        assert_eq!(skin.type_name, "quiet-therm-adc");
+    }
+
+    #[test]
+    fn normalize_temp_tenths_rejects_sentinels_and_scales_units() {
+        assert_eq!(normalize_temp_tenths(-127_000), None);
+        assert_eq!(normalize_temp_tenths(0), None);
+        assert_eq!(normalize_temp_tenths(250_000), None);
+        assert_eq!(normalize_temp_tenths(54_320), Some(543));
+        assert_eq!(normalize_temp_tenths(425), Some(425));
+        assert_eq!(normalize_temp_tenths(42), Some(420));
+    }
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("darkniusx_sampler_{}_{}", std::process::id(), name))

@@ -90,6 +90,14 @@ pub(crate) fn run(args: Vec<String>) -> i32 {
         return 1;
     }
 
+    // Set process comm AFTER execve (pre_exec PR_SET_NAME is overwritten by execve)
+    // so process monitors distinguish ThermalCore from the main darkniusx-service daemon.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    unsafe {
+        let comm = b"dx-thermalcore\0";
+        libc::prctl(libc::PR_SET_NAME, comm.as_ptr(), 0, 0, 0);
+    }
+
     let term_flag = Arc::new(AtomicBool::new(false));
     spawn_zrdaemon_watcher(Arc::clone(&term_flag));
     if

@@ -329,7 +329,6 @@
     <string name="str_app_info">Info aplikasi</string>
     <string name="str_app_specific_settings_will_ove">Pengaturan khusus aplikasi akan mengesampingkan pengaturan global, biarkan default untuk mewarisi konfigurasi global</string>
     <string name="str_apply_add_on_configurations_ta">Terapkan konfigurasi optimasi tambahan yang sesuai dengan perangkat; jika game mengalami penurunan performa, coba nonaktifkan item optimasi terkait</string>
-    <string name="str_archhaven_devs">Tim pengembang ArchHaven</string>
     <string name="str_author">Penulis</string>
     <string name="str_auto_mode">Mode otomatis</string>
     <string name="str_available_nodes">Node target tersedia (%1$d)</string>
@@ -1646,25 +1645,6 @@
     <string name="exp_badge">EXP</string>
     <string name="exp_banner_title">Lab Eksperimental</string>
     <string name="exp_banner_body">Fitur di Lab Eksperimental adalah pratinjau opsional yang sedang diuji dan nonaktif secara default. Kamu bisa mematikannya kapan saja tanpa mereset tema atau preferensi.</string>
-    <string name="exp_liquid_glass_title">Liquid Glass (Ala iOS)</string>
-    <string name="exp_liquid_glass_desc">Permukaan kaca transparan, tepi spekular, lensa navigasi geser yang fluid, dan animasi press-bloom di seluruh aplikasi.</string>
-    <string name="exp_liquid_glass_enabled_snackbar">Tema Liquid Glass diaktifkan</string>
-    <string name="exp_liquid_glass_disabled_snackbar">Tema Liquid Glass dinonaktifkan</string>
-    <string name="exp_liquid_glass_api_agsl">Refraksi AGSL Android 13+</string>
-    <string name="exp_liquid_glass_api_fallback">Kompatibilitas Kaca Frosted</string>
-    <string name="exp_liquid_glass_preview_title">Pratinjau Interaktif</string>
-    <string name="exp_liquid_glass_preview_hint">Ketuk tab atau kartu di bawah untuk mencoba lensa kaca geser dan animasi press-bloom.</string>
-    <string name="exp_liquid_glass_preview_tab_home">Beranda</string>
-    <string name="exp_liquid_glass_preview_tab_tweaks">Tweaks</string>
-    <string name="exp_liquid_glass_preview_tab_settings">Pengaturan</string>
-    <string name="exp_liquid_glass_preview_tile_blur">Kedalaman Kaca</string>
-    <string name="exp_liquid_glass_preview_tile_motion">Lensa Fluid</string>
-    <string name="exp_liquid_glass_preview_status_active">Aktif</string>
-    <string name="exp_liquid_glass_preview_status_off">M3 Standar</string>
-    <string name="pers_blur_managed_by_liquid_glass">Dikelola otomatis saat Liquid Glass aktif</string>
-    <string name="pers_blur_liquid_glass_conflict">Expressive Blur dibutuhkan oleh Liquid Glass. Matikan Liquid Glass di Lab Eksperimental untuk menonaktifkan blur.</string>
-    <string name="pers_vibrant_blocked_by_liquid_glass">Tidak tersedia saat Liquid Glass aktif</string>
-    <string name="pers_vibrant_liquid_glass_conflict">Warna bilah navigasi cerah tidak dapat digunakan saat Liquid Glass aktif. Matikan Liquid Glass di Lab Eksperimental terlebih dahulu.</string>
     <string name="exp_game_spoofer_title">Game Spoofer</string>
     <string name="exp_game_spoofer_desc">Spoofing identitas perangkat per aplikasi berbasis Zygisk API v4 (pure Rust) untuk membuka FPS dan preset grafis lebih tinggi tanpa mengganggu Play Integrity atau aplikasi perbankan.</string>
     <string name="exp_game_spoofer_badge_zygisk">Zygisk</string>
@@ -1718,13 +1698,13 @@
     <string name="spoof_custom_field_soc_manufacturer">Produsen SoC (opsional)</string>
     <string name="spoof_custom_required_error">Manufacturer, Brand, Model, Device, dan Product wajib diisi (ASCII cetak, maks 128 karakter).</string>
     <string name="spoof_custom_save">Simpan Profil</string>
-    <string name="spoof_per_app_title">Device Spoof (EXP)</string>
+    <string name="spoof_per_app_title">Device Spoof</string>
     <string name="spoof_per_app_desc">Spoof identitas perangkat per game via Zygisk. Edit profil kustom di Tools → Game Spoofer.</string>
     <string name="spoof_per_app_custom_label">Kustom (%1$s)</string>
     <string name="spoof_per_app_edit_custom">Buka Game Spoofer untuk Profil Kustom</string>
     <string name="spoof_badge_prefix">Spoof: %1$s</string>
     <string name="exp_thermal_killer_title">Thermal Killer</string>
-    <string name="exp_thermal_killer_search_title">Thermal Killer (Eksperimental)</string>
+    <string name="exp_thermal_killer_search_title">Thermal Killer</string>
     <string name="exp_thermal_killer_desc">Menggantikan Disable Thermal lama dengan engine native yang dapat dipulihkan: mode Otomatis (per aplikasi) atau Statis, nonaktifkan zona atau spoof suhu, buka batas SoC, koordinasi Thermalcore, dan Batas Aman Baterai.</string>
     <string name="exp_thermal_killer_badge_thermal">Termal</string>
     <string name="exp_thermal_killer_open">Buka Thermal Killer</string>
@@ -1814,7 +1794,7 @@
     <string name="thermal_empty_list">Tidak ada aplikasi yang cocok dengan pencarian atau filter saat ini.</string>
     <string name="thermal_pkg_enabled_snackbar">%1$s ditambahkan ke daftar Otomatis Thermal Killer</string>
     <string name="thermal_pkg_disabled_snackbar">%1$s dihapus dari daftar Otomatis Thermal Killer</string>
-    <string name="thermal_per_app_title">Thermal Killer (EXP)</string>
+    <string name="thermal_per_app_title">Thermal Killer</string>
     <string name="thermal_per_app_desc">Tekan pembatasan termal saat aplikasi ini berjalan di latar depan (mode Otomatis).</string>
     <string name="thermal_per_app_desc_inactive_mode">Tersimpan di daftar Otomatis — alihkan Thermal Killer ke mode Otomatis di Tools agar berlaku per aplikasi.</string>
     <string name="thermal_badge_label">Termal</string>
@@ -1892,13 +1872,78 @@
 
     <!-- Pembatas Frekuensi CPU & GPU -->
     <string name="gpu_freq_offset">Batasi Frek. GPU</string>
-    <string name="cpu_freq_offset_desc">Membatasi frekuensi maksimum CPU di profil Seimbang dan Hemat</string>
-    <string name="gpu_freq_offset_desc">Membatasi frekuensi maksimum GPU di profil Seimbang dan Hemat</string>
-    <string name="gamespace_gpu_freq_offset_desc">Batas frekuensi maksimum GPU di Seimbang dan Hemat</string>
+    <string name="cpu_freq_offset_desc">Membatasi frekuensi maksimum CPU di profil Performa, Seimbang, dan Hemat</string>
+    <string name="gpu_freq_offset_desc">Membatasi frekuensi maksimum GPU di profil Performa, Seimbang, dan Hemat</string>
+    <string name="gamespace_gpu_freq_offset_desc">Batas frekuensi maksimum GPU di semua profil</string>
     <string name="section_gpu_settings">Pengaturan GPU</string>
     <string name="freq_limit_off_short">Mati</string>
     <string name="freq_limit_max_mhz">%1$d MHz (Maks)</string>
     <string name="freq_limit_mhz_only">%1$d MHz</string>
     <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
     <string name="freq_limit_preview_unavailable">Tabel frekuensi tidak tersedia di kernel ini</string>
+
+    <!-- Transisi Halaman -->
+    <string name="str_page_transition">Gaya Transisi Menu</string>
+    <string name="str_page_transition_summary">Gaya animasi saat membuka menu dan sub-halaman</string>
+    <string name="str_page_transition_depth_zoom">Depth Zoom</string>
+    <string name="str_page_transition_vertical_sheet">Lembar Vertikal</string>
+    <string name="str_page_transition_classic_slide">Geser Klasik</string>
+
+    <!-- Side Panel Batas Frekuensi -->
+    <string name="sidepanel_widget_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_widget_freq_limit_desc">Batas frekuensi CPU &amp; GPU langsung</string>
+    <string name="sidepanel_tile_freq_limit">Limit Freq</string>
+    <string name="sidepanel_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_freq_limit_all_profiles_note">Berlaku langsung di profil Performa, Seimbang, dan Hemat</string>
+    <string name="sidepanel_freq_limit_cpu_short">CPU</string>
+    <string name="sidepanel_freq_limit_gpu_short">GPU</string>
+    <string name="sidepanel_freq_limit_cpu_toast">Limit Frek. CPU: %1$s</string>
+    <string name="sidepanel_freq_limit_gpu_toast">Limit Frek. GPU: %1$s</string>
+    <string name="sidepanel_freq_limit_reset_toast">Batas frekuensi CPU &amp; GPU direset</string>
+    <string name="sidepanel_freq_limit_loading">Membaca tabel frekuensi CPU &amp; GPU...</string>
+    <string name="sidepanel_freq_limit_error">Gagal membaca tabel frekuensi</string>
+    <string name="sidepanel_freq_limit_retry">Coba Lagi</string>
+
+    <!-- Side Panel RAM Flush 3 Mode -->
+    <string name="sidepanel_ram_flush_title">RAM Flush</string>
+    <string name="sidepanel_ram_flush_running">Menjalankan RAM Flush %1$s...</string>
+    <string name="sidepanel_ram_flush_running_short">Membersihkan...</string>
+    <string name="sidepanel_ram_flush_done">RAM Flush (%1$s): lega %2$d MB (%3$d proses)</string>
+    <string name="sidepanel_ram_flush_done_extreme">RAM Flush (%1$s): lega %2$d MB (%3$d proses, %4$d dihentikan)</string>
+    <string name="sidepanel_ram_flush_failed">RAM Flush gagal</string>
+    <string name="sidepanel_ram_flush_extreme_confirm">Menghentikan paksa aplikasi latar belakang di luar daftar putih. Game aktif tetap aman.</string>
+    <string name="sidepanel_ram_flush_confirm_btn">Jalankan Ekstrem</string>
+    <string name="sidepanel_ram_flush_whitelist_count">%1$d daftar putih</string>
+    <string name="sidepanel_ram_flush_last_summary">Terakhir (%1$s): +%2$d MB, %3$d proses</string>
+    <string name="sidepanel_ram_flush_available">%1$d MB tersedia</string>
+    <string name="sidepanel_ram_flush_used">%1$d / %2$d MB terpakai</string>
+    <string name="sidepanel_ram_flush_loading">Membaca status memori...</string>
+    <string name="sidepanel_ram_flush_error">Gagal membaca status RAM</string>
+
+    <!-- Side Panel Thermal Killer -->
+    <string name="sidepanel_tile_thermal_killer">Termal</string>
+    <string name="sidepanel_thermal_title">Thermal Killer</string>
+    <string name="sidepanel_thermal_status_engaged">Aktif</string>
+    <string name="sidepanel_thermal_status_standby">Siaga</string>
+    <string name="sidepanel_thermal_status_tripped">Batas Aman</string>
+    <string name="sidepanel_thermal_status_off">Mati</string>
+    <string name="sidepanel_thermal_mode_off">Mati</string>
+    <string name="sidepanel_thermal_mode_auto">Otomatis</string>
+    <string name="sidepanel_thermal_mode_static">Statis</string>
+    <string name="sidepanel_thermal_battery_label">Baterai</string>
+    <string name="sidepanel_thermal_soc_label">SoC</string>
+    <string name="sidepanel_thermal_safety_cutoff">Batas aman: %1$d°C</string>
+    <string name="sidepanel_thermal_safety_disabled">Batas aman nonaktif</string>
+    <string name="sidepanel_thermal_static_confirm">Menonaktifkan throttling termal secara global sampai dimatikan atau batas aman aktif.</string>
+    <string name="sidepanel_thermal_static_confirm_btn">Aktifkan Statis</string>
+    <string name="sidepanel_thermal_active_game">Game Aktif</string>
+    <string name="sidepanel_thermal_active_game_desc">Sertakan game ini di mode Otomatis</string>
+    <string name="sidepanel_thermal_restore_now">Pulihkan Termal Sekarang</string>
+    <string name="sidepanel_thermal_loading">Memuat status Thermal Killer...</string>
+    <string name="sidepanel_thermal_error">Gagal memuat status Thermal Killer</string>
+    <string name="sidepanel_thermal_mode_updated">Thermal Killer: %1$s</string>
+    <string name="sidepanel_thermal_restored_toast">Kontrol termal bawaan dipulihkan</string>
+    <string name="sidepanel_thermal_game_added">Game aktif ditambahkan ke Thermal Killer</string>
+    <string name="sidepanel_thermal_game_removed">Game aktif dihapus dari Thermal Killer</string>
+    <string name="sidepanel_thermal_temp_na">T/A</string>
 </resources>

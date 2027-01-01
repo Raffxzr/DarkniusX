@@ -297,7 +297,6 @@
     <string name="str_app_info">应用信息</string>
     <string name="str_app_specific_settings_will_ove">应用专属设置将覆盖全局设置。保持默认值将沿用全局设置。</string>
     <string name="str_apply_add_on_configurations_ta">应用针对设备适配的额外优化配置。如果游戏性能下降，请尝试关闭相应的优化。</string>
-    <string name="str_archhaven_devs">ArchHaven 开发团队</string>
     <string name="str_author">作者</string>
     <string name="str_auto_mode">自动模式</string>
     <string name="str_available_nodes">可用目标节点（%1$d）</string>

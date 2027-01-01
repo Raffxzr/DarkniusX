@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod doze;
 pub mod experimental;
 pub mod flush;
+pub mod focus;
 pub mod fstrim;
 pub mod lod;
 pub mod spoof;
@@ -37,9 +38,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-pub const KNOWN_TOOLS: [&str; 10] = [
+pub const KNOWN_TOOLS: [&str; 11] = [
     "lod",
     "flush",
+    "focus",
     "cleaner",
     "fstrim",
     "doze",
@@ -244,6 +246,7 @@ pub fn notify_config_reload() {
         cvar.notify_all();
     }
     thermal::wake_worker();
+    focus::wake_worker();
 }
 
 /// Sleep until `timeout` elapses or `flag` is signaled by `notify_config_reload`.
@@ -264,7 +267,7 @@ pub fn wait_reload_timeout(flag: &AtomicBool, timeout: Duration) -> bool {
 pub fn execute_tool_command(args: &[String]) -> ToolResponse {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return ToolResponse::err(
-            "missing tool subcommand; expected one of: lod, flush, cleaner, fstrim, doze, apps, experimental, spoof, thermal, diagnostics",
+            "missing tool subcommand; expected one of: lod, flush, focus, cleaner, fstrim, doze, apps, experimental, spoof, thermal, diagnostics",
         );
     };
 
@@ -275,6 +278,7 @@ pub fn execute_tool_command(args: &[String]) -> ToolResponse {
         })),
         "lod" => lod::handle_cli(&args[1..]),
         "flush" => flush::handle_cli(&args[1..]),
+        "focus" => focus::handle_cli(&args[1..]),
         "cleaner" => cleaner::handle_cli(&args[1..]),
         "fstrim" => fstrim::handle_cli(&args[1..]),
         "doze" => doze::handle_cli(&args[1..]),
@@ -324,6 +328,7 @@ pub fn restore_on_boot() {
     lod::restore_on_boot();
     doze::restore_on_boot();
     thermal::restore_on_boot();
+    focus::restore_on_boot();
     crate::log_info!("tools", "tool boot restore completed");
 }
 
@@ -343,6 +348,7 @@ pub fn start_tool_workers() {
     cleaner::spawn_scheduler_thread(subscribe_reload());
     doze::spawn_deep_sleep_thread(subscribe_reload());
     thermal::spawn_thermal_worker_thread(subscribe_reload());
+    focus::spawn_focus_worker_thread(subscribe_reload());
     crate::log_info!("tools", "tool workers initialized");
 }
 

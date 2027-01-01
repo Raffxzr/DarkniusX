@@ -37,7 +37,7 @@ use crate::profile::{
     profile_mode_name, restore_per_app_overrides, restore_saved_renderer, run_profiler,
     show_sidepanel,
 };
-use crate::proc::{refresh_game_priority, set_priority, setspid};
+use crate::proc::{set_priority, setspid};
 use crate::startup::{
     init_daemon_context, load_initial_config_files, restore_tools_on_boot, validateprop,
     wait_for_binder_companion,
@@ -249,6 +249,7 @@ pub fn main_daemon() -> c_int {
         if crate::core::binder_companion_died() {
             log_fatal!("daemon", "binder companion lock released, stopping daemon");
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             notify("Daemon Error", "Binder companion daemon crashed. Stopping DarkniusX.", false, 0, None);
             set("sys.darkniusx.service", "");
@@ -258,6 +259,7 @@ pub fn main_daemon() -> c_int {
 
         if should_exit {
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             break;
         }
@@ -265,6 +267,7 @@ pub fn main_daemon() -> c_int {
         if crate::util::exit_signal() {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
             crate::tools::thermal::shutdown_restore();
+            crate::tools::focus::shutdown_restore();
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             crate::screenrec::shutdown();
             set("sys.darkniusx.service", "");
@@ -302,32 +305,26 @@ pub fn main_daemon() -> c_int {
             ctx.profile.cur_mode as i32,
         );
         if balance_sig != ctx.last_balance_sig {
-            let in_balance_or_eco = real_screen_state
-                && (ctx.profile.cur_mode == ProfileMode::BalancedProfile
-                    || ctx.profile.cur_mode == ProfileMode::EcoMode);
-            let cpu_resetting = freqoffset == "Disabled"
-                && ctx.last_freqoffset_str() != "Disabled"
-                && ctx.last_freqoffset_str() != "Initial";
-            let gpu_resetting = gpu_freqoffset == "Disabled"
-                && ctx.last_gpu_freqoffset != "Disabled"
-                && ctx.last_gpu_freqoffset != "Initial";
-            let should_apply = in_balance_or_eco
-                && (freqoffset != "Disabled"
-                    || gpu_freqoffset != "Disabled"
-                    || cpu_resetting
-                    || gpu_resetting);
-            if should_apply {
-                crate::profiles_bin::run_detached(&["applyfreqbalance"]);
+            if let Some(cmd) = select_live_freq_reapply_cmd(
+                ctx.profile.cur_mode,
+                real_screen_state,
+                freqoffset,
+                ctx.last_freqoffset_str(),
+                gpu_freqoffset,
+                &ctx.last_gpu_freqoffset,
+            ) {
+                crate::profiles_bin::run_detached(&[cmd]);
             }
             ctx.last_balance_sig = balance_sig;
         }
-        // strcpy(ctx.last_freqoffset, ctx.config_freqoffset)
-        let freq = ctx.config_freqoffset_str().to_string();
-        let bytes = freq.as_bytes();
-        let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
-        ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
-        ctx.last_freqoffset[n] = 0;
-        ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
+        if should_record_applied_freq_offsets(real_screen_state, ctx.profile.cur_mode) {
+            let freq = ctx.config_freqoffset_str().to_string();
+            let bytes = freq.as_bytes();
+            let n = bytes.len().min(ctx.last_freqoffset.len() - 1);
+            ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
+            ctx.last_freqoffset[n] = 0;
+            ctx.last_gpu_freqoffset = ctx.config_gpu_freqoffset_str().to_string();
+        }
 
         // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
         // loop running so games are still detected and gameinfo stays
@@ -382,7 +379,6 @@ pub fn main_daemon() -> c_int {
                         ctx.game.prelaunched_pkg = None;
                         if is_app_priority_enabled(&ctx) {
                             set_priority(session_pid);
-                            ctx.game.last_prio_refresh_ms = now_ms;
                         }
                     }
                     ctx.need_profile_checkup = false;
@@ -395,6 +391,7 @@ pub fn main_daemon() -> c_int {
                     }
                     restore_per_app_lod(&mut ctx);
                     ctx.game.gamestart = Some(current_focused_game.clone());
+                    crate::tools::focus::update_game_session(Some(&current_focused_game));
                     ctx.game.session_pid = session_pid;
                     ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
                     ctx.game.prelaunch_until_ms = 0;
@@ -429,11 +426,11 @@ pub fn main_daemon() -> c_int {
                     restore_per_app_overrides(&mut ctx);
                 }
                 ctx.game.gamestart = None;
+                crate::tools::focus::update_game_session(None);
                 ctx.game.active_app_name = None;
                 ctx.game.session_pid = 0;
                 ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                 ctx.game.game_pid_count = 0;
-                ctx.game.last_prio_refresh_ms = 0;
                 ctx.power.fg_away_active = false;
                 ctx.power.fg_away_timer = 0;
                 ctx.render.manual_sidepanel_shown = false;
@@ -678,6 +675,7 @@ pub fn main_daemon() -> c_int {
                             ctx.game.active_app_name.as_deref().unwrap_or(&gs));
                         restore_per_app_lod(&mut ctx);
                         ctx.game.gamestart = None;
+                        crate::tools::focus::update_game_session(None);
                         ctx.game.active_app_name = None;
                         ctx.game.session_pid = 0;
                         ctx.game.prelaunched_pkg = None;
@@ -693,16 +691,6 @@ pub fn main_daemon() -> c_int {
                     for i in 0..ctx.game.game_pid_count {
                         set_priority(ctx.game.game_pids[i as usize]);
                     }
-                    ctx.game.last_prio_refresh_ms = current_epoch_ms();
-                }
-            }
-            if real_screen_state && ctx.game.game_pid_count > 0 && is_app_priority_enabled(&ctx) {
-                let now_ms = current_epoch_ms();
-                if now_ms.saturating_sub(ctx.game.last_prio_refresh_ms) >= 5_000 {
-                    for i in 0..ctx.game.game_pid_count {
-                        refresh_game_priority(ctx.game.game_pids[i as usize]);
-                    }
-                    ctx.game.last_prio_refresh_ms = now_ms;
                 }
             }
             if !is_manual_mode {
@@ -743,16 +731,41 @@ pub fn main_daemon() -> c_int {
     0
 }
 
+pub(crate) fn should_record_applied_freq_offsets(screen_on: bool, cur_mode: ProfileMode) -> bool {
+    screen_on && cur_mode != ProfileMode::PerfCommon
+}
+
+pub(crate) fn select_live_freq_reapply_cmd(
+    cur_mode: ProfileMode,
+    screen_on: bool,
+    freqoffset: &str,
+    prev_freqoffset: &str,
+    gpu_freqoffset: &str,
+    prev_gpu_freqoffset: &str,
+) -> Option<&'static str> {
+    if !screen_on {
+        return None;
+    }
+    let cmd = match cur_mode {
+        ProfileMode::BalancedProfile | ProfileMode::EcoMode => "applyfreqbalance",
+        ProfileMode::PerformanceProfile => "applyfreqgame",
+        ProfileMode::PerfCommon => return None,
+    };
+    let cpu_resetting =
+        freqoffset == "Disabled" && prev_freqoffset != "Disabled" && prev_freqoffset != "Initial";
+    let gpu_resetting = gpu_freqoffset == "Disabled"
+        && prev_gpu_freqoffset != "Disabled"
+        && prev_gpu_freqoffset != "Initial";
+    if freqoffset != "Disabled" || gpu_freqoffset != "Disabled" || cpu_resetting || gpu_resetting {
+        Some(cmd)
+    } else {
+        None
+    }
+}
+
 fn is_app_priority_enabled(ctx: &DaemonContext) -> bool {
     IS_TRUE!(ctx.opts_app_priority())
         || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
-}
-
-fn current_epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 fn restart_target_app_inner(pkg: &str) {
@@ -782,5 +795,142 @@ fn binder_companion_lock_watcher(lock_path: String, pipe_write: i32) {
     let signal_byte: u8 = 1;
     unsafe {
         libc::write(pipe_write, &signal_byte as *const u8 as *const _, 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_freq_reapply_runs_applyfreqgame_in_performance_for_set_and_reset() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "80",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "70",
+                "Disabled",
+            ),
+            Some("applyfreqgame")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "Disabled",
+                "70",
+            ),
+            Some("applyfreqgame")
+        );
+    }
+
+    #[test]
+    fn live_freq_reapply_runs_applyfreqbalance_in_balanced_and_eco() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::BalancedProfile,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            Some("applyfreqbalance")
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::EcoMode,
+                true,
+                "Disabled",
+                "Disabled",
+                "60",
+                "Disabled",
+            ),
+            Some("applyfreqbalance")
+        );
+    }
+
+    #[test]
+    fn live_freq_reapply_skips_when_screen_off_perfcommon_or_unchanged_disabled() {
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                false,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerfCommon,
+                true,
+                "80",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::PerformanceProfile,
+                true,
+                "Disabled",
+                "Initial",
+                "Disabled",
+                "Initial",
+            ),
+            None
+        );
+        assert_eq!(
+            select_live_freq_reapply_cmd(
+                ProfileMode::BalancedProfile,
+                true,
+                "Disabled",
+                "Disabled",
+                "Disabled",
+                "Disabled",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn screen_off_does_not_advance_last_applied_freq_offsets() {
+        assert!(!should_record_applied_freq_offsets(false, ProfileMode::PerformanceProfile));
+        assert!(!should_record_applied_freq_offsets(false, ProfileMode::BalancedProfile));
+        assert!(!should_record_applied_freq_offsets(true, ProfileMode::PerfCommon));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::PerformanceProfile));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::BalancedProfile));
+        assert!(should_record_applied_freq_offsets(true, ProfileMode::EcoMode));
     }
 }

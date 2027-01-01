@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,6 +131,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import zr.darkniusx.R
+import zr.darkniusx.ui.util.FreqInfoParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -161,6 +163,7 @@ fun SidePanelWidgetContent(
         "fpsHeader" -> FpsMeterWidget(state, isMerged)
         "speedometers" -> SpeedometersWidget(state, isMerged)
         "profileSwitch" -> ProfileSegmentedWidget(state, isMerged)
+        "freqLimit" -> FreqLimitWidget(state)
         "refreshRate" -> RefreshRateWidget(state)
         "nowPlaying" -> NowPlayingWidget(state)
         "screenRecord" -> ScreenRecordWidget(state)
@@ -323,6 +326,213 @@ private fun ProfileSegmentedWidget(
     } else {
         M3WidgetCard {
             inner()
+        }
+    }
+}
+
+@Composable
+private fun FreqLimitWidget(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val cpuLimited = state.cpuFreqOffsetIndex > 0
+    val gpuLimited = state.gpuFreqOffsetIndex > 0
+    val cpuLabel = if (cpuLimited) {
+        FreqInfoParser.OFFSET_LABELS.getOrElse(state.cpuFreqOffsetIndex) { "Off" }
+    } else {
+        stringResource(R.string.freq_limit_off_short)
+    }
+    val gpuLabel = if (gpuLimited) {
+        FreqInfoParser.OFFSET_LABELS.getOrElse(state.gpuFreqOffsetIndex) { "Off" }
+    } else {
+        stringResource(R.string.freq_limit_off_short)
+    }
+    val cpuTopPreview = remember(state.cpuClustersFreqInfo, state.cpuFreqOffsetIndex) {
+        FreqInfoParser.buildCpuFreqPreviews(state.cpuClustersFreqInfo, state.cpuFreqOffsetIndex).lastOrNull()
+    }
+    val gpuPreview = remember(state.gpuFreqTableInfo, state.gpuFreqOffsetIndex) {
+        FreqInfoParser.buildGpuFreqPreviews(state.gpuFreqTableInfo, state.gpuFreqOffsetIndex).firstOrNull()
+    }
+
+    M3WidgetCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { state.openSubscreen("freqLimit") },
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (cpuLimited || gpuLimited) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    contentColor = if (cpuLimited || gpuLimited) scheme.onPrimaryContainer else scheme.onSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("speed"),
+                            contentDescription = null,
+                            tint = if (cpuLimited || gpuLimited) scheme.onPrimaryContainer else scheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.sidepanel_widget_freq_limit_title),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        contentColor = scheme.onSurfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("thermostat"),
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "${state.tempCelsius}°C",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = scheme.onSurface
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("chevron_right"),
+                        contentDescription = stringResource(R.string.sidepanel_freq_limit_title),
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val cpuBg by animateColorAsState(
+                    targetValue = if (cpuLimited) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    animationSpec = tween(220),
+                    label = "FreqWidgetCpuBg"
+                )
+                val cpuFg by animateColorAsState(
+                    targetValue = if (cpuLimited) scheme.onPrimaryContainer else scheme.onSurface,
+                    animationSpec = tween(220),
+                    label = "FreqWidgetCpuFg"
+                )
+                val gpuBg by animateColorAsState(
+                    targetValue = if (gpuLimited) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                    animationSpec = tween(220),
+                    label = "FreqWidgetGpuBg"
+                )
+                val gpuFg by animateColorAsState(
+                    targetValue = if (gpuLimited) scheme.onSecondaryContainer else scheme.onSurface,
+                    animationSpec = tween(220),
+                    label = "FreqWidgetGpuFg"
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cpuBg,
+                    contentColor = cpuFg,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_freq_limit_cpu_short),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cpuFg.copy(alpha = 0.78f),
+                            maxLines = 1
+                        )
+                        val cpuDetail = if (cpuLimited && cpuTopPreview != null && cpuTopPreview.targetMhz > 0) {
+                            "$cpuLabel · ${cpuTopPreview.targetMhz} MHz"
+                        } else {
+                            cpuLabel
+                        }
+                        Text(
+                            text = cpuDetail,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = cpuFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = gpuBg,
+                    contentColor = gpuFg,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sidepanel_freq_limit_gpu_short),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = gpuFg.copy(alpha = 0.78f),
+                            maxLines = 1
+                        )
+                        val gpuDetail = if (gpuLimited && gpuPreview != null && gpuPreview.targetMhz > 0) {
+                            "$gpuLabel · ${gpuPreview.targetMhz} MHz"
+                        } else {
+                            gpuLabel
+                        }
+                        Text(
+                            text = gpuDetail,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = gpuFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1129,6 +1339,7 @@ private fun QuickToolsWidget(
 ) {
     val scheme = MaterialTheme.colorScheme
     var showFlushModes by remember { mutableStateOf(false) }
+    var pendingExtremeConfirm by remember { mutableStateOf(false) }
 
     M3WidgetCard(
         contentPadding = PaddingValues(10.dp),
@@ -1192,7 +1403,9 @@ private fun QuickToolsWidget(
                             onClick = {
                                 if (isCleanup) {
                                     if (!state.isRamFlushing) {
-                                        showFlushModes = !showFlushModes
+                                        val next = !showFlushModes
+                                        showFlushModes = next
+                                        if (!next) pendingExtremeConfirm = false
                                     }
                                 } else {
                                     state.triggerQuickTool(tool.id)
@@ -1231,62 +1444,179 @@ private fun QuickToolsWidget(
             enter = expandVertically() + fadeIn(tween(180)),
             exit = shrinkVertically() + fadeOut(tween(150))
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !state.isRamFlushing) {
-                            showFlushModes = false
-                            state.triggerRamFlush("safe")
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
+                    val runningMode = state.ramFlushModeRunning
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.secondaryContainer,
+                        contentColor = scheme.onSecondaryContainer,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = !state.isRamFlushing) {
+                                pendingExtremeConfirm = false
+                                showFlushModes = false
+                                state.triggerRamFlush("safe")
+                            }
                     ) {
-                        Text(
-                            text = if (state.isRamFlushing) "Flushing..." else "Safe Flush",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.isRamFlushing && runningMode == "safe") {
+                                    stringResource(R.string.sidepanel_ram_flush_running_short)
+                                } else {
+                                    stringResource(R.string.flush_mode_safe)
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.tertiaryContainer,
+                        contentColor = scheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = !state.isRamFlushing) {
+                                pendingExtremeConfirm = false
+                                showFlushModes = false
+                                state.triggerRamFlush("aggressive")
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.isRamFlushing && runningMode == "aggressive") {
+                                    stringResource(R.string.sidepanel_ram_flush_running_short)
+                                } else {
+                                    stringResource(R.string.flush_mode_aggressive)
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (pendingExtremeConfirm) scheme.error else scheme.errorContainer,
+                        contentColor = if (pendingExtremeConfirm) scheme.onError else scheme.onErrorContainer,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = !state.isRamFlushing) {
+                                pendingExtremeConfirm = !pendingExtremeConfirm
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.isRamFlushing && runningMode == "extreme") {
+                                    stringResource(R.string.sidepanel_ram_flush_running_short)
+                                } else {
+                                    stringResource(R.string.flush_mode_extreme)
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.tertiaryContainer,
-                    contentColor = scheme.onTertiaryContainer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !state.isRamFlushing) {
-                            showFlushModes = false
-                            state.triggerRamFlush("aggressive")
-                        }
+
+                AnimatedVisibility(
+                    visible = pendingExtremeConfirm && !state.isRamFlushing,
+                    enter = expandVertically() + fadeIn(tween(150)),
+                    exit = shrinkVertically() + fadeOut(tween(120))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.errorContainer,
+                        contentColor = scheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Aggressive Flush",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sidepanel_ram_flush_extreme_confirm),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onErrorContainer
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { pendingExtremeConfirm = false }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = stringResource(R.string.common_cancel),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = scheme.error,
+                                    contentColor = scheme.onError,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            pendingExtremeConfirm = false
+                                            showFlushModes = false
+                                            state.triggerRamFlush("extreme")
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = stringResource(R.string.sidepanel_ram_flush_confirm_btn),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

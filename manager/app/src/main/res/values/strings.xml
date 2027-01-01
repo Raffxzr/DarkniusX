@@ -579,7 +579,7 @@
     <string name="str_app_info">App Info</string>
     <string name="str_app_specific_settings_will_ove">App-specific settings will override global settings; keep default to inherit global configuration</string>
     <string name="str_apply_add_on_configurations_ta">Apply additional optimization configurations tailored to the device. If a game experiences performance drops, try disabling the corresponding optimization.</string>
-    <string name="str_archhaven_devs">ArchHaven Developers</string>
+    <string name="str_author_name" translatable="false">Raffxzr</string>
     <string name="str_author">Author</string>
     <string name="str_auto_mode">Auto Mode</string>
     <string name="str_available_nodes">Available Target Nodes (%1$d)</string>
@@ -1818,25 +1818,6 @@
     <string name="exp_badge">EXP</string>
     <string name="exp_banner_title">Experimental Labs</string>
     <string name="exp_banner_body">Features in Experimental Labs are opt-in previews under active testing and stay off by default. You can turn them off anytime without resetting your theme or preferences.</string>
-    <string name="exp_liquid_glass_title">Liquid Glass (iOS-Style)</string>
-    <string name="exp_liquid_glass_desc">Translucent crystal surfaces, specular glass edges, fluid sliding navigation lens, and spring press-bloom across the app.</string>
-    <string name="exp_liquid_glass_enabled_snackbar">Liquid Glass theme enabled</string>
-    <string name="exp_liquid_glass_disabled_snackbar">Liquid Glass theme disabled</string>
-    <string name="exp_liquid_glass_api_agsl">Android 13+ AGSL Refraction</string>
-    <string name="exp_liquid_glass_api_fallback">Frosted Glass Compatibility</string>
-    <string name="exp_liquid_glass_preview_title">Interactive Preview</string>
-    <string name="exp_liquid_glass_preview_hint">Tap the tabs or tiles below to preview the sliding glass lens and press-bloom physics.</string>
-    <string name="exp_liquid_glass_preview_tab_home">Home</string>
-    <string name="exp_liquid_glass_preview_tab_tweaks">Tweaks</string>
-    <string name="exp_liquid_glass_preview_tab_settings">Settings</string>
-    <string name="exp_liquid_glass_preview_tile_blur">Crystal Depth</string>
-    <string name="exp_liquid_glass_preview_tile_motion">Fluid Lens</string>
-    <string name="exp_liquid_glass_preview_status_active">Active</string>
-    <string name="exp_liquid_glass_preview_status_off">Standard M3</string>
-    <string name="pers_blur_managed_by_liquid_glass">Managed automatically while Liquid Glass is active</string>
-    <string name="pers_blur_liquid_glass_conflict">Expressive Blur is required by Liquid Glass. Disable Liquid Glass in Experimental Labs to turn blur off.</string>
-    <string name="pers_vibrant_blocked_by_liquid_glass">Unavailable while Liquid Glass is active</string>
-    <string name="pers_vibrant_liquid_glass_conflict">Vibrant navbar colors cannot be used while Liquid Glass is active. Disable Liquid Glass in Experimental Labs first.</string>
     <string name="exp_game_spoofer_title">Game Spoofer</string>
     <string name="exp_game_spoofer_desc">Per-app device identity spoofing via pure-Rust Zygisk API v4 to unlock higher FPS and graphics presets without touching Play Integrity or banking apps.</string>
     <string name="exp_game_spoofer_badge_zygisk">Zygisk</string>
@@ -1890,13 +1871,13 @@
     <string name="spoof_custom_field_soc_manufacturer">SoC Manufacturer (optional)</string>
     <string name="spoof_custom_required_error">Manufacturer, Brand, Model, Device, and Product are required (printable ASCII, max 128 chars).</string>
     <string name="spoof_custom_save">Save Profile</string>
-    <string name="spoof_per_app_title">Device Spoof (EXP)</string>
+    <string name="spoof_per_app_title">Device Spoof</string>
     <string name="spoof_per_app_desc">Spoof device identity per game via Zygisk. Edit custom profiles in Tools → Game Spoofer.</string>
     <string name="spoof_per_app_custom_label">Custom (%1$s)</string>
     <string name="spoof_per_app_edit_custom">Open Game Spoofer for Custom Profiles</string>
     <string name="spoof_badge_prefix">Spoof: %1$s</string>
     <string name="exp_thermal_killer_title">Thermal Killer</string>
-    <string name="exp_thermal_killer_search_title">Thermal Killer (Experimental)</string>
+    <string name="exp_thermal_killer_search_title">Thermal Killer</string>
     <string name="exp_thermal_killer_desc">Replaces legacy Disable Thermal with a reversible native engine: Auto (per-app) or Static mode, zone disable or temp spoofing, SoC limit unlock, Thermalcore coordination, and a Battery Safety Cutoff.</string>
     <string name="exp_thermal_killer_badge_thermal">Thermal</string>
     <string name="exp_thermal_killer_open">Open Thermal Killer</string>
@@ -1986,7 +1967,7 @@
     <string name="thermal_empty_list">No eligible apps match the current search or filter.</string>
     <string name="thermal_pkg_enabled_snackbar">Added %1$s to Thermal Killer Auto list</string>
     <string name="thermal_pkg_disabled_snackbar">Removed %1$s from Thermal Killer Auto list</string>
-    <string name="thermal_per_app_title">Thermal Killer (EXP)</string>
+    <string name="thermal_per_app_title">Thermal Killer</string>
     <string name="thermal_per_app_desc">Suppress thermal throttling while this app is in the foreground (Auto mode).</string>
     <string name="thermal_per_app_desc_inactive_mode">Saved to Auto list — switch Thermal Killer to Auto mode in Tools to apply per-app.</string>
     <string name="thermal_badge_label">Thermal</string>
@@ -2064,13 +2045,131 @@
 
     <!-- CPU & GPU Frequency Limiter -->
     <string name="gpu_freq_offset">Limit GPU Freq</string>
-    <string name="cpu_freq_offset_desc">Caps maximum CPU clock in Balanced and Eco profiles</string>
-    <string name="gpu_freq_offset_desc">Caps maximum GPU clock in Balanced and Eco profiles</string>
-    <string name="gamespace_gpu_freq_offset_desc">GPU frequency ceiling in Balanced and Eco</string>
+    <string name="cpu_freq_offset_desc">Caps maximum CPU clock across Performance, Balanced, and Eco profiles</string>
+    <string name="gpu_freq_offset_desc">Caps maximum GPU clock across Performance, Balanced, and Eco profiles</string>
+    <string name="gamespace_gpu_freq_offset_desc">GPU frequency ceiling across all profiles</string>
     <string name="section_gpu_settings">GPU Settings</string>
     <string name="freq_limit_off_short">Off</string>
     <string name="freq_limit_max_mhz">%1$d MHz (Max)</string>
     <string name="freq_limit_mhz_only">%1$d MHz</string>
     <string name="freq_limit_of_max_mhz">/ %1$d MHz</string>
     <string name="freq_limit_preview_unavailable">Frequency table unavailable on this kernel</string>
+
+    <!-- Page Transitions -->
+    <string name="str_page_transition">Menu Transition Style</string>
+    <string name="str_page_transition_summary">Animation style when opening menus and subscreens</string>
+    <string name="str_page_transition_depth_zoom">Depth Zoom</string>
+    <string name="str_page_transition_vertical_sheet">Vertical Sheet</string>
+    <string name="str_page_transition_classic_slide">Classic Slide</string>
+
+    <!-- Side Panel Limit Freq -->
+    <string name="sidepanel_widget_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_widget_freq_limit_desc">Live CPU &amp; GPU frequency caps</string>
+    <string name="sidepanel_tile_freq_limit">Limit Freq</string>
+    <string name="sidepanel_freq_limit_title">Limit Freq</string>
+    <string name="sidepanel_freq_limit_all_profiles_note">Applies immediately across Performance, Balanced, and Eco</string>
+    <string name="sidepanel_freq_limit_cpu_short">CPU</string>
+    <string name="sidepanel_freq_limit_gpu_short">GPU</string>
+    <string name="sidepanel_freq_limit_cpu_toast">CPU Limit Freq: %1$s</string>
+    <string name="sidepanel_freq_limit_gpu_toast">GPU Limit Freq: %1$s</string>
+    <string name="sidepanel_freq_limit_reset_toast">CPU &amp; GPU frequency limits reset</string>
+    <string name="sidepanel_freq_limit_loading">Reading CPU &amp; GPU frequency tables...</string>
+    <string name="sidepanel_freq_limit_error">Unable to read frequency tables</string>
+    <string name="sidepanel_freq_limit_retry">Retry</string>
+
+    <!-- Side Panel 3-Mode RAM Flush -->
+    <string name="sidepanel_ram_flush_title">RAM Flush</string>
+    <string name="sidepanel_ram_flush_running">Running %1$s RAM Flush...</string>
+    <string name="sidepanel_ram_flush_running_short">Flushing...</string>
+    <string name="sidepanel_ram_flush_done">RAM Flush (%1$s): freed %2$d MB (%3$d killed)</string>
+    <string name="sidepanel_ram_flush_done_extreme">RAM Flush (%1$s): freed %2$d MB (%3$d killed, %4$d stopped)</string>
+    <string name="sidepanel_ram_flush_failed">RAM Flush failed</string>
+    <string name="sidepanel_ram_flush_extreme_confirm">Force-stops background apps outside your whitelist. Active game stays protected.</string>
+    <string name="sidepanel_ram_flush_confirm_btn">Run Extreme</string>
+    <string name="sidepanel_ram_flush_whitelist_count">%1$d whitelisted</string>
+    <string name="sidepanel_ram_flush_last_summary">Last (%1$s): +%2$d MB, %3$d proc</string>
+    <string name="sidepanel_ram_flush_available">%1$d MB free</string>
+    <string name="sidepanel_ram_flush_used">%1$d / %2$d MB used</string>
+    <string name="sidepanel_ram_flush_loading">Reading memory status...</string>
+    <string name="sidepanel_ram_flush_error">Unable to read RAM status</string>
+
+    <!-- Side Panel Thermal Killer -->
+    <string name="sidepanel_tile_thermal_killer">Thermal</string>
+    <string name="sidepanel_thermal_title">Thermal Killer</string>
+    <string name="sidepanel_thermal_status_engaged">Engaged</string>
+    <string name="sidepanel_thermal_status_standby">Standby</string>
+    <string name="sidepanel_thermal_status_tripped">Safety Cutoff</string>
+    <string name="sidepanel_thermal_status_off">Off</string>
+    <string name="sidepanel_thermal_mode_off">Off</string>
+    <string name="sidepanel_thermal_mode_auto">Auto</string>
+    <string name="sidepanel_thermal_mode_static">Static</string>
+    <string name="sidepanel_thermal_battery_label">Battery</string>
+    <string name="sidepanel_thermal_soc_label">SoC</string>
+    <string name="sidepanel_thermal_safety_cutoff">Safety cutoff: %1$d°C</string>
+    <string name="sidepanel_thermal_safety_disabled">Safety cutoff disabled</string>
+    <string name="sidepanel_thermal_static_confirm">Disables thermal throttling globally until turned off or safety cutoff triggers.</string>
+    <string name="sidepanel_thermal_static_confirm_btn">Enable Static</string>
+    <string name="sidepanel_thermal_active_game">Active Game</string>
+    <string name="sidepanel_thermal_active_game_desc">Include current game in Auto mode</string>
+    <string name="sidepanel_thermal_restore_now">Restore Thermals Now</string>
+    <string name="sidepanel_thermal_loading">Loading Thermal Killer status...</string>
+    <string name="sidepanel_thermal_error">Unable to load Thermal Killer status</string>
+    <string name="sidepanel_thermal_mode_updated">Thermal Killer: %1$s</string>
+    <string name="sidepanel_thermal_restored_toast">Stock thermal controls restored</string>
+    <string name="sidepanel_thermal_game_added">Added current game to Thermal Killer</string>
+    <string name="sidepanel_thermal_game_removed">Removed current game from Thermal Killer</string>
+    <string name="sidepanel_thermal_temp_na">N/A</string>
+
+    <!-- Focus Mode -->
+    <string name="focus_title">Focus Mode</string>
+    <string name="focus_desc">Restrict background apps and notifications while gaming</string>
+    <string name="focus_loading">Loading Focus Mode status…</string>
+    <string name="focus_status_section">Focus Status</string>
+    <string name="focus_status_engaged">Focus Mode Active</string>
+    <string name="focus_status_standby">Standby (Auto on Gaming)</string>
+    <string name="focus_status_off">Focus Mode Off</string>
+    <string name="focus_status_metrics">%1$d apps restricted, %2$d force-stopped</string>
+    <string name="focus_status_game_active">Protecting active game: %1$s</string>
+    <string name="focus_status_idle_hint">Will restrict non-whitelisted user apps when a game starts and restore them on exit.</string>
+    <string name="focus_status_off_hint">Background apps run normally.</string>
+    <string name="focus_mode_section">Activation Mode</string>
+    <string name="focus_mode_off">Off</string>
+    <string name="focus_mode_auto">Auto</string>
+    <string name="focus_mode_manual">Manual</string>
+    <string name="focus_mode_off_desc">Focus Mode is disabled and all restricted apps are restored.</string>
+    <string name="focus_mode_auto_desc">Automatically activates when a game in your applist starts and restores on exit.</string>
+    <string name="focus_mode_manual_desc">Keeps non-whitelisted third-party background apps restricted until turned off.</string>
+    <string name="focus_strict_title">Strict Background Block</string>
+    <string name="focus_strict_desc">Force-stop non-whitelisted user apps when activating so push notifications cannot wake them up.</string>
+    <string name="focus_whitelist_section">Whitelisted Apps (%1$d)</string>
+    <string name="focus_whitelist_note">System apps, launcher, keyboard, DarkniusX, and the active game are always protected. Toggle user apps you want to keep running in the background.</string>
+    <string name="focus_filter_whitelisted">Whitelisted</string>
+    <string name="focus_empty_whitelist">No apps match the current search or filter.</string>
+    <string name="tools_item_focus">Focus Mode</string>
+    <string name="tools_status_focus_active">Active · %1$d apps restricted</string>
+    <string name="tools_status_focus_auto">Auto on gaming · %1$d whitelisted</string>
+    <string name="tools_status_focus_off">Off</string>
+    <string name="sidepanel_tile_focus_mode">Focus Mode</string>
+    <string name="sidepanel_focus_enabled">Focus Mode active (%1$d apps restricted)</string>
+    <string name="sidepanel_focus_disabled">Focus Mode off, apps restored</string>
+    <string name="sidepanel_focus_error">Unable to update Focus Mode</string>
+
+    <!-- FPS Telemetry extra thermal sensors & PNG export -->
+    <string name="fps_telemetry_metric_gpu_peak_temp">GPU Peak Temp</string>
+    <string name="fps_telemetry_metric_gpu_avg_temp">GPU Avg Temp</string>
+    <string name="fps_telemetry_metric_pmic_peak_temp">PMIC Peak Temp</string>
+    <string name="fps_telemetry_metric_skin_peak_temp">Skin Peak Temp</string>
+    <string name="fps_telemetry_save_image">Save Report Image</string>
+    <string name="fps_telemetry_share_image">Share Report Image</string>
+    <string name="fps_telemetry_saved_snackbar">Saved report to Pictures/DarkniusX/%1$s</string>
+    <string name="fps_telemetry_save_failed">Failed to save telemetry report image</string>
+    <string name="fps_telemetry_share_action">Share</string>
+    <string name="fps_telemetry_share_chooser">Share FPS Telemetry Report</string>
+
+    <!-- Reorganized Tweaks Sections -->
+    <string name="section_perf_governor">Performance &amp; Governor</string>
+    <string name="section_gaming_focus">Gaming &amp; Focus</string>
+    <string name="section_display_graphics">Display &amp; Graphics</string>
+    <string name="section_memory_maintenance">Memory &amp; Maintenance</string>
+    <string name="section_apps_advanced">Apps &amp; Advanced</string>
 </resources>

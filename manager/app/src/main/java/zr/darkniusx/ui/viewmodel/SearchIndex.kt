@@ -462,19 +462,6 @@ object SearchIndex {
             target = SearchTarget.Route("experimentalscreen")
         ),
         SearchEntry(
-            id = "settings.experimental_liquid_glass",
-            titleRes = R.string.exp_liquid_glass_title,
-            summaryRes = R.string.exp_liquid_glass_desc,
-            icon = Icons.Rounded.Layers,
-            group = SearchGroup.Settings,
-            target = SearchTarget.Route("experimentalscreen"),
-            keywordsRes = listOf(
-                R.string.section_experimental,
-                R.string.exp_liquid_glass_api_agsl,
-                R.string.str_expressive_blur
-            )
-        ),
-        SearchEntry(
             id = "settings.gamespace",
             titleRes = R.string.gamespace_mode_name,
             summaryRes = R.string.gamespace_desc,
@@ -866,6 +853,19 @@ object SearchIndex {
             group = SearchGroup.Personalization,
             target = SearchTarget.Route("color_palette")
         ),
+        SearchEntry(
+            id = "pers.page_transition",
+            titleRes = R.string.str_page_transition,
+            summaryRes = R.string.str_page_transition_summary,
+            icon = Icons.Filled.Layers,
+            group = SearchGroup.Personalization,
+            target = SearchTarget.Route("color_palette"),
+            keywordsRes = listOf(
+                R.string.str_page_transition_depth_zoom,
+                R.string.str_page_transition_vertical_sheet,
+                R.string.str_page_transition_classic_slide
+            )
+        ),
 
         // --- About --------------------------------------------------------
         SearchEntry(
@@ -918,6 +918,15 @@ object SearchIndex {
             group = SearchGroup.Tools,
             target = SearchTarget.Route("tools/flush"),
             keywordsRes = listOf(R.string.flush_mode_safe, R.string.flush_mode_aggressive, R.string.flush_mode_extreme)
+        ),
+        SearchEntry(
+            id = "tools.focus",
+            titleRes = R.string.focus_title,
+            summaryRes = R.string.focus_desc,
+            icon = Icons.Rounded.DoNotDisturbOn,
+            group = SearchGroup.Tools,
+            target = SearchTarget.Route("tools/focus"),
+            keywordsRes = listOf(R.string.focus_strict_title, R.string.focus_mode_auto, R.string.focus_mode_manual)
         ),
         SearchEntry(
             id = "tools.cleaner",

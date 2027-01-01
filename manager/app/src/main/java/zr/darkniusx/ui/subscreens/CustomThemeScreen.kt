@@ -23,6 +23,8 @@ import zr.darkniusx.ui.theme.currentPersonalization
 import zr.darkniusx.ui.theme.azShapeCorners
 
 
+import zr.darkniusx.ui.navigation.PREF_PAGE_TRANSITION_STYLE
+import zr.darkniusx.ui.navigation.PageTransitionStyle
 import zr.darkniusx.ui.navigation.safePopBackStack
 import android.app.Activity
 import android.content.Context
@@ -118,11 +120,8 @@ import zr.darkniusx.ui.theme.CornerStyle
 import zr.darkniusx.ui.theme.NAV_CENTER
 import zr.darkniusx.ui.component.*
 import zr.darkniusx.ui.theme.ColorMode
-import zr.darkniusx.ui.theme.PREF_EXPERIMENTAL_LIQUID_GLASS
 import zr.darkniusx.ui.theme.ThemeController
 import zr.darkniusx.ui.theme.animateColorSchemeAsState
-import zr.darkniusx.ui.theme.liquidGlassAmbientBackdrop
-import zr.darkniusx.ui.theme.liquidGlassCard
 import zr.darkniusx.ui.util.clearHeaderImage
 import zr.darkniusx.ui.util.getBannerGradientAlpha
 import zr.darkniusx.ui.util.getHeaderImage
@@ -207,24 +206,17 @@ fun ColorPaletteScreen(navController: NavController) {
     var isBlurEnabled by rememberSaveable {
         mutableStateOf(prefs.getBoolean("expressive_blur_ui", false))
     }
-
-    var isLiquidGlassEnabled by remember {
-        mutableStateOf(prefs.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false))
-    }
-    DisposableEffect(prefs) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
-            if (key == PREF_EXPERIMENTAL_LIQUID_GLASS) {
-                isLiquidGlassEnabled = shared.getBoolean(PREF_EXPERIMENTAL_LIQUID_GLASS, false)
-            }
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    val effectiveBlurEnabled = isBlurEnabled || isLiquidGlassEnabled
     
     var useScrollAnimation by rememberSaveable {
         mutableStateOf(prefs.getBoolean("use_scroll_animation", true))
     }
+
+    var pageTransitionKey by rememberSaveable {
+        mutableStateOf(
+            PageTransitionStyle.fromKey(prefs.getString(PREF_PAGE_TRANSITION_STYLE, null)).key
+        )
+    }
+    val pageTransitionStyle = PageTransitionStyle.fromKey(pageTransitionKey)
 
     var personalization by remember { mutableStateOf(Personalization.read(context)) }
     // Shape/text/motion changes are felt instantly across the whole app, so they are
@@ -422,8 +414,7 @@ fun ColorPaletteScreen(navController: NavController) {
                         isAmoled = amoledMode,
                         personalization = personalization,
                         isBannerEnabled = isBannerEnabled,
-                        isBlurEnabled = effectiveBlurEnabled,
-                        isLiquidGlassEnabled = isLiquidGlassEnabled,
+                        isBlurEnabled = isBlurEnabled,
                         gradientAlpha = bannerGradientAlpha,
                         customBannerUri = customBannerUri,
                         modifier = Modifier.fillMaxSize()
@@ -453,7 +444,6 @@ fun ColorPaletteScreen(navController: NavController) {
                         bannerGradientAlpha = bannerGradientAlpha,
                         customBannerUri = customBannerUri,
                         isBlurEnabled = isBlurEnabled,
-                        isLiquidGlassEnabled = isLiquidGlassEnabled,
                         isLandscape = true,
                         prefs = prefs,
                         jumpPulse = jumpPulse,
@@ -483,6 +473,11 @@ fun ColorPaletteScreen(navController: NavController) {
                         onUseScrollAnimationChange = {
                             useScrollAnimation = it
                             coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
+                        },
+                        pageTransitionStyle = pageTransitionStyle,
+                        onPageTransitionStyleChange = { next ->
+                            pageTransitionKey = next.key
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putString(PREF_PAGE_TRANSITION_STYLE, next.key).commit() }
                         },
                         imagePicker = imagePicker,
                         personalization = personalization,
@@ -515,8 +510,6 @@ fun ColorPaletteScreen(navController: NavController) {
                     isDark = isDark,
                     isAmoled = amoledMode,
                     isBannerEnabled = isBannerEnabled,
-                    isBlurEnabled = effectiveBlurEnabled,
-                    isLiquidGlassEnabled = isLiquidGlassEnabled,
                     gradientAlpha = bannerGradientAlpha,
                     customBannerUri = customBannerUri,
                     modifier = Modifier.fillMaxWidth()
@@ -571,7 +564,6 @@ fun ColorPaletteScreen(navController: NavController) {
                                 isDark = isDark,
                                 isBannerEnabled = isBannerEnabled,
                                 isBlurEnabled = isBlurEnabled,
-                                isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 bannerGradientAlpha = bannerGradientAlpha,
                                 customBannerUri = customBannerUri,
                                 isLandscape = false,
@@ -602,6 +594,11 @@ fun ColorPaletteScreen(navController: NavController) {
                                 onUseScrollAnimationChange = {
                                     useScrollAnimation = it
                                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
+                                },
+                                pageTransitionStyle = pageTransitionStyle,
+                                onPageTransitionStyleChange = { next ->
+                                    pageTransitionKey = next.key
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putString(PREF_PAGE_TRANSITION_STYLE, next.key).commit() }
                                 },
                                 onBannerUpdated = { customBannerUri = it },
                                 imagePicker = imagePicker,
@@ -666,7 +663,8 @@ private val PERS_ROW_ITEMS: Map<String, Int> = mapOf(
     "pers.nav_labels" to 2,
     "pers.banner" to 2,
     "pers.blur" to 2,
-    "pers.scroll_animation" to 2
+    "pers.scroll_animation" to 2,
+    "pers.page_transition" to 2
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -681,8 +679,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     customBannerUri: String?,
     useScrollAnimation: Boolean,
     onUseScrollAnimationChange: (Boolean) -> Unit,
+    pageTransitionStyle: PageTransitionStyle,
+    onPageTransitionStyleChange: (PageTransitionStyle) -> Unit,
     isBlurEnabled: Boolean,
-    isLiquidGlassEnabled: Boolean,
     isLandscape: Boolean,
     prefs: android.content.SharedPreferences,
     jumpPulse: String?,
@@ -996,36 +995,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     }
 
                     add {
-                        // The blur or Liquid Glass already owns the bar's colour, so a tinted bar
-                        // under it is invisible at best. Turn the switch off and explain why.
-                        val vibrantBlocked = isBlurEnabled || isLiquidGlassEnabled
+                        // The blur already owns the bar's colour, so a tinted bar
+                        // under it is invisible at best. Blur wins and the switch
+                        // turns itself off rather than refusing the change.
+                        val vibrantBlocked = isBlurEnabled
                         JumpRow(activeId = jumpPulse, entryId = "pers.nav_vibrant") {
                             ExpressiveSwitchItem(
-                                icon = Icons.Outlined.Palette,
-                                title = stringResource(R.string.pers_nav_vibrant),
-                                summary = stringResource(
-                                    when {
-                                        isLiquidGlassEnabled -> R.string.pers_vibrant_blocked_by_liquid_glass
-                                        isBlurEnabled -> R.string.pers_nav_vibrant_summary_blur
-                                        else -> R.string.pers_nav_vibrant_summary
-                                    }
-                                ),
-                                checked = personalization.vibrantNav && !vibrantBlocked,
-                                enabled = !vibrantBlocked,
-                                onDisabledClick = {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            context.getString(
-                                                if (isLiquidGlassEnabled) R.string.pers_vibrant_liquid_glass_conflict
-                                                else R.string.pers_nav_vibrant_blur_conflict
-                                            )
-                                        )
-                                    }
-                                },
-                                onCheckedChange = {
-                                    onPersonalizationChange(personalization.copy(vibrantNav = it))
-                                }
-                            )
+                                                        icon = Icons.Outlined.Palette,
+                                                        title = stringResource(R.string.pers_nav_vibrant),
+                                                        summary = stringResource(
+                                                            if (vibrantBlocked) R.string.pers_nav_vibrant_summary_blur
+                                                            else R.string.pers_nav_vibrant_summary
+                                                        ),
+                                                        checked = personalization.vibrantNav && !vibrantBlocked,
+                                                        enabled = !vibrantBlocked,
+                                                        onDisabledClick = {
+                                                            coroutineScope.launch {
+                                                                snackbarHostState.showSnackbar(
+                                                                    context.getString(R.string.pers_nav_vibrant_blur_conflict)
+                                                                )
+                                                            }
+                                                        },
+                                                        onCheckedChange = {
+                                                            onPersonalizationChange(personalization.copy(vibrantNav = it))
+                                                        }
+                                                    )
                         }
                     }
 
@@ -1189,23 +1183,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     add {
                         JumpRow(activeId = jumpPulse, entryId = "pers.blur") {
                             ExpressiveSwitchItem(
-                                icon = Icons.Filled.BlurOn,
-                                title = stringResource(R.string.str_expressive_blur),
-                                summary = stringResource(
-                                    if (isLiquidGlassEnabled) R.string.pers_blur_managed_by_liquid_glass
-                                    else R.string.str_expressive_blur_summary
-                                ),
-                                checked = isBlurEnabled || isLiquidGlassEnabled,
-                                enabled = !isLiquidGlassEnabled,
-                                onDisabledClick = {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            context.getString(R.string.pers_blur_liquid_glass_conflict)
-                                        )
-                                    }
-                                },
-                                onCheckedChange = onBlurEnabledChange
-                            )
+                                                        icon = Icons.Filled.BlurOn,
+                                                        title = stringResource(R.string.str_expressive_blur),
+                                                        summary = stringResource(R.string.str_expressive_blur_summary),
+                                                        checked = isBlurEnabled,
+                                                        onCheckedChange = onBlurEnabledChange
+                                                    )
                         }
                     }
                     add {
@@ -1217,6 +1200,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                                         checked = useScrollAnimation,
                                                         onCheckedChange = onUseScrollAnimationChange
                                                     )
+                        }
+                    }
+                    add {
+                        val transitionOptions = listOf(
+                            PageTransitionStyle.DEPTH_ZOOM to stringResource(R.string.str_page_transition_depth_zoom),
+                            PageTransitionStyle.VERTICAL_SHEET to stringResource(R.string.str_page_transition_vertical_sheet),
+                            PageTransitionStyle.CLASSIC_SLIDE to stringResource(R.string.str_page_transition_classic_slide)
+                        )
+                        val selectedIdx = transitionOptions.indexOfFirst { it.first == pageTransitionStyle }.coerceAtLeast(0)
+                        JumpRow(activeId = jumpPulse, entryId = "pers.page_transition") {
+                            ExpressiveDropdownItem(
+                                icon = Icons.Filled.Layers,
+                                title = stringResource(R.string.str_page_transition),
+                                summary = stringResource(R.string.str_page_transition_summary),
+                                items = transitionOptions.map { it.second },
+                                selectedIndex = selectedIdx,
+                                onItemSelected = { idx ->
+                                    transitionOptions.getOrNull(idx)?.first?.let(onPageTransitionStyleChange)
+                                }
+                            )
                         }
                     }
                 }
@@ -1343,7 +1346,6 @@ private fun PinnedPreviewHeader(
     isAmoled: Boolean,
     isBannerEnabled: Boolean = true,
     isBlurEnabled: Boolean = false,
-    isLiquidGlassEnabled: Boolean = false,
     gradientAlpha: Float = 1f,
     customBannerUri: String? = null,
     modifier: Modifier = Modifier
@@ -1428,7 +1430,6 @@ private fun PinnedPreviewHeader(
                     personalization = personalization,
                     isBannerEnabled = isBannerEnabled,
                     isBlurEnabled = isBlurEnabled,
-                    isLiquidGlassEnabled = isLiquidGlassEnabled,
                     gradientAlpha = gradientAlpha,
                     customBannerUri = customBannerUri
                 )
@@ -1451,7 +1452,6 @@ private fun HalfMockPreview(
     personalization: Personalization,
     isBannerEnabled: Boolean,
     isBlurEnabled: Boolean,
-    isLiquidGlassEnabled: Boolean = false,
     gradientAlpha: Float,
     customBannerUri: String?,
     modifier: Modifier = Modifier
@@ -1494,7 +1494,6 @@ private fun HalfMockPreview(
                         personalization = personalization,
                         isBannerEnabled = isBannerEnabled,
                         isBlurEnabled = isBlurEnabled,
-                        isLiquidGlassEnabled = isLiquidGlassEnabled,
                         gradientAlpha = gradientAlpha,
                         customBannerUri = customBannerUri,
                         modifier = Modifier
@@ -1558,7 +1557,6 @@ private fun MockScreen(
     personalization: Personalization,
     isBannerEnabled: Boolean,
     isBlurEnabled: Boolean,
-    isLiquidGlassEnabled: Boolean = false,
     gradientAlpha: Float,
     customBannerUri: String?,
     modifier: Modifier = Modifier
@@ -1566,12 +1564,29 @@ private fun MockScreen(
     // One haze state for the mock's content and the nav bar that blurs it, so
     // the bar samples this column rather than the empty space behind the card.
     val mockHaze = rememberHazeState()
-    MaterialTheme(colorScheme = scheme) {
     BoxWithConstraints(modifier = modifier) {
+        // Fit both axes: scaling by width alone overflowed the slot vertically and
+        // cropped the bottom rows -- the navbar -- away.
         val fit = minOf(maxWidth / MOCK_W, maxHeight / MOCK_H)
+        // The mock's two upper cards stand in for Home's profile/root InfoTiles,
+        // and the lower card stands in for its device-info card. Home authors
+        // them at 26dp, but the mock is drawn on a narrower design width and
+        // then scaled down, so the radius is scaled by the same MOCK_W / 420
+        // factor as the banner below, so both read as the same radius
+        // in the preview at every roundness setting.
         val k = personalization.cornerMultiplier
         val homeCardShape = personalization.widgetCorner(26.dp * (MOCK_W / 420.dp))
-        val mockCardRadiusDp = 12.dp * k
+        // The blur demo needs a shared parent for the content and the dialog that
+        // covers it, so the two move together under the mock's scaling transform.
+        // Nothing about the content itself changes; only the box it sits in.
+        //
+        // requiredWidth/requiredHeight, not width/height: plain width/height are
+        // clamped to the parent's constraints, so when the frame is small (collapsed)
+        // the mock was laid out squeezed into e.g. 70x140dp and then scaled down by
+        // graphicsLayer again -- shrunk twice and broken. required* ignores the
+        // incoming max, so layout is always the full MOCK_W x MOCK_H and graphicsLayer
+        // is the only thing that scales it. The box is centred in the slot, and the
+        // frame Surface's shape clip keeps the oversized layout from drawing outside.
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -1588,10 +1603,9 @@ private fun MockScreen(
                 .fillMaxSize()
                 // The nav bar blurs this column, so it has to be a haze source.
                 .hazeSource(mockHaze)
-                .then(
-                    if (isLiquidGlassEnabled) Modifier.liquidGlassAmbientBackdrop()
-                    else Modifier
-                )
+                // Padding does not depend on the collapsed/expanded state: the
+                // content is only scaled by the parent, so changing it here made
+                // the mock snap upward on the first collapse frame.
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1605,6 +1619,11 @@ private fun MockScreen(
                 )
             }
 
+            // The banner sits exactly where Home's does: below the app name,
+            // filling the width, with the status/pid pills at the bottom start.
+            // The mock is rendered at a narrower design width than Home. Keep
+            // its banner corner proportional to that width so the preview's
+            // visible radius matches the 26dp Home corner after the mock scale.
             BannerGradientPreview(
                 scheme = scheme,
                 gradientAlpha = gradientAlpha,
@@ -1619,39 +1638,21 @@ private fun MockScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(55.dp)
-                        .then(
-                            if (isLiquidGlassEnabled) Modifier.liquidGlassCard(homeCardShape, mockCardRadiusDp)
-                            else Modifier
-                        ),
-                    color = if (isLiquidGlassEnabled) Color.Transparent else scheme.primaryContainer,
+                    modifier = Modifier.weight(1f).height(55.dp),
+                    color = scheme.primaryContainer,
                     shape = homeCardShape
                 ) {}
 
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(55.dp)
-                        .then(
-                            if (isLiquidGlassEnabled) Modifier.liquidGlassCard(homeCardShape, mockCardRadiusDp)
-                            else Modifier
-                        ),
-                    color = if (isLiquidGlassEnabled) Color.Transparent else scheme.surfaceContainerLow,
+                    modifier = Modifier.weight(1f).height(55.dp),
+                    color = scheme.surfaceContainerLow,
                     shape = homeCardShape
                 ) {}
             }
 
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .then(
-                        if (isLiquidGlassEnabled) Modifier.liquidGlassCard(homeCardShape, mockCardRadiusDp)
-                        else Modifier
-                    ),
-                color = if (isLiquidGlassEnabled) Color.Transparent else scheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                color = scheme.surfaceContainerLow,
                 shape = homeCardShape
             ) {}
 
@@ -1663,18 +1664,16 @@ private fun MockScreen(
         NavBarMock(
             navShape = personalization.navRadius,
             labelMode = personalization.navLabels,
-            vibrantNav = personalization.vibrantNav && !isBlurEnabled && !isLiquidGlassEnabled,
+            vibrantNav = personalization.vibrantNav,
             navScale = personalization.navScale,
             navSpacing = personalization.navSpacing,
-            isBlurEnabled = isBlurEnabled || isLiquidGlassEnabled,
-            isLiquidGlassEnabled = isLiquidGlassEnabled,
+            isBlurEnabled = isBlurEnabled,
             mockHaze = mockHaze,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         )
         }
-    }
     }
 }
 
@@ -1883,7 +1882,6 @@ private fun NavBarMock(
     navScale: Float,
     navSpacing: Float,
     isBlurEnabled: Boolean,
-    isLiquidGlassEnabled: Boolean = false,
     mockHaze: HazeState,
     modifier: Modifier = Modifier
 ) {
@@ -1913,7 +1911,6 @@ private fun NavBarMock(
                 interactive = false,
                 applySystemNavInset = false,
                 isBlurEnabled = isBlurEnabled,
-                isLiquidGlassEnabled = isLiquidGlassEnabled,
                 hazeState = mockHaze,
                 pagerState = null,
                 vibrantNav = vibrantNav,

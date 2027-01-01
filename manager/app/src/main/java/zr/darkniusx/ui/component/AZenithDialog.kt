@@ -16,6 +16,7 @@
 
 package zr.darkniusx.ui.component
 
+import android.content.Context
 import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -23,13 +24,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,12 +73,8 @@ import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.blur.hazeBlur
 import zr.darkniusx.ui.theme.ACCENT_TINT_BLUR
-import zr.darkniusx.ui.theme.LocalLiquidGlassEnabled
 import zr.darkniusx.ui.theme.accentTint
 import zr.darkniusx.ui.theme.azShape
-import zr.darkniusx.ui.theme.currentPersonalization
-import zr.darkniusx.ui.theme.isReducedMotionEnabled
-import zr.darkniusx.ui.theme.liquidGlassChrome
 import zr.darkniusx.ui.util.FixedMotion
 
 /**
@@ -111,9 +104,8 @@ fun AZenithDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val context = LocalContext.current
-    val isLiquidGlass = LocalLiquidGlassEnabled.current
-    val isBlurEnabled = LocalAppBlurEnabled.current || isLiquidGlass
-    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
+    val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
     val dialogsAnimated = animate
     val hazeState = LocalAppHazeState.current
     val sharedScope = LocalSharedTransitionScope.current
@@ -276,27 +268,15 @@ fun AZenithDialog(
                 enter = when {
                     !dialogsAnimated -> EnterTransition.None
                     useSharedBounds -> fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180)))
-                    isLiquidGlass && !reducedMotion -> fadeIn(tween(180)) + scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
                     else -> Motion.cardEnterFrom(cardOrigin)
                 },
                 exit = when {
                     !dialogsAnimated -> ExitTransition.None
                     useSharedBounds -> fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 150)))
-                    isLiquidGlass && !reducedMotion -> fadeOut(tween(150)) + scaleOut(
-                        targetScale = 0.95f,
-                        animationSpec = tween(150)
-                    )
                     else -> Motion.cardExitTo(cardOrigin)
                 }
             ) {
                 val cardShape = azShape(spec.cornerRadius)
-                val pers = currentPersonalization()
                 val sharedModifier = if (useSharedBounds) {
                     with(sharedScope) {
                         Modifier.sharedBounds(
@@ -317,30 +297,20 @@ fun AZenithDialog(
                         .then(sharedModifier)
                         .widthIn(min = spec.minWidth, max = spec.maxWidth)
                         .onGloballyPositioned { cardSize = it.size }
+                        .clip(cardShape)
                         .then(
-                            when {
-                                isLiquidGlass -> Modifier.liquidGlassChrome(
-                                    shape = cardShape,
-                                    cornerRadiusDp = spec.cornerRadius * pers.cornerMultiplier,
-                                    hazeState = if (isBlurEnabled) hazeState else null,
-                                    useBackdropInput = false,
-                                    blurRadius = 28.dp,
-                                    elevated = true
-                                )
-                                isBlurEnabled && hazeState != null -> Modifier
-                                    .clip(cardShape)
-                                    .hazeBlur(
-                                        input = HazeInput.Sources(hazeState),
-                                        style = HazeBlurStyle.Material3(
-                                            containerColor = containerColor.copy(alpha = 0.35f)
-                                                .accentTint(ACCENT_TINT_BLUR)
-                                        ) { blurRadius(24.dp) }
-                                    )
-                                else -> Modifier.clip(cardShape)
-                            }
+                            if (isBlurEnabled && hazeState != null) {
+                                Modifier.hazeBlur(
+                                input = HazeInput.Sources(hazeState),
+                                style = HazeBlurStyle.Material3(
+                                    containerColor = containerColor.copy(alpha = 0.35f)
+                                        .accentTint(ACCENT_TINT_BLUR)
+                                ) { blurRadius(24.dp) }
+                            )
+                            } else Modifier
                         )
                         .background(
-                            if (isLiquidGlass || isBlurEnabled) Color.Transparent else containerColor
+                            if (isBlurEnabled) Color.Transparent else containerColor
                         )
                         // Block pointer input while the dialog is animating out so rapid taps
                         // on the same spot cannot trigger options inside the closing card.
